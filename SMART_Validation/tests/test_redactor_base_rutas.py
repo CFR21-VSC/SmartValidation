@@ -1,4 +1,4 @@
-"""Rutas genericas /redactor/{TIPO}/...: el alias redactor-urs es exacto; el tipo sale del trabajo; interruptor por lista.
+"""Rutas genericas /redactor/{TIPO}/...: el tipo sale del trabajo; interruptor por lista; las rutas viejas redactor-urs dan 404.
 
 Reutiliza los servidores y ayudas de test_redactor_urs_rutas (proveedor simulado, base descartable)."""
 import sqlite3
@@ -237,52 +237,45 @@ def test_cuerpo_con_claves_de_mas_400_sin_eco(srv):
     assert r.status_code == 400 and "CANARIO-ECO-9" not in r.text
 
 
-# ── una sola memoria y un solo juego de limites entre el alias redactor-urs/... y la ruta generica ──
+# ── limites propios de la ruta generica y rutas viejas retiradas ──
 
-def test_la_memoria_de_fuentes_es_una_sola_entre_alias_y_generica(monkeypatch):
-    from agentes import redactor_base_rutas as base, redactor_urs_rutas as alias
-    cuenta = []
-    lectura = lambda S, db, pid, *tipo: cuenta.append(pid) or {"ok": True, "paquete": {}}    # noqa: E731
-    monkeypatch.setattr(base, "leer_fuentes", lectura)
-    monkeypatch.setattr(alias, "leer_fuentes", lectura)
-    monkeypatch.setattr(base, "_CACHE_FUENTES", {})
-    monkeypatch.setattr(alias, "_CACHE_FUENTES", base._CACHE_FUENTES)
-    alias.fuentes_en_cache(None, None, "p1")
-    base.fuentes_en_cache(None, None, "p1", "URS")
-    alias.fuentes_en_cache(None, None, "p1")
-    assert cuenta == ["p1"]
-
-
-def test_el_alias_y_la_generica_comparten_los_mismos_limites_y_memoria():
-    from agentes import redactor_base_rutas as base, redactor_urs_rutas as alias
-    assert alias._REV_ATTEMPTS is base._REV_ATTEMPTS and alias._GUARDADO_ATTEMPTS is base._GUARDADO_ATTEMPTS
-    assert alias._CACHE_FUENTES is base._CACHE_FUENTES and alias._cerrojo is base._cerrojo
-
-
-def test_el_limite_de_revisiones_y_cancelaciones_es_uno_solo_entre_alias_y_ruta_generica(srv_limite_revision):
+def test_el_limite_de_revisiones_y_cancelaciones_es_uno_solo(srv_limite_revision):
     s = srv_limite_revision                       # 3 por minuto por IP
     pid = proyecto_listo(s)
     tid = crear(s, pid).json()["trabajo"]["id"]
     esperar(s, pid, tid)
     rev = {"ids": ["0" * 32], "decision": "descartar"}
-    pedidos = [("revision", ruta(pid, f"trabajos/{tid}/revision"), rev), ("revision", rg(pid, "URS", f"trabajos/{tid}/revision"), rev),
-               ("cancelar", ruta(pid, f"trabajos/{tid}/cancelar"), {})]
-    estados = [ses(s, "adm_a").post(s.base + r, json=c, timeout=60).status_code for _n, r, c in pedidos]
-    assert estados == [404, 404, 409]                          # el alias y la generica gastaron el mismo cupo de 3
-    for _n, r, c in (pedidos[1], pedidos[0], pedidos[2]):
+    pedidos = [(rg(pid, "URS", f"trabajos/{tid}/revision"), rev), (rg(pid, "URS", f"trabajos/{tid}/revision"), rev),
+               (rg(pid, "URS", f"trabajos/{tid}/cancelar"), {})]
+    estados = [ses(s, "adm_a").post(s.base + r, json=c, timeout=60).status_code for r, c in pedidos]
+    assert estados == [404, 404, 409]                          # revision y cancelar gastaron el mismo cupo de 3
+    for r, c in (pedidos[1], pedidos[0], pedidos[2]):
         resp = ses(s, "adm_a").post(s.base + r, json=c, timeout=60)
         assert resp.status_code == 429 and resp.json()["reason"] == "limite", r
 
 
-def test_el_limite_de_guardados_es_uno_solo_entre_alias_y_ruta_generica(srv_limite_guardado):
+def test_el_limite_de_guardados_se_agota(srv_limite_guardado):
     s = srv_limite_guardado                       # 2 por minuto por IP
     pid = proyecto_listo(s)
     tid = crear(s, pid).json()["trabajo"]["id"]
     esperar(s, pid, tid)
     cuerpo = {"confirmo_total": 0}
-    primeros = [ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60).status_code
-                for r in (ruta(pid, f"trabajos/{tid}/guardar"), rg(pid, "URS", f"trabajos/{tid}/guardar"))]
+    r = rg(pid, "URS", f"trabajos/{tid}/guardar")
+    primeros = [ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60).status_code for _ in range(2)]
     assert 429 not in primeros
-    for r in (ruta(pid, f"trabajos/{tid}/guardar"), rg(pid, "URS", f"trabajos/{tid}/guardar")):
-        resp = ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60)
-        assert resp.status_code == 429 and resp.json()["reason"] == "limite", r
+    resp = ses(s, "adm_a").post(s.base + r, json=cuerpo, timeout=60)
+    assert resp.status_code == 429 and resp.json()["reason"] == "limite"
+
+
+def test_las_rutas_viejas_redactor_urs_ya_no_existen_y_dan_404(srv):
+    """I1: la capa vieja `/redactor-urs/...` se retiro; ninguna ruta (con o sin sesion valida) llega al redactor."""
+    pid = proyecto_listo(srv)
+    t0 = "0" * 32
+    base = f"/api/projects/{pid}/redactor-urs/"
+    for metodo, resto in (("GET", "precondiciones"), ("POST", "estimar"), ("GET", "trabajos"), ("POST", "trabajos"),
+                          ("GET", f"trabajos/{t0}"), ("GET", f"trabajos/{t0}/propuesta"), ("POST", f"trabajos/{t0}/cancelar"),
+                          ("POST", f"trabajos/{t0}/reanudar"), ("POST", f"trabajos/{t0}/revision"), ("POST", f"trabajos/{t0}/guardar")):
+        kw = {"json": {}} if metodo == "POST" else {}
+        r = ses(srv, "adm_a").request(metodo, srv.base + base + resto, timeout=60, **kw)
+        assert r.status_code == 404, (metodo, resto, r.status_code)
+    assert n_trabajos(srv, pid) == 0

@@ -370,8 +370,8 @@ def test_decision_sobre_un_trabajo_ya_guardado_se_rechaza(db, fk):
 
 def test_la_ruta_de_revision_toma_el_cerrojo_del_guardado():
     import inspect
-    from agentes import redactor_urs_rutas as rutas
-    fuente = inspect.getsource(rutas.RedactorUrsRutas._rur_revision)
+    from agentes import redactor_base_rutas as rutas
+    fuente = inspect.getsource(rutas.RedactorRutas._red_revision)
     assert "_cerrojo_de" in fuente
 
 

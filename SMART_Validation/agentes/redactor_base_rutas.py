@@ -5,8 +5,7 @@ las mismas `RE_*` de aca) y el despacho (un bloque `.match(path)` por ruta). La 
 auditoria, topes) se buscan en el modulo vinculado en cada llamada, nunca por copia.
 
 Rutas `/api/projects/{P}/redactor/{TIPO}/...` con TIPO de la lista cerrada de la propia expresion regular y ademas registrado y habilitado.
-El tipo de un trabajo sale del trabajo, nunca de la ruta: si no coinciden, 409 `tipo_no_coincide`. Las rutas `redactor-urs/...` son un alias
-exacto del tipo URS (redactor_urs_rutas).
+El tipo de un trabajo sale del trabajo, nunca de la ruta: si no coinciden, 409 `tipo_no_coincide`.  Las rutas viejas `redactor-urs/...` ya no existen (404).
 
 Orden de las puertas en cada ruta, antes de leer el cuerpo: permiso en el servidor, interruptor del tipo, trabajo (404 / tipo_no_coincide) y
 perfil registrado. Permisos: leer = ver_ficha; todo lo que cambia o gasta = usar_ia + ver_proyecto + editar_ficha; guardar ademas

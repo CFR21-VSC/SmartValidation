@@ -2,12 +2,88 @@
 // de uno a otro (requisitos previos, campos a confirmar, textos) sale de lo que manda el servidor y de la tabla DOCUMENTOS de acá abajo.
 // Los textos son fijos: un código del servidor que no esté en las listas cerradas nunca se muestra crudo (puede traer texto de las
 // fuentes); se usa el mensaje genérico.
-import {
-  PASOS, ROTULO_PASO, MENSAJE_GENERICO, TEXTO_MIN, MAX_IDS, INTERVALO_MS, estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd,
-  descartesPorMotivo as descartesBase, idsDeBloqueos, resumenTanda, etiquetaOrigen
-} from './redactor-urs-logica.js';
 
-export { PASOS, ROTULO_PASO, MENSAJE_GENERICO, TEXTO_MIN, MAX_IDS, INTERVALO_MS, estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, etiquetaOrigen };
+export const PASOS = ['requisitos', 'estimar', 'avance', 'revision', 'guardar'];
+export const ROTULO_PASO = { requisitos: 'Requisitos previos', estimar: 'Estimar y confirmar', avance: 'Avance', revision: 'Revisar la propuesta', guardar: 'Guardar' };
+export const MENSAJE_GENERICO = 'No se pudo completar la acción. Probá de nuevo; si sigue igual, avisale a quien administra el servidor.';
+export const TEXTO_MIN = 20;
+export const MAX_IDS = 50;
+export const INTERVALO_MS = 3000;
+
+// Solo códigos e ids con forma segura: lo que mande el motor se filtra, nunca se muestra texto libre.
+const RE_TOKEN = /^[A-Za-z0-9._ -]{1,80}$/;
+export function idsDeBloqueos(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = [];
+  for (const b of lista.slice(0, 40)) {
+    if (!b || typeof b !== 'object') continue;
+    const partes = ['code', 'type', 'id', 'valor', 'tcId'].map((k) => b[k]).filter((v) => typeof v === 'string' && RE_TOKEN.test(v));
+    const t = partes.join(' ');
+    if (t && !vistos.includes(t)) vistos.push(t);
+  }
+  return vistos;
+}
+
+const ESTADOS = {
+  en_cola: ['En cola', 'neutro'], en_curso: ['Redactando', 'atencion'], listo: ['Listo para revisar', 'bien'], parcial: ['A medias', 'atencion'],
+  tope: ['Frenado por el tope de gasto', 'atencion'], error: ['Con error', 'error'], cancelado: ['Cancelado', 'neutro']
+};
+const EN_MARCHA = ['en_cola', 'en_curso'];
+const CONTINUABLES = ['parcial', 'tope', 'error'];
+
+export function estadoVisible(trabajo) {
+  const est = trabajo && typeof trabajo.estado === 'string' && Object.hasOwn(ESTADOS, trabajo.estado) ? trabajo.estado : null;
+  if (!est) return { rotulo: 'Estado desconocido', tono: 'neutro', puede: { cancelar: false, continuar: false, revisar: false, guardar: false } };
+  const guardado = !!trabajo.guardado;
+  const p = trabajo.puede && typeof trabajo.puede === 'object' ? trabajo.puede : null;
+  const derivado = { cancelar: EN_MARCHA.includes(est), continuar: CONTINUABLES.includes(est) && !guardado,
+    revisar: ['listo', 'parcial', 'tope', 'error', 'cancelado'].includes(est) && !guardado, guardar: est === 'listo' && !guardado };
+  const puede = p ? { cancelar: p.cancelar === true, continuar: p.continuar === true, revisar: p.revisar === true, guardar: p.guardar === true } : derivado;
+  return { rotulo: guardado ? 'Guardado' : ESTADOS[est][0], tono: guardado ? 'bien' : ESTADOS[est][1], puede };
+}
+
+export function intervaloDeConsulta(trabajo) {
+  return trabajo && EN_MARCHA.includes(trabajo.estado) ? INTERVALO_MS : null;
+}
+
+const ROTULO_FICHA = { roles_usuarios: 'roles', interfaces: 'interfaces', ia: 'IA', instalacion: 'instalación' };
+const RE_PASO = /^P\d{1,4}$/;
+const RE_SIGLA = /^[A-Z]{2,6}$/;
+// «Manual (MAN) pág. 37» | «Mapa del proceso, paso P7» | «Ficha: roles». Lo demás, «Origen desconocido».
+export function etiquetaOrigen(o) {
+  if (!o || typeof o !== 'object') return 'Origen desconocido';
+  if (o.tipo === 'manual') {
+    const sigla = typeof o.sigla === 'string' && RE_SIGLA.test(o.sigla) ? ' (' + o.sigla + ')' : '';
+    const pag = Number.isInteger(o.pagina) && o.pagina > 0 ? ' pág. ' + o.pagina : '';
+    return 'Manual' + sigla + pag;
+  }
+  if (o.tipo === 'mapa') return typeof o.ref === 'string' && RE_PASO.test(o.ref) ? 'Mapa del proceso, paso ' + o.ref : 'Mapa del proceso';
+  if (o.tipo === 'ficha') {
+    const g = typeof o.ref === 'string' ? o.ref.split('.')[0] : '';
+    return 'Ficha: ' + (Object.hasOwn(ROTULO_FICHA, g) ? ROTULO_FICHA[g] : 'datos del sistema');
+  }
+  return 'Origen desconocido';
+}
+
+// Texto de fuente de una fila: lo que armó el servidor («MAN §4.2 (pág. 37)») o, si no llegó, las etiquetas de sus orígenes.
+export function textoFuente(fila) {
+  if (fila && typeof fila.fuente === 'string' && fila.fuente.trim()) return fila.fuente;
+  const os = fila && Array.isArray(fila.origenes) ? fila.origenes : [];
+  return os.length ? [...new Set(os.map(etiquetaOrigen))].join(' | ') : 'Sin fuente';
+}
+
+export function formatoUsd(n) {
+  if (typeof n !== 'number' || !isFinite(n)) return '—';
+  return 'USD ' + (n < 0.01 ? n.toFixed(4) : n.toFixed(2)).replace('.', ',');
+}
+
+// Pasos del avance: «T01: redactada (3 requisitos)» a partir del progreso del trabajo (sin texto de requisitos).
+export function resumenTanda(p) {
+  const r = p && p.resultado;
+  const t = r === 'redactado' ? 'redactada' : r === 'error' ? 'con error' : r === 'tope' ? 'frenada por el tope' : r ? 'sin redactar' : 'pendiente';
+  const n = Number.isInteger(p && p.requisitos) ? p.requisitos : 0;
+  return (typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda') + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
+}
 
 export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA' };
 export const NOMBRE_DOC = {
@@ -360,9 +436,17 @@ export function filasCobertura(c) {
     notas: Number.isInteger(c.funciones_sin_verif_oq) ? ['Funciones sin verificación en OQ propuesta: ' + c.funciones_sin_verif_oq + '.'] : [] };
 }
 
-const MOTIVOS_EXTRA = { documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente' };
+const MOTIVOS = {
+  ref_inexistente: 'fuente inexistente', ref_fuera_de_tanda: 'fuente de otra tanda', forma: 'forma incorrecta', largo: 'largo fuera de rango',
+  contiene_id: 'llevaba identificadores', norma_citada: 'citaba normas', cifra_sin_origen: 'cifra sin origen', duplicado: 'repetido',
+  existente: 'ya estaba en el URS', hlra_ref: 'referencia al HLRA inexistente', nota_ref: 'nota inexistente',
+  documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente'
+};
+// [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {
-  return descartesBase(d).map((x) => (x.texto === 'otro motivo' && Object.hasOwn(MOTIVOS_EXTRA, x.motivo) ? { ...x, texto: MOTIVOS_EXTRA[x.motivo] } : x));
+  if (!d || typeof d !== 'object') return [];
+  return Object.entries(d).filter(([, n]) => Number.isInteger(n) && n > 0)
+    .map(([m, n]) => ({ motivo: m, texto: Object.hasOwn(MOTIVOS, m) ? MOTIVOS[m] : 'otro motivo', n })).sort((a, b) => b.n - a.n);
 }
 
 // ── errores ─────────────────────────────────────────────────────────────────────────────────────────────────────

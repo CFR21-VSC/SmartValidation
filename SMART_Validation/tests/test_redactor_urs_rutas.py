@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _permisos_helper import _con, _insertar, sembrar_usuario
 from agentes import (lector_levantamientos as lv, mapeador_almacen as alm_mapa, mapeador_modelo as mm, proyecto,
-                     redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_urs_rutas as rutas)
+                     redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_base_rutas as rutas)
 from test_hallazgos_servidor import Srv
 from test_lector_rutas import SECRET, auditoria, nuevo, pedir, ses, sql
 
@@ -31,7 +31,7 @@ SUFIJOS = (" en la recepción del lote", " luego de terminar el análisis", " an
 
 
 def ruta(pid, resto):
-    return f"/api/projects/{pid}/redactor-urs/{resto}"
+    return f"/api/projects/{pid}/redactor/URS/{resto}"
 
 
 def salida_tanda(k):
@@ -454,25 +454,26 @@ def test_el_servidor_con_la_tabla_ausente_responde_503_sin_500(monkeypatch):
         class config:
             _IS_PROD = False
     monkeypatch.setattr(al, "_TABLA_OK", False)
-    assert rutas.habilitado(S) is False
+    assert rutas.habilitado(S, "URS") is False
     monkeypatch.setattr(al, "_TABLA_OK", True)
-    assert rutas.habilitado(S) is True
+    assert rutas.habilitado(S, "URS") is True
     S.config._IS_PROD = True
-    assert rutas.habilitado(S) is False            # produccion sin variable: apagado
+    assert rutas.habilitado(S, "URS") is False            # produccion sin variable: apagado
 
 
 def test_modelo_mal_configurado_503_con_codigo_cerrado_y_no_400(monkeypatch):
     """M-4: un modelo fuera de la tabla es un error del servidor, no de la persona."""
-    class H(rutas.RedactorUrsRutas):
+    class H(rutas.RedactorRutas):
         def __init__(self):
             self.salida = []
 
         def _send_json(self, estado, cuerpo, comprimir=True):
             self.salida.append((estado, cuerpo))
 
+    rutas.redactor_perfiles.cargar_por_defecto()
     monkeypatch.setattr(rutas.config, "modelo_de", lambda agente: "modelo-que-no-existe")
     h = H()
-    assert h._rur_calcular(object(), "p", "nuevo") is None
+    assert h._red_calcular(object(), "p", "URS", "nuevo") is None
     estado, cuerpo = h.salida[0]
     assert estado == 503 and cuerpo["reason"] == "modelo_mal_configurado" and "modelo-que-no-existe" not in json.dumps(cuerpo)
 
@@ -542,7 +543,7 @@ def test_tomar_y_devolver_cupo_con_mas_de_una_tanda():
 def test_si_el_trabajo_no_se_crea_se_devuelve_el_cupo(monkeypatch):
     llamadas = []
 
-    class H(rutas.RedactorUrsRutas):
+    class H(rutas.RedactorRutas):
         def __init__(self):
             self.salida = []
             self.headers = {}
@@ -550,16 +551,16 @@ def test_si_el_trabajo_no_se_crea_se_devuelve_el_cupo(monkeypatch):
         def _send_json(self, estado, cuerpo, comprimir=True):
             self.salida.append((estado, cuerpo))
 
-        def _rur_puerta_gasto(self, db, user, pid):
+        def _red_puerta_gasto(self, db, user, pid, tipo):
             return "adm"
 
-        def _rur_cuerpo(self, obligatorias, opcionales=(), vacio_ok=False):
+        def _red_cuerpo(self, obligatorias, opcionales=(), vacio_ok=False):
             return {"modo": "agregar", "confirmo_maximo_usd": 0.5}
 
-        def _rur_consentimiento(self, db, pid):
+        def _red_consentimiento(self, db, pid):
             return True
 
-        def _rur_calcular(self, db, pid, modo):
+        def _red_calcular(self, db, pid, tipo, modo):
             return {"clave": "k", "huella": "h", "base_rev": 1, "modelo": "m", "versiones": {}, "tandas": [{}, {}, {}],
                     "est": {"maximo_usd": 0.5, "estimado_usd": 0.2}, "saldo": 5.0}
 
@@ -576,8 +577,9 @@ def test_si_el_trabajo_no_se_crea_se_devuelve_el_cupo(monkeypatch):
     monkeypatch.setattr(rutas, "devolver_cupo", lambda S_, db, u, n: llamadas.append(("devuelve", u, n)))
     monkeypatch.setattr(rutas, "transaccion_proyecto", crear_falla)
     monkeypatch.setattr(rutas.alm, "buscar_por_clave", lambda *a, **k: None)
+    rutas.redactor_perfiles.cargar_por_defecto()
     h = H()
-    h._rur_trabajos_post("p", {"u": "adm"})
+    h._red_trabajos_post("p", "URS", {"u": "adm"})
     assert llamadas == [("toma", "adm", 3), ("devuelve", "adm", 3)]
     assert h.salida[0][0] == 409 and h.salida[0][1]["reason"] == "trabajo_en_curso"
 
@@ -625,7 +627,7 @@ def test_un_rechazo_previo_a_leer_el_cuerpo_lo_descarta_y_la_conexion_sigue_sirv
 
 def test_propuesta_no_relee_las_fuentes_en_cada_pedido(monkeypatch):
     cuenta = []
-    monkeypatch.setattr(rutas, "leer_fuentes", lambda S, db, pid: cuenta.append(pid) or {"ok": True, "paquete": {}})
+    monkeypatch.setattr(rutas, "leer_fuentes", lambda S, db, pid, *tipo: cuenta.append(pid) or {"ok": True, "paquete": {}})
     monkeypatch.setattr(rutas, "_CACHE_FUENTES", {})
     for _ in range(3):
         rutas.fuentes_en_cache(None, None, "p1")

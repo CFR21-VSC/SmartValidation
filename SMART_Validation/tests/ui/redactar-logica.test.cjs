@@ -11,9 +11,7 @@ const UI = path.join(RAIZ, 'ui');
 (async () => {
   // Los módulos son ES con extensión .js: se copian como .mjs a una carpeta temporal para importarlos desde Node.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_redl_'));
-  for (const f of ['redactor-urs-logica', 'redactar-logica']) {
-    fs.writeFileSync(path.join(tmp, f + '.mjs'), fs.readFileSync(path.join(UI, f + '.js'), 'utf8').replace(/'\.\/(redactor-urs-logica|redactar-logica)\.js'/g, "'./$1.mjs'"));
-  }
+  fs.writeFileSync(path.join(tmp, 'redactar-logica.mjs'), fs.readFileSync(path.join(UI, 'redactar-logica.js'), 'utf8'));
   const L = await import(pathToFileURL(path.join(tmp, 'redactar-logica.mjs')).href);
   fs.rmSync(tmp, { recursive: true, force: true });
   let fallos = 0;
@@ -122,6 +120,54 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(e('<b>x</b>', 'HLRA'), L.MENSAJE_GENERICO);
     assert.match(L.mensajeDeErrorApi({ estado: 400, datos: { reason: 'campo', campo: 'campo' } }, 'HLRA'), /confirmación no es válida/);
     assert.match(L.mensajeDeErrorApi({ estado: 400, datos: { reason: 'documento_no_aplica', campo: 'texto' } }, 'HLRA'), /no aplica/);
+  });
+  // ── lo que antes vivía en redactor-urs-logica.js ──
+  caso('los pasos son los cinco, en orden', () => assert.deepStrictEqual(L.PASOS, ['requisitos', 'estimar', 'avance', 'revision', 'guardar']));
+  caso('no se consulta con el trabajo terminado', () => {
+    for (const e of ['listo', 'parcial', 'tope', 'error', 'cancelado']) assert.strictEqual(L.intervaloDeConsulta({ estado: e }), null, e);
+    assert.strictEqual(L.intervaloDeConsulta({ estado: 'en_curso' }), 3000);
+    assert.strictEqual(L.intervaloDeConsulta({ estado: 'en_cola' }), 3000);
+    assert.strictEqual(L.intervaloDeConsulta(null), null);
+  });
+  caso('estadoVisible: rótulo, tono y acciones; estado desconocido no habilita nada', () => {
+    const v = L.estadoVisible({ estado: 'parcial', guardado: false });
+    assert.strictEqual(v.rotulo, 'A medias'); assert.strictEqual(v.puede.continuar, true); assert.strictEqual(v.puede.guardar, false);
+    assert.strictEqual(L.estadoVisible({ estado: 'listo', guardado: false }).puede.guardar, true);
+    assert.strictEqual(L.estadoVisible({ estado: 'listo', guardado: true }).puede.guardar, false);
+    assert.strictEqual(L.estadoVisible({ estado: 'en_curso', puede: { cancelar: true } }).puede.cancelar, true);
+    assert.deepStrictEqual(L.estadoVisible({ estado: '<x>' }).puede, { cancelar: false, continuar: false, revisar: false, guardar: false });
+  });
+  caso('bloqueos de coherencia lista solo ids con forma segura', () => {
+    const m = L.mensajeDeErrorApi({ estado: 409, datos: { reason: 'bloqueos_de_coherencia', blockingIssues: [{ code: 'BROKEN_REF', id: 'URS-004' }, { code: '<script>x</script>' }, { valor: 'URS-009' }] } }, 'URS');
+    assert.match(m, /BROKEN_REF URS-004/); assert.match(m, /URS-009/); assert.doesNotMatch(m, /script/);
+  });
+  caso('etiquetaOrigen cubre los tres tipos y rechaza lo demás', () => {
+    assert.strictEqual(L.etiquetaOrigen({ tipo: 'manual', sigla: 'MAN', pagina: 37 }), 'Manual (MAN) pág. 37');
+    assert.strictEqual(L.etiquetaOrigen({ tipo: 'mapa', ref: 'P7' }), 'Mapa del proceso, paso P7');
+    assert.strictEqual(L.etiquetaOrigen({ tipo: 'ficha', ref: 'roles_usuarios.0' }), 'Ficha: roles');
+    assert.strictEqual(L.etiquetaOrigen({ tipo: 'otro' }), 'Origen desconocido');
+    assert.strictEqual(L.etiquetaOrigen({ tipo: 'mapa', ref: '<b>' }), 'Mapa del proceso');
+    assert.strictEqual(L.etiquetaOrigen(null), 'Origen desconocido');
+  });
+  caso('textoFuente prefiere la del servidor y cae a las etiquetas', () => {
+    assert.strictEqual(L.textoFuente({ fuente: 'MAN §4.2 (pág. 37)', origenes: [] }), 'MAN §4.2 (pág. 37)');
+    assert.strictEqual(L.textoFuente({ origenes: [{ tipo: 'mapa', ref: 'P1' }, { tipo: 'mapa', ref: 'P1' }] }), 'Mapa del proceso, paso P1');
+    assert.strictEqual(L.textoFuente({ origenes: [] }), 'Sin fuente');
+  });
+  caso('formatoUsd', () => { assert.strictEqual(L.formatoUsd(1.5), 'USD 1,50'); assert.strictEqual(L.formatoUsd(0.0042), 'USD 0,0042'); assert.strictEqual(L.formatoUsd(null), '—'); });
+  caso('descartesPorMotivo ordena y nombra el motivo desconocido sin mostrarlo crudo', () => {
+    const d = L.descartesPorMotivo({ duplicado: 1, cifra_sin_origen: 3, '<b>x</b>': 2, largo: 0 });
+    assert.deepStrictEqual(d.map((x) => x.n), [3, 2, 1]); assert.strictEqual(d[1].texto, 'otro motivo');
+    assert.strictEqual(L.descartesPorMotivo({ documento_no_aplica: 1 })[0].texto, 'nombraba un documento que no aplica');
+  });
+  caso('el diálogo y el armado de nodos pintan todo texto del servidor como texto, no como HTML', () => {
+    for (const f of ['dialogo.js', 'dom.js']) {
+      const t = fs.readFileSync(path.join(UI, f), 'utf8');
+      assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/, f);
+    }
+  });
+  caso('la capa vieja del URS (pantalla y lógica propias) ya no existe', () => {
+    for (const f of ['screens/redactor-urs.js', 'redactor-urs-logica.js']) assert.ok(!fs.existsSync(path.join(UI, f)), f);
   });
   caso('ningún texto dice «redactado con asistencia de IA» ni «revisado por una persona»', () => {
     for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js']) {
