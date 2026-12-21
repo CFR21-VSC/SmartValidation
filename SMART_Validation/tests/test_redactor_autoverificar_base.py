@@ -33,8 +33,8 @@ def test_una_norma_vieja_en_la_tabla_no_tapa_una_norma_nueva():
     doc["secciones"][0]["filas"].append(["URS-002", "MAN", "emitir certificados segun ISO 9001 y FDA Guidance"])
     solo_nuevo, _ = codigos(None, doc)
     assert "norma_no_tabulada" in solo_nuevo
-    con_base, _ = codigos(base, doc)
-    assert "norma_no_tabulada" in con_base
+    con_base, hs = codigos(base, doc)
+    assert "norma_no_tabulada" in con_base and {h["donde"] for h in hs if h["codigo"] == "norma_no_tabulada"} == {"1"}
     assert "norma_no_tabulada" not in codigos(base, base)[0]
 
 

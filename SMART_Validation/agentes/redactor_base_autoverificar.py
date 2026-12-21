@@ -153,7 +153,7 @@ def _vaciar(x, viejas: set, prof: int = 0):
     if isinstance(x, str):
         return "" if x in viejas else x
     if isinstance(x, dict):
-        return {k: _vaciar(v, viejas, prof + 1) for k, v in x.items()}
+        return {k: (v if k in ("tipo", "titulo") else _vaciar(v, viejas, prof + 1)) for k, v in x.items()}   # el titulo da el numero de seccion del hallazgo
     if isinstance(x, list):
         return [_vaciar(v, viejas, prof + 1) for v in x]
     return x
