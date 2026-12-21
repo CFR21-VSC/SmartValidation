@@ -182,6 +182,7 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
 
     def clave(h):
         return h["codigo"], _seguro_donde(h["donde"])
+    asientos = []        # decisiones de la persona: se asientan una sola vez, DESPUES de escribir (si no se guarda, no se dan por hechas)
     hallazgos, fixes = verificar(armado["documento"])
     if hallazgos and corregir:
         pedidas = set(corregir)
@@ -193,17 +194,17 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
             hallazgos, fixes = verificar(corregido)
             restan = {clave(h) for h in hallazgos}
             quedaron = [h for h in antes if clave(h) not in restan]
-            auditar(db, usuario, f"{perfil.agente}_autoverificacion_corregida", pid,
-                    f"Trabajo {tid}: se aplico la correccion propuesta a {len(aplicar)} hallazgo(s) de autoverificacion del {perfil.tipo}"
-                    + (f" ({conteo(quedaron)})" if quedaron else "") + ".")
+            asientos.append((f"{perfil.agente}_autoverificacion_corregida",
+                             f"Trabajo {tid}: se aplico la correccion propuesta a {len(aplicar)} hallazgo(s) de autoverificacion del {perfil.tipo}"
+                             + (f" ({conteo(quedaron)})" if quedaron else "") + "."))
     aceptada = []
     if hallazgos:
         sin_salida = not isinstance(armado["documento"].get("secciones"), list)     # un documento que no se puede dibujar no se guarda igual
         vistos = {clave(h) for h in hallazgos}
         if not sin_salida and aceptados and vistos <= set(aceptados):
             aceptada = [{"codigo": c, "donde": d} for c, d in sorted(vistos)]
-            auditar(db, usuario, f"{perfil.agente}_autoverificacion_aceptada", pid,
-                    f"Trabajo {tid}: la persona decidio guardar el {perfil.tipo} igual, con {len(hallazgos)} hallazgo(s) de autoverificacion ({conteo(hallazgos)}).")
+            asientos.append((f"{perfil.agente}_autoverificacion_aceptada",
+                             f"Trabajo {tid}: la persona decidio guardar el {perfil.tipo} igual, con {len(hallazgos)} hallazgo(s) de autoverificacion ({conteo(hallazgos)})."))
         else:
             auditar(db, usuario, f"{perfil.agente}_autoverificacion", pid,
                     f"Trabajo {tid}: la autoverificacion rechazo el {perfil.tipo} armado ({len(hallazgos)} hallazgo(s): {conteo(hallazgos)}). No se guardo nada.")
@@ -256,6 +257,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         if razon == "firmas_sin_dato":
             return _error(503, "firmas_sin_dato")
         return _error(status if isinstance(status, int) and 400 <= status < 600 else 500, "error_escritura")
+    for accion_, texto_ in asientos:
+        auditar(db, usuario, accion_, pid, texto_)
     ids = armado["ids"]
     try:
         alm.marcar_guardado(db, tid, rev=int(r["rev"]), ids=ids)
