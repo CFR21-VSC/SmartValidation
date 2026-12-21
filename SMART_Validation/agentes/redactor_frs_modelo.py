@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.3"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.4"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -208,10 +208,11 @@ def campos_vigentes(item: dict) -> dict:
 
 
 def _fuente_norma(urs_ids: list, origenes: list, paquete: dict) -> str:
-    """La base de un requisito (texto de los URS que cita y de sus origenes) mas el nombre de los items del manual que cita."""
+    """Texto de los URS que cita (ya verificado al redactar el URS: una norma solo pudo entrar por un nombre propio) mas los nombres
+    propios de los origenes que cita; el detalle y las citas del manual no habilitan normas."""
     por_id = fu_urs.por_id(paquete["urs"])
     extra = " ".join(por_id[i]["texto"] for i in urs_ids if i in por_id)
-    return um.fuente_norma(origenes, paquete, _texto_del_origen, extra)
+    return um.fuente_norma(origenes, paquete, _ficha_valor, extra)
 
 
 def _sin_id_ni_norma(t: str, fuente: str = ""):

@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.6"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.7"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -421,16 +421,21 @@ def norma_sin_fuente(t: str, fuente: str) -> bool:
     return any(re.search(r"(?<!\w)" + re.escape(_norm(m)) + r"(?!\w)", f) is None for m in _menciones_norma(t) if _norm(m))
 
 
-def fuente_norma(origenes: list, paquete: dict, texto_origen=None, extra: str = "") -> str:
-    """Lo que dice cada origen citado, con el nombre del item del manual incluido, para decidir si una mencion viene de la fuente.
-    Un origen que no existe se ignora (otro control lo descarta)."""
-    texto_origen = texto_origen or _texto_del_origen
+def fuente_norma(origenes: list, paquete: dict, valor_ficha=None, extra: str = "") -> str:
+    """Los NOMBRES propios de los origenes citados: el nombre del item del manual, el del paso del mapa y el de la interfaz o del sistema
+    de la ficha. El detalle, las citas y los demas campos no entran: una norma que el manual afirma no pasa a ser requisito si la cita
+    el modelo. `extra` es texto que el llamador ya verifico (el FRS pasa el texto de los URS de origen). Un origen inexistente se ignora."""
     partes = [extra]
     for o in origenes if isinstance(origenes, list) else []:
         try:
-            partes.append(texto_origen(o, paquete))
             if o.get("tipo") == "manual":
                 partes.append(str(_por_ref(paquete)[o["ref"]][1].get("nombre") or ""))
+            elif o.get("tipo") == "mapa":
+                partes.append(str(next(p for p in paquete["mapa"]["pasos"] if p["id"] == o["ref"]).get("proceso") or ""))
+            else:
+                v = (valor_ficha or (lambda pq, ref: _valor_ficha(pq.get("ficha") or {}, ref)))(paquete, o["ref"])
+                partes.append(str(v.get("nombre") or "") if isinstance(v, dict) else "")
+                partes.append(str((paquete.get("sistema") or {}).get("nombre") or ""))
         except (KeyError, StopIteration, TypeError, AttributeError):
             continue
     return " ".join(p for p in partes if p)

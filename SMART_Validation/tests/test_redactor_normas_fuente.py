@@ -52,7 +52,7 @@ def test_frs_mencion_de_la_fuente_no_se_descarta():
     assert fm._sin_id_ni_norma("Permitir usar el Asistente GAMPI", "Asistente GAMPI") is None
     assert fm._sin_id_ni_norma("Permitir categorizar según GAMP 5", "Asistente GAMPI") == "norma_citada"
     assert fm._sin_id_ni_norma("Permitir usar el Cuestionario adaptativo de categorización GAMP", NOMBRE) is None
-    assert fm._fuente_norma([], _o("d1:i1"), p) and NOMBRE in fm._fuente_norma([], _o("d1:i1"), p)
+    assert NOMBRE in fm._fuente_norma([], _o("d1:i1"), p)
 
 
 def test_autoverificacion_no_marca_gampi_ni_la_funcion_citada():
@@ -62,3 +62,22 @@ def test_autoverificacion_no_marca_gampi_ni_la_funcion_citada():
     for t in ("Asistente GAMPI", NOMBRE, "Permite usar el Cuestionario adaptativo de categorización GAMP al crear el proyecto"):
         doc = {"type": "URS", "secciones": [{"tipo": "texto", "titulo": "X", "contenido": t}]}
         assert av.verificar_normas(doc) == [], t
+
+
+def test_norma_en_el_detalle_o_la_cita_de_la_fuente_no_habilita_al_modelo():
+    p = _paquete()
+    p["documentos"][0]["items"][1].update(detalle="El proveedor declara que cumple 21 CFR Part 11.",
+                                          citas=[{"pagina": 3, "cita": "Cumple 21 CFR Part 11 y GAMP 5."}])
+    for texto in ("Permitir cumplir 21 CFR Part 11 en el Asistente GAMPI", "Permitir categorizar según GAMP 5 con el Asistente GAMPI"):
+        assert um._motivo_texto(texto, _o("d1:i2"), p) == "norma_citada"
+    assert hm._motivo_texto("Cumple 21 CFR Part 11 con el Asistente GAMPI", (10, 400), hm._base_de_origenes(_o("d1:i2"), p),
+                            fuente_norma=hm._fuente_norma(_o("d1:i2"), p)) == "id_o_norma"
+    assert fm._sin_id_ni_norma("Permitir cumplir 21 CFR Part 11", fm._fuente_norma([], _o("d1:i2"), p)) == "norma_citada"
+
+
+def test_el_nombre_del_paso_y_de_la_interfaz_habilitan_su_mencion():
+    p = _paquete()
+    p["mapa"]["pasos"] = [{"id": "P1", "proceso": "Categorización GAMP del sistema"}]
+    p["ficha"] = {"interfaces": [{"ref": "interfaces.1", "nombre": "Servicio GAMPI"}]}
+    assert um._motivo_texto("Permitir registrar la categorización GAMP del sistema", [{"tipo": "mapa", "ref": "P1"}], p) is None
+    assert "GAMPI" in fm._fuente_norma([], [{"tipo": "ficha", "ref": "interfaces.1"}], p)
