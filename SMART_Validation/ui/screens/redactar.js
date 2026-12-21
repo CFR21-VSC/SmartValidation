@@ -9,7 +9,7 @@ import { api } from '../api.js';
 import { abrirDialogo } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import {
-  PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, avisosDeEstado, avisoDeDocumento,
+  PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, documentoExistente, avisosDeEstado, avisoDeDocumento,
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
@@ -378,14 +378,20 @@ export async function renderRedactar(ctx) {
         const avisos = avisosDeEstado(d);
         const activo = d.tipo === S.tipo;
         const pj = personaje(d.tipo, 'chico');
+        const ex = documentoExistente(d);
         return el('li', null, el('button', { type: 'button', class: 'sv-redactar-doc' + (activo ? ' sv-redactar-doc--activo' : '') + (e.ofrece ? '' : ' sv-redactar-doc--apagado'),
           'aria-pressed': activo ? 'true' : 'false', disabled: !e.ofrece || S.ocupado, dataset: { doc: d.tipo }, on: { click: () => elegir(d.tipo) } },
         el('span', { class: 'sv-redactar-doc__cab' }, pj, el('span', { class: 'sv-redactar-doc__nombre' }, ROTULO_DOC[d.tipo] || d.tipo)),
         el('span', { class: 'sv-redactar-doc__titulo' }, NOMBRE_DOC[d.tipo] || ''),
         el('span', { class: 'sv-pildora sv-pildora--' + e.clase }, e.etiqueta),
         e.motivo ? el('span', { class: 'sv-redactar-doc__nota sv-sub' }, e.motivo) : null,
-        ...avisos.map((a) => el('span', { class: 'sv-redactar-doc__nota sv-redactar-doc__aviso' }, a))));
-      }))));
+        ...avisos.map((a) => el('span', { class: 'sv-redactar-doc__nota sv-redactar-doc__aviso' }, a))),
+        ex ? el('span', { class: 'sv-redactar-doc__existente', dataset: { existente: d.tipo } },
+          'En Documentos: ', el('span', { class: 'sv-pildora sv-pildora--' + ex.clase }, ex.rotulo), ' ',
+          el('a', { class: 'sv-redactar-doc__enlace', dataset: { abrir: d.tipo }, 'aria-label': 'Abrir ' + (ROTULO_DOC[d.tipo] || d.tipo) + ' en Documentos',
+            href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'documentos', doc: d.tipo }) }, 'Abrir en Documentos')) : null);
+      })),
+      el('p', { class: 'sv-sub sv-redactar-recorrido' }, 'Lo que guardes queda como borrador en Documentos. Ahí lo completás, ves el PDF y lo mandás a firmar.')));
   }
 
   // Quién redacta el documento (decorativo: el nombre del documento ya está al lado en texto). Sin el dibujo la pantalla se ve igual.
@@ -545,7 +551,7 @@ export async function renderRedactar(ctx) {
       ids.length ? el('p', { class: 'sv-sub' }, 'Ids: ' + ids.join(', ')) : null,
       avisos.length ? el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, el('ul', { class: 'sv-redactor-lista' }, avisos.map((a) => el('li', null, a)))) : null,
       el('a', { class: 'sv-btn sv-btn--primario sv-redactor-enlace-boton', dataset: { foco: 'abrir' },
-        href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'documentos', doc: typeof doc.code === 'string' ? doc.code : undefined }) }, 'Abrir en Documentos'),
+        href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'documentos', doc: typeof doc.code === 'string' && doc.code ? doc.code : S.tipo }) }, 'Abrir en Documentos'),
       el('p', { class: 'sv-sub' }, 'Lo encontrás en la sección Documentos del proyecto, como borrador. Falta revisarlo y mandarlo a firmas desde ahí.'));
   }
 

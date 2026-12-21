@@ -573,6 +573,7 @@ def test_si_el_trabajo_no_se_crea_se_devuelve_el_cupo(monkeypatch):
         raise rutas.alm.ErrorRedactor("trabajo_en_curso", "Ya hay un trabajo en marcha.")
 
     monkeypatch.setattr(rutas, "_S", S)
+    monkeypatch.setattr(rutas.bq, "de", lambda *a, **k: None)          # el bloqueo temprano tiene sus propias pruebas
     monkeypatch.setattr(rutas, "tomar_cupo", lambda S_, u, n: llamadas.append(("toma", u, n)))
     monkeypatch.setattr(rutas, "devolver_cupo", lambda S_, db, u, n: llamadas.append(("devuelve", u, n)))
     monkeypatch.setattr(rutas, "transaccion_proyecto", crear_falla)

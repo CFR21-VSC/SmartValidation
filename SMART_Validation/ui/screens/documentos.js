@@ -319,6 +319,12 @@ export async function renderDocumentos(ctx) {
   await cargar(false);
   if (ctx.vigente()) reloj = setTimeout(revisar, intervalo);
   // Enlace con ?doc=<codigo> (p. ej. al recargar): vuelve directo al editor con ese documento.
-  if (ctx.vigente() && ctx.doc && puedeClasica) mostrarClasica(null, ctx.doc);
+  // El enlace puede traer solo el tipo (p. ej. desde «Redactar documentos»): se abre el documento de ese tipo, si hay uno solo.
+  if (ctx.vigente() && ctx.doc && puedeClasica) {
+    const porCodigo = docs.some((d) => d.code === ctx.doc);
+    const delTipo = porCodigo ? [] : docs.filter((d) => String(d.doc_type || '').toUpperCase() === ctx.doc.toUpperCase());
+    if (delTipo.length === 1) mostrarClasica(null, delTipo[0].code || ctx.doc.toUpperCase(), delTipo[0].code ? null : ctx.doc.toUpperCase());
+    else mostrarClasica(null, ctx.doc);
+  }
   return titulo;
 }

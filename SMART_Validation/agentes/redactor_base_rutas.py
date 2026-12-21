@@ -18,7 +18,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
-from . import redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_modelo import redondear_arriba
 from .redactor_base_trabajo import Trabajador
@@ -339,6 +339,16 @@ class RedactorRutas:
             return None
         return t
 
+    def _red_bloqueado(self, db, pid, tipo, perfil, fresh=False, cuerpo=False) -> bool:
+        """Proyecto cerrado o documento firmado: responde 409 (503 si no se pudo saber) con un codigo propio, antes de gastar. True = ya respondio."""
+        codigo = bq.de(_S, db, pid, perfil.documento, fresh=fresh)
+        if codigo is None:
+            return False
+        if cuerpo:
+            self._descartar_cuerpo()
+        self._send_json(bq.ESTADO_HTTP[codigo], {"ok": False, "reason": codigo, "error": bq.mensaje(codigo, tipo)})
+        return True
+
     def _red_cuerpo(self, obligatorias, opcionales=(), vacio_ok=False):
         """Cuerpo JSON objeto con claves exactas (sin repetidas); None si ya se respondio."""
         S = _S
@@ -453,14 +463,23 @@ class RedactorRutas:
             cons = bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"])
             gamp = fu._gamp(proyecto.categoria_vigente(db, pid))
             docs = []
+            cierre = bq.del_proyecto(S, db, pid)       # una sola vez para todos los tipos
+            existentes = [t for t in tipos if db.execute("SELECT 1 FROM documents WHERE project_id = ? AND UPPER(doc_type) = ? LIMIT 1",
+                                                         (pid, redactor_perfiles.perfil_de(t).documento)).fetchone()]
+            try:
+                firmas = S._firma_estados(pid, [redactor_perfiles.perfil_de(t).documento for t in existentes])
+            except Exception:
+                firmas = {"disponible": False, "documentos": {}}
             for tipo in tipos:
                 perfil = redactor_perfiles.perfil_de(tipo)
                 hab = habilitado(S, tipo)
+                bloqueo = (cierre or bq.del_documento(S, db, pid, perfil.documento)) if hab else None
                 el = {"tipo": tipo, "habilitado": hab, "aplica": perfil.aplica(gamp, None), "listo": False, "faltantes": [], "avisos": [],
-                      "trabajo": None, "documento": None, "desactualizado": [], "consentimiento": {"vigente": cons}}
+                      "trabajo": None, "documento": None, "desactualizado": [], "consentimiento": {"vigente": cons}, "bloqueo": bloqueo}
                 if hab:
-                    res = fuentes_en_cache(S, db, pid, tipo)
-                    el["listo"], el["faltantes"], el["avisos"] = bool(res["ok"]), list(res["faltantes"]), list(res["avisos"])
+                    if bloqueo is None:      # bloqueado: no se calcula lo que solo sirve para redactar (lo ya propuesto se puede seguir viendo)
+                        res = fuentes_en_cache(S, db, pid, tipo)
+                        el["listo"], el["faltantes"], el["avisos"] = bool(res["ok"]), list(res["faltantes"]), list(res["avisos"])
                     ult = alm.listar(db, pid, 1, tipo=tipo)
                     if ult:
                         el["trabajo"] = {"id": ult[0]["id"], "estado": ult[0]["estado"], "guardado": ult[0]["guardado_en"] is not None}
@@ -475,6 +494,9 @@ class RedactorRutas:
                     d = leer_documento(S, db, pid, perfil.documento)
                     if d is not None:
                         el["documento"] = {"rev": None, "estado": "ambiguo"} if d.get("ambiguo") else {"rev": d["rev"], "estado": d["estado"]}
+                        if not d.get("ambiguo"):
+                            f = (firmas["documentos"].get(perfil.documento) or {}).get("estado") if firmas.get("disponible") else None
+                            el["documento"]["firma"] = f if f in ("no_enviado", "en_revision", "en_aprobacion", "aprobado") else None
                 el["avisos_cruzados"] = []
                 if hab and perfil.avisos_cruzados is not None:
                     try:
@@ -497,7 +519,7 @@ class RedactorRutas:
         if not habilitado(S, tipo):
             return self._red_apagado(tipo)
         perfil = self._red_perfil(tipo)
-        if perfil is None:
+        if perfil is None or self._red_bloqueado(db, pid, tipo, perfil):
             return
         try:
             res = leer_fuentes(S, db, pid, tipo)
@@ -610,7 +632,7 @@ class RedactorRutas:
         if usuario is None:
             return
         perfil = self._red_perfil(tipo, True)
-        if perfil is None:
+        if perfil is None or self._red_bloqueado(db, pid, tipo, perfil, cuerpo=True):
             return
         data = self._red_cuerpo(("modo",))
         if data is None:
@@ -650,7 +672,7 @@ class RedactorRutas:
         if usuario is None:
             return
         perfil = self._red_perfil(tipo, True)
-        if perfil is None:
+        if perfil is None or self._red_bloqueado(db, pid, tipo, perfil, fresh=True, cuerpo=True):
             return
         data = self._red_cuerpo(("modo", "confirmo_maximo_usd"))
         if data is None:
@@ -765,6 +787,8 @@ class RedactorRutas:
                 return
             perfil = self._red_perfil(tipo)
             if perfil is None:
+                return
+            if self._red_bloqueado(db, pid, tipo, perfil, fresh=True):
                 return
             if not self._red_consentimiento(db, pid):      # antes que cualquier otra puerta: sin consentimiento no se gasta
                 return

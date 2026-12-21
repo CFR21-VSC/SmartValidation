@@ -132,6 +132,10 @@ async function crearProyecto(base, nombre, sistema) {
     await p2.getByRole('button', { name: 'Lista', exact: true }).click();
     await p2.locator('table.sv-tabla tbody tr').first().waitFor({ timeout: 15000 });
     ok(await p2.locator('table.sv-tabla tbody tr').count() === 3, '(enlace) desde el enlace recargado, "Lista" vuelve a mostrar la tabla');
+    // el enlace puede traer solo el tipo (así llega «Redactar documentos»): con un único documento de ese tipo se abre ese
+    await p2.evaluate((i) => { location.hash = '#proyecto/' + i + '/documentos?doc=VP'; }, id1);
+    await abre(p2, m2, 'VP-001');
+    ok(/\?doc=VP-001$/.test(decodeURIComponent(await p2.evaluate(() => location.hash))), '(tipo) ?doc=VP abre el único VP (VP-001) y la dirección pasa a su código');
     await p2.close();
 
     ok(errores.length === 0, 'sin errores de JavaScript' + (errores.length ? ': ' + errores.join(' | ') : ''));

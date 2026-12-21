@@ -73,6 +73,8 @@
 .sv-redactar-doc__nombre { font-size: var(--sv-t-4); font-weight: 700; }
 .sv-redactar-doc__titulo { font-size: var(--sv-t-2); color: var(--sv-texto-suave); }
 .sv-redactar-doc__nota { overflow-wrap: anywhere; }
+.sv-redactar-doc__existente { display: block; margin-top: var(--sv-e-1); font-size: var(--sv-t-2); }
+.sv-redactar-recorrido { margin: var(--sv-e-2) 0 0; }
 .sv-redactar-doc__aviso { color: var(--sv-atencion); font-size: var(--sv-t-2); }
 .sv-redactar-doc-panel { margin: var(--sv-e-3) 0; }
 .sv-redactar-doc-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sv-e-3); margin: var(--sv-e-3) 0; }

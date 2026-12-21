@@ -176,7 +176,7 @@ async function abrirPagina(browser, s, usuario) {
     await p.click('dialog button:has-text("Guardar URS")');
     await p.locator('h2:text("URS guardado")').waitFor({ timeout: 30000 });
     const exito = await p.locator('.sv-redactor-panel--bien').innerText();
-    ok(/URS-001/.test(exito) && /URS-003/.test(exito) && /borrador/.test(exito) && (await p.locator('a:has-text("Abrir en Documentos")').count()) === 1, 'tras guardar indica el documento, los ids y cómo abrirlo en Documentos');
+    ok(/URS-001/.test(exito) && /URS-003/.test(exito) && /borrador/.test(exito) && (await p.locator('.sv-redactor-panel--bien a:has-text("Abrir en Documentos")').count()) === 1, 'tras guardar indica el documento, los ids y cómo abrirlo en Documentos');
     const doc = await p.evaluate(async (pid) => { const r = await fetch('/api/projects/' + pid + '/documents/URS'); return { st: r.status, t: await r.text() }; }, P1);
     ok(doc.st === 200 && /URS-003/.test(doc.t) && /el analista que la recibe/.test(doc.t), 'el URS existe en el servidor con el texto editado y los tres ids');
     ok((await p.locator('button:has-text("Guardar URS")').count()) === 0, 'tras guardar ya no queda el botón de guardar');

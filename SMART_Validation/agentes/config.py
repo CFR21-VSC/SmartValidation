@@ -36,7 +36,8 @@ DEPURACION_MAX_CAR = 150000
 LECTOR_PLAZO_REINTENTO_S = 300
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
 # Documentos que puede redactar un redactor (lista cerrada: la usan el interruptor, las rutas y el registro de perfiles).
-TIPOS_REDACTOR = ("URS", "FRS", "DS", "RA", "HLRA", "IRA")
+# El orden es el orden real de trabajo y el unico lugar donde se define: el selector de la pantalla respeta el que devuelve el servidor.
+TIPOS_REDACTOR = ("HLRA", "URS", "FRS", "DS", "RA", "IRA")
 FUNDAMENTO_MAX, CITA_MAX = 300, 200
 CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no sostiene una respuesta
 MAX_CAMPOS_FALLIDOS = 60

@@ -79,8 +79,10 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
     ok((await p.locator('.sv-redactar-doc').count()) === 2, 'con REDACTORES_HABILITADOS=URS,HLRA el selector muestra los dos');
     ok((await p.locator('h1').innerText()).trim() === 'Redactar documentos', 'el título es «Redactar documentos»');
-    ok((await docElegido(p)) === 'URS', 'sin ?doc se elige el primero que se puede redactar (URS)');
+    ok((await p.locator('.sv-redactar-doc__nombre').allInnerTexts()).join(',') === 'HLRA,URS', 'el selector respeta el orden del servidor: HLRA primero, URS segundo');
+    ok((await docElegido(p)) === 'HLRA', 'sin ?doc se elige el primero que se puede redactar (HLRA)');
     ok(/Sin empezar/.test(await p.locator('.sv-redactar-doc').nth(1).innerText()), 'cada documento muestra su estado («Sin empezar»)');
+    ok(/borrador en Documentos/.test(await p.locator('.sv-redactar-recorrido').innerText()) && /mandás a firmar/.test(await p.locator('.sv-redactar-recorrido').innerText()), 'una nota explica el recorrido: borrador en Documentos, ahí se completa, se ve el PDF y se manda a firmar');
     if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-selector.png') }); }
     await p.goto('about:blank'); await p.goto(s.base + '/#proyecto/' + PH + '/redactor-urs', { waitUntil: 'domcontentloaded' });
     await p.locator('.sv-redactar-doc--activo').waitFor({ timeout: 20000 });
@@ -143,6 +145,23 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     ok(/URS-001/.test(await p.locator('.sv-redactor-panel--bien').innerText()), 'URS: se guardó con sus ids');
     await p.locator('.sv-redactar-doc[data-doc="URS"] .sv-pildora:has-text("Guardado")').waitFor({ timeout: 20000 });
     ok(/Guardado/.test(await p.locator('.sv-redactar-doc[data-doc="URS"]').innerText()), 'URS: el selector pasa a «Guardado»');
+    // puente a Documentos: desde el resultado del guardado y desde el selector (que muestra el estado real del documento).
+    // Los proyectos de esta prueba se siembran directo en la base y la clásica no los tiene: acá se comprueba que se llega a Documentos
+    // con el documento pedido en la dirección; que el editor lo abra de verdad lo prueba documentos-abrir.e2e.cjs.
+    ok(/Borrador/.test(await p.locator('.sv-redactar-doc__existente[data-existente="URS"]').innerText()), 'URS: el selector muestra el estado real del documento («Borrador»)');
+    ok((await p.locator('.sv-redactar-doc__existente[data-existente="HLRA"] a').count()) === 1, 'HLRA: este proyecto ya traía un HLRA y el selector también lo deja abrir en Documentos');
+    const hrefPanel = await p.locator('[data-foco="abrir"]').getAttribute('href');
+    ok(/^#proyecto\/[^/]+\/documentos\?doc=URS/.test(hrefPanel), '«Abrir en Documentos» tras guardar apunta a Documentos con el URS: ' + hrefPanel);
+    await p.locator('[data-foco="abrir"]').click();
+    await p.waitForFunction(() => document.querySelector('h1') && document.querySelector('h1').textContent.trim() === 'Documentos', null, { timeout: 20000 });
+    ok(true, '«Abrir en Documentos» tras guardar llega a la sección Documentos');
+    await ir(p, s.base, PU, 'URS');
+    await p.locator('.sv-redactar-doc[data-doc="URS"]').waitFor({ timeout: 20000 });
+    const enlace = p.locator('a[data-abrir="URS"]');
+    ok(/documentos\?doc=URS$/.test(await enlace.getAttribute('href')), 'el acceso del selector lleva solo el tipo de documento');
+    await enlace.click();
+    await p.waitForFunction(() => document.querySelector('h1') && document.querySelector('h1').textContent.trim() === 'Documentos', null, { timeout: 20000 });
+    ok(true, '«Abrir en Documentos» desde el selector llega a la sección Documentos');
 
     // ── HLRA completo ─────────────────────────────────────────────────────────────────────────────────────────
     fs.copyFileSync(gHlra, vivo);
@@ -248,6 +267,20 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     const dir = await p.evaluate(() => ({ hash: location.hash, search: location.search }));
     ok(dir.search === '' && dir.hash === '#proyecto/' + PH + '/redactar?doc=HLRA', 'ningún texto de los documentos viaja en la dirección: solo el tipo de documento (' + dir.hash + ')');
     ok(!/asistencia de IA|revisado por una persona/i.test(await p.locator('body').innerText()) && !/asistencia de IA|revisado por una persona/i.test(doc.t), 'ni la pantalla ni el documento dicen «asistencia de IA» ni «revisado por una persona»');
+    // ── bloqueos: documento firmado (solo su tipo) y proyecto cerrado (todo) ────────────────────────────────────
+    const db = (sql, ...args) => execFileSync(A.PY, ['-I', '-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit(); c.close()', s.dbPath, sql, ...args], { stdio: 'pipe' });
+    db("UPDATE documents SET status='approved' WHERE project_id=? AND doc_type='URS'", PU);
+    await ir(p, s.base, PU, 'URS');
+    await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    const urs = p.locator('.sv-redactar-doc[data-doc="URS"]'), hlr = p.locator('.sv-redactar-doc[data-doc="HLRA"]');
+    ok(await urs.isDisabled() && /Firmado/.test(await urs.innerText()) && /ya está firmado/i.test(await urs.innerText()), 'con el URS firmado, el URS queda deshabilitado con su leyenda');
+    ok(await hlr.isEnabled() && (await docElegido(p)) === 'HLRA', 'con el URS firmado, el HLRA sigue disponible (y se elige en lugar del pedido)');
+    ok(/Firmado/.test(await p.locator('.sv-redactar-doc__existente[data-existente="URS"]').innerText()), 'el selector muestra el URS como firmado y deja abrirlo en Documentos');
+    db("UPDATE projects SET status='closed' WHERE id=?", PU);
+    await ir(p, s.base, PU, 'URS');
+    await p.locator('.sv-redactar-doc').first().waitFor({ timeout: 20000 });
+    ok(await p.evaluate(() => [...document.querySelectorAll('.sv-redactar-doc')].every((b) => b.disabled)), 'con el proyecto cerrado todos los redactores quedan deshabilitados');
+    ok(/El proyecto está cerrado/.test(await p.locator('.sv-redactar-doc[data-doc="HLRA"]').innerText()) && /Elegí un documento|Elegí/.test(await p.locator('main').innerText()), 'con el proyecto cerrado el motivo está a la vista');
     ok(p.errores.length === 0, 'sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
     await p.context().close();
   } finally {

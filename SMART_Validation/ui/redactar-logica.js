@@ -149,6 +149,22 @@ export function mensajeDeAplica(aplica) {
 
 const ACTIVOS = ['en_cola', 'en_curso', 'listo'];
 const PARCIALES = ['parcial', 'tope', 'error', 'cancelado'];
+const BLOQUEOS = {
+  proyecto_cerrado: ['Proyecto cerrado', 'neutro', 'El proyecto está cerrado: ya no se redactan documentos.'],
+  documento_firmado: ['Firmado', 'bien', 'Ya está firmado o aprobado: no se puede volver a redactar.'],
+  firmas_sin_dato: ['Sin dato de Omega', 'atencion', 'No se pudo confirmar con Omega si está firmado. Probá de nuevo en unos minutos.'],
+  estado_sin_dato: ['Sin dato del proyecto', 'atencion', 'No se pudo confirmar el estado del proyecto. Probá de nuevo en unos minutos.']
+};
+// Estado real del documento que ya existe en el proyecto: {rotulo, clase} o null si todavía no hay. Solo muestra lo que el servidor sabe.
+export function documentoExistente(e) {
+  const d = e && e.documento && typeof e.documento === 'object' ? e.documento : null;
+  if (!d) return null;
+  if (d.estado === 'ambiguo') return { rotulo: 'Hay más de uno', clase: 'atencion' };
+  if (d.estado === 'approved' || d.firma === 'aprobado') return { rotulo: 'Firmado', clase: 'bien' };
+  if (d.firma === 'en_aprobacion') return { rotulo: 'En firma', clase: 'atencion' };
+  if (d.firma === 'en_revision') return { rotulo: 'En revisión', clase: 'atencion' };
+  return { rotulo: 'Borrador', clase: 'neutro' };
+}
 // {tipo, etiqueta, clase: 'bien'|'atencion'|'neutro', aplica, ofrece, motivo}. `e` es un elemento de `documentos` de /redactor/estado.
 export function estadoDeDocumento(e) {
   const tipo = e && typeof e.tipo === 'string' ? e.tipo : '';
@@ -156,6 +172,10 @@ export function estadoDeDocumento(e) {
   const base = { tipo, aplica: aplica.valor === 'si' || aplica.valor === 'opcional', motivo: mensajeDeAplica(aplica) };
   if (aplica.valor === 'no') return { ...base, etiqueta: 'No aplica', clase: 'neutro', ofrece: false };
   if (aplica.valor !== 'si' && aplica.valor !== 'opcional') return { ...base, etiqueta: 'Falta la categoría', clase: 'atencion', ofrece: false };
+  if (e.bloqueo) {        // proyecto cerrado, documento firmado o estado que no se pudo saber: el servidor lo decide, aca solo se dice
+    const b = BLOQUEOS[typeof e.bloqueo === 'string' && Object.hasOwn(BLOQUEOS, e.bloqueo) ? e.bloqueo : 'estado_sin_dato'];
+    return { ...base, etiqueta: b[0], clase: b[1], ofrece: false, motivo: b[2] };
+  }
   const opcional = aplica.valor === 'opcional' ? ' (opcional)' : '';
   const t = e.trabajo && typeof e.trabajo === 'object' ? e.trabajo : null;
   let r;
@@ -488,6 +508,9 @@ const ERRORES = (doc, u) => ({
   sin_requisitos: 'No hay ningún elemento aceptado para guardar.',
   documento_invalido: 'No se pudo armar el documento con lo aceptado.',
   firmas_sin_dato: 'No se pudo confirmar con Omega si el ' + doc + ' está aprobado. No se guardó; probá de nuevo en unos minutos.',
+  proyecto_cerrado: 'El proyecto está cerrado: ya no se redactan documentos.',
+  documento_firmado: 'El ' + doc + ' ya está firmado o aprobado: no se puede volver a redactar.',
+  estado_sin_dato: 'No se pudo confirmar el estado del proyecto. Probá de nuevo en unos minutos.',
   error_escritura: 'No se pudo guardar el ' + doc + '.',
   requisito_no_encontrado: 'Algún elemento ya no existe. Recargá la propuesta.',
   sin_acceso: 'No se encontró el proyecto o no tenés acceso.',
