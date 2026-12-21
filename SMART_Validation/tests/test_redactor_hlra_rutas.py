@@ -114,6 +114,13 @@ def test_recorrido_completo_hlra(srv):
     assert len(contenido["secciones"]) == 17 and contenido["document"]["escalaRiesgo"] == "v2"
     fc = next(s for s in contenido["secciones"] if s["titulo"] == "FUNCIONES CRÍTICAS GxP")
     assert [f[0] for f in fc["filas"]] == ["FC-01", "FC-02"]
+    # el motor lo lee y el redactor de URS lo toma como fuente con los ids FC-NN
+    from agentes import redactor_hlra_documento as dh, redactor_urs_fuentes as fu
+    lectura = dh._motor().leer_hlra(contenido)
+    assert lectura["escala"] == "v2" and lectura["S"] == 4 and lectura["indice"] == 16 and lectura["hayFactores"] is True
+    h = fu.hlra_de_documento(contenido)
+    assert [f["ref"] for f in h["funciones"]] == ["FC-01", "FC-02"] and [g["id"] for g in h["gaps"]] == ["GAP-001"]
+    assert fu.docs_aplicables_de_hlra(contenido)["PPQ"]["estado"] == "No aplica"
     assert sql(srv, "SELECT status FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["status"] == "draft"
 
 

@@ -65,27 +65,73 @@ def _secciones(doc) -> list:
     return [x for x in s if isinstance(x, dict)] if isinstance(s, list) else []
 
 
+_RE_ID_FUNCION = re.compile(r"(?:H\d{1,3}|FC-\d{2,3})")
+
+
+def _refs_de_funciones(filas: list, i_id) -> list:
+    """Ref de cada fila. Sin columna ID: H<posicion> (igual que siempre). Con columna ID: el id guardado si tiene forma valida y no
+    se repite; si no, uno provisional H<n> que no choca con los demas."""
+    if i_id is None:
+        return [f"H{k + 1}" for k in range(len(filas))]
+    ids = [_texto(f[i_id], 20).upper() if len(f) > i_id else "" for f in filas]
+    validos = [i if _RE_ID_FUNCION.fullmatch(i) else "" for i in ids]
+    repetidos = {i for i in validos if i and validos.count(i) > 1}
+    usados = {i for i in validos if i and i not in repetidos}
+    numero = max([int(i[1:]) for i in usados if i.startswith("H")] + [0])
+    refs = []
+    for i in validos:
+        if i and i not in repetidos:
+            refs.append(i)
+            continue
+        numero += 1
+        while f"H{numero}" in usados:
+            numero += 1
+        usados.add(f"H{numero}")
+        refs.append(f"H{numero}")
+    return refs
+
+
 def hlra_de_documento(hlra) -> dict:
-    """{"funciones":[{ref:H1.., funcion, criticidad CRITICO|ALTO|MEDIO|None}], "gaps":[{id, titulo, severidad, norma}]}."""
+    """{"funciones":[{ref, funcion, criticidad CRITICO|ALTO|MEDIO|None}], "gaps":[{id, titulo, severidad, norma}]}. El ref es el id de
+    la columna ID (FC-NN) si el HLRA la tiene; si no, H1.. por posicion."""
     funciones, gaps = [], []
     for s in _secciones(hlra):
         if s.get("tipo") == "tabla" and _norm(s.get("titulo")) == _norm("FUNCIONES CRÍTICAS GxP") and not funciones:
             cols = [_norm(c) for c in s.get("columnas") or [] if isinstance(c, str)]
             i_f = next((k for k, c in enumerate(cols) if c.startswith("funcion")), 0)
             i_c = next((k for k, c in enumerate(cols) if c.startswith("criticidad")), 2)
+            i_id = cols.index("id") if "id" in cols else None
+            filas = []
             for fila in s.get("filas") or []:
-                if not isinstance(fila, list) or len(fila) <= max(i_f, i_c) or len(funciones) >= MAX_FUNCIONES_HLRA:
+                if not isinstance(fila, list) or len(fila) <= max(i_f, i_c) or len(filas) >= MAX_FUNCIONES_HLRA:
                     continue
-                nombre = _texto(fila[i_f])
-                if nombre:
-                    funciones.append({"ref": f"H{len(funciones) + 1}", "funcion": nombre,
-                                      "criticidad": _CRITICIDAD.get(_norm(_texto(fila[i_c])))})
+                if _texto(fila[i_f]):
+                    filas.append(fila)
+            for fila, ref in zip(filas, _refs_de_funciones(filas, i_id)):
+                funciones.append({"ref": ref, "funcion": _texto(fila[i_f]), "criticidad": _CRITICIDAD.get(_norm(_texto(fila[i_c])))})
         elif s.get("tipo") == "tarjeta-gap" and len(gaps) < MAX_GAPS:
             gid = s.get("id")
             if isinstance(gid, str) and _RE_GAP.fullmatch(gid):
                 gaps.append({"id": gid, "titulo": _texto(s.get("titulo")), "severidad": _texto(s.get("severidad"), 40),
                              "norma": _texto(s.get("norma"))})
     return {"funciones": funciones, "gaps": gaps}
+
+
+def docs_aplicables_de_hlra(hlra):
+    """{sigla: {"estado", "aplicacion"}} de la tabla «tabla-docs-aplicables» del HLRA (la sigla es la primera palabra de la columna
+    «documento»), o None si el HLRA no la tiene."""
+    for s in _secciones(hlra):
+        if s.get("tipo") != "tabla-docs-aplicables":
+            continue
+        out = {}
+        for f in s.get("filas") or []:
+            if not isinstance(f, dict):
+                continue
+            partes = _texto(f.get("documento"), 80).split()
+            if partes and partes[0].upper() not in out:
+                out[partes[0].upper()] = {"estado": _texto(f.get("estado"), 40), "aplicacion": _texto(f.get("aplicacion"))}
+        return out
+    return None
 
 
 def vp_de_documento(vp):
