@@ -143,6 +143,22 @@ class MapeadorRutas:
             return self._mp_escribir(proj_id, accion, user, proceso)
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
+    def _api_mapeador_procesos(self, proj_id, resto, user, metodo):
+        """/mapeador/procesos/...: `PRn/<accion>` actua sobre ese proceso (las mismas acciones de siempre); cualquier otra forma, 404.
+        El codigo se valida con una lista cerrada antes de tocar la base."""
+        partes = resto.split("/") if resto else []
+        if len(partes) == 2 and partes[1] and mp.RE_CODIGO.fullmatch(partes[0]):
+            return self._api_mapeador(proj_id, partes[1], user, metodo, proceso=partes[0])
+        self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
+
+    @staticmethod
+    def _mp_procesos_activo() -> bool:
+        """Interruptor de los procesos (MAPEADOR_PROCESOS_HABILITADO) aparte del de Mapi: las rutas por codigo lo exigen, las viejas no."""
+        return bool(config.mapeador_procesos_habilitado(_S.config._IS_PROD))
+
+    def _mp_procesos_no_habilitados(self):
+        return self._send_json(503, {"ok": False, "reason": "procesos_no_habilitados", "error": "Los procesos del proyecto no están habilitados."})
+
     @staticmethod
     def _mp_activo() -> bool:
         """Interruptores: agentes encendidos, MAPEADOR_HABILITADO y tablas creadas."""
@@ -215,6 +231,8 @@ class MapeadorRutas:
             return
         if not self._mp_activo():
             return self._mp_no_habilitado()
+        if proceso is not None and not self._mp_procesos_activo():
+            return self._mp_procesos_no_habilitados()
         try:
             codigo = self._mp_resolver(db, proj_id, proceso, False)
             if codigo is None:
@@ -306,6 +324,9 @@ class MapeadorRutas:
         if not self._mp_activo():
             self._descartar_cuerpo()
             return self._mp_no_habilitado()
+        if proceso is not None and not self._mp_procesos_activo():
+            self._descartar_cuerpo()
+            return self._mp_procesos_no_habilitados()
         cierre = bq.del_proyecto(S, db, proj_id, fresh=True)     # proyecto cerrado (o sin saber): no se escribe ni se gasta; la lectura sigue abierta
         if cierre is not None:
             self._descartar_cuerpo()

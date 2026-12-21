@@ -1821,6 +1821,7 @@ _RE_LEV_RESULTADO = _lev_rutas.RE_RESULTADO
 _RE_LEV_DECISIONES = _lev_rutas.RE_DECISIONES
 _RE_LEV_EXPORTAR = _lev_rutas.RE_EXPORTAR
 _RE_PROJ_MAPEADOR = re.compile(r'^/api/projects/([^/]+)/mapeador(?:/([a-z0-9._]+))?$')  # MAPEADOR
+_RE_PROJ_MAPEADOR_PROC = re.compile(r'^/api/projects/([^/]+)/mapeador/procesos(?:/([A-Za-z0-9._/]+))?$')  # MAPEADOR: varios procesos
 # REDACTORES: rutas genericas /redactor/{TIPO}/... (el tipo de un trabajo sale del trabajo, no de la ruta)
 _RE_RED_ESTADO = _red_rutas.RE_ESTADO
 _RE_RED_PRECOND = _red_rutas.RE_PRECOND
@@ -10887,6 +10888,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         m = _RE_PROJ_LECTOR_LECTURA.match(path)
         if m:
             return self._api_lector_lectura(m.group(1), m.group(2), user)
+        m = _RE_PROJ_MAPEADOR_PROC.match(path)  # MAPEADOR: antes que la vieja (esa no admite barras ni mayusculas)
+        if m:
+            return self._api_mapeador_procesos(m.group(1), m.group(2), user, "GET")
         m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "GET")
@@ -11107,6 +11111,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         m = _RE_PROJ_LECTOR_ACEPTAR.match(path)
         if m:
             return self._api_lector_aceptar_descripcion(m.group(1), m.group(2), user)
+        m = _RE_PROJ_MAPEADOR_PROC.match(path)  # MAPEADOR: antes que la vieja (esa no admite barras ni mayusculas)
+        if m:
+            return self._api_mapeador_procesos(m.group(1), m.group(2), user, "POST")
         m = _RE_PROJ_MAPEADOR.match(path)  # MAPEADOR
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "POST")

@@ -12,9 +12,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agentes import mapeador_modelo as mm
+from _permisos_helper import dar_acceso, sembrar_usuario
 from test_lector_rutas import pedir, sql
 from test_mapeador_rutas import (BASE, CUERPOS_ESCRITURA, CANARIO, RESP, _fix, auditoria, estado, nuevo, post, srv,  # noqa: F401  (srv: fixture)
-                                 turno, _huella)
+                                 turno, _huella, _fix)
 
 MAPA_VACIO = json.dumps(mm.mapa_vacio(), sort_keys=True)
 
@@ -200,3 +201,189 @@ def test_ids_de_paso_estables_entre_revisiones(srv):
     mirar(post(srv, pid, "restaurar", {"rev": rev, "desde": 2}).json())
     editar("siete")
     assert len(vistos) >= 7
+
+
+# ── rutas por proceso: /mapeador/procesos/{PRn}/{accion} ──────────────────────────────────────────────────────
+def rp(pid, codigo, ruta=""):
+    return BASE.format(p=pid) + f"/procesos/{codigo}" + ruta
+
+
+def getp(s, pid, codigo, ruta="", usuario="adm_a"):
+    return pedir(s, usuario, "GET", rp(pid, codigo, ruta))
+
+
+def postp(s, pid, codigo, accion, cuerpo, usuario="adm_a"):
+    return pedir(s, usuario, "POST", rp(pid, codigo, "/" + accion), json=cuerpo)
+
+
+@pytest.fixture(scope="module")
+def srv_procesos_off():
+    yield from _fix([RESP], MAPEADOR_PROCESOS_HABILITADO="0")
+
+
+RECHAZOS = ("sin_acceso", "sin_permiso", "superadmin_sin_tareas")
+
+
+def _clase(r):
+    """OK = paso los controles de permiso (aunque el pedido falle por su contenido); si no, el rechazo exacto."""
+    razon = r.json().get("reason") if r.headers.get("content-type", "").startswith("application/json") else None
+    if r.status_code == 401:
+        return "401"
+    if razon in RECHAZOS:
+        return {"sin_acceso": "404", "sin_permiso": "403"}.get(razon, razon)
+    return "OK"
+
+
+def test_permisos_por_subruta(srv):
+    """Lectura = ver_ficha; escritura = usar_ia + ver_proyecto + editar_ficha; sin acceso al proyecto 404; el consentimiento, solo en `turno`."""
+    for u, rol in (("cli_a", "client"), ("ana_b", "analyst")):
+        sembrar_usuario(srv.db_path, u, rol)
+    pid = nuevo(srv, consentimiento=False)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    dar_acceso(srv.db_path, "cli_a", pid)
+    # (usuario, esperado en lectura, esperado en escritura)
+    casos = [("adm_a", "OK", "OK"), ("ana_a", "OK", "403"), ("aud_a", "403", "403"), ("cli_a", "401", "401"), (None, "401", "401"),
+             ("adm_b", "404", "404"), ("ana_b", "404", "403")]          # analista ajeno: sin usar_ia ni editar_ficha, 403 antes que 404
+    cuerpos = {**CUERPOS_ESCRITURA}
+    for u, lectura, escritura in casos:
+        for ruta in ("/estado", "/revisiones", "/contrato", "/contrato.csv", "/tabla.csv"):
+            r = pedir(srv, u, "GET", rp(pid, "PR1", ruta))
+            assert _clase(r) == lectura, (u, ruta, r.status_code, r.text[:120])
+        for accion, cuerpo in cuerpos.items():
+            r = postp(srv, pid, "PR1", accion, cuerpo, u)
+            assert _clase(r) == escritura, (u, accion, r.status_code, r.text[:120])
+    # el consentimiento solo lo exige el turno (que llama al modelo): las demas escrituras no
+    r = postp(srv, pid, "PR1", "turno", {"rev": 0, "turno_id": uuid.uuid4().hex, "texto": "hola"})
+    assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento"
+    r = postp(srv, pid, "PR1", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "sin consentimiento"}]})
+    assert r.status_code == 200
+    # un administrador ajeno al proyecto no ve ni siquiera que el proceso existe
+    assert pedir(srv, "adm_b", "GET", rp(pid, "PR9", "/estado")).json()["reason"] == "sin_acceso"
+
+
+@pytest.mark.parametrize("codigo", ["PR0", "pr1", "PR1000", "PR01", "PR", "PR1x", "XX1", "PR1%2F..%2Fx", "PR-1"])
+def test_codigo_mal_formado_404(srv, codigo):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    antes = _huella(srv, pid)
+    r = pedir(srv, "adm_a", "GET", rp(pid, codigo, "/estado"))
+    assert r.status_code == 404
+    if r.headers.get("content-type", "").startswith("application/json"):
+        assert r.json().get("reason") != "proceso_inexistente"                         # ni siquiera llega a mirar la base
+    r = postp(srv, pid, codigo, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]})
+    assert r.status_code == 404
+    assert _huella(srv, pid) == antes
+
+
+def test_rutas_raras_404(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    for resto in ("/procesos/PR1", "/procesos/PR1/", "/procesos/PR1/inventada", "/procesos/PR1/estado/x", "/procesos/PR1/../estado", "/procesos//estado"):
+        assert pedir(srv, "adm_a", "GET", BASE.format(p=pid) + resto).status_code == 404, resto
+        assert pedir(srv, "adm_a", "POST", BASE.format(p=pid) + resto, json={"rev": 0}).status_code == 404, resto
+    assert postp(srv, pid, "PR1", "estado", {"rev": 0}).status_code == 404                 # una accion de lectura no se postea
+    assert getp(srv, pid, "PR1", "/editar").status_code == 404                              # ni una de escritura se lee
+
+
+def test_proceso_inexistente_404(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    antes = _huella(srv, pid)
+    r = getp(srv, pid, "PR9", "/estado")
+    assert r.status_code == 404 and r.json()["reason"] == "proceso_inexistente"
+    r = postp(srv, pid, "PR9", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]})
+    assert r.status_code == 404 and r.json()["reason"] == "proceso_inexistente"
+    assert _huella(srv, pid) == antes
+
+
+def test_proceso_archivado_se_lee_y_no_se_escribe(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"), ("PR2", "archivado"))
+    sembrar_rev(srv, pid, 1, "PR2", mapa=mapa_con("a"))
+    e = getp(srv, pid, "PR2", "/estado")
+    assert e.status_code == 200 and e.json()["rev"] == 1 and e.json()["proceso"]["estado"] == "archivado"
+    assert getp(srv, pid, "PR2", "/revisiones").status_code == 200 and getp(srv, pid, "PR2", "/tabla.csv").status_code == 200
+    antes = _huella(srv, pid)
+    for accion, cuerpo in CUERPOS_ESCRITURA.items():
+        r = postp(srv, pid, "PR2", accion, {**cuerpo, "rev": 1} if accion != "turno" else {**cuerpo, "rev": 1})
+        assert r.status_code == 409 and r.json()["reason"] == "proceso_archivado", accion
+    assert _huella(srv, pid) == antes
+
+
+def test_proceso_fuera_de_alcance_se_lee_y_no_se_escribe(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"), ("PR2", "fuera_alcance"))
+    assert getp(srv, pid, "PR2", "/estado").status_code == 200
+    r = postp(srv, pid, "PR2", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "x"}]})
+    assert r.status_code == 409 and r.json()["reason"] == "proceso_fuera_alcance"
+
+
+def test_procesos_apagado_503_y_alias_sigue_andando(srv_procesos_off):
+    s = srv_procesos_off
+    pid = nuevo(s)
+    sembrar_procesos(s, pid, ("PR1", "activo"))
+    antes = _huella(s, pid)
+    r = getp(s, pid, "PR1", "/estado")
+    assert r.status_code == 503 and r.json()["reason"] == "procesos_no_habilitados"
+    for accion, cuerpo in CUERPOS_ESCRITURA.items():
+        r = postp(s, pid, "PR1", accion, cuerpo)
+        assert r.status_code == 503 and r.json()["reason"] == "procesos_no_habilitados", accion
+    assert _huella(s, pid) == antes
+    assert getp(s, pid, "PR1", "/estado", "aud_a").status_code == 403           # el permiso se decide antes que el interruptor
+    assert estado(s, pid).status_code == 200                                    # la ruta vieja no depende del interruptor
+    assert post(s, pid, "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "ruta vieja"}]}).status_code == 200
+
+
+def test_dos_procesos_tienen_mapas_y_cierres_independientes(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"), ("PR2", "activo"))
+    t = postp(srv, pid, "PR2", "turno", {"rev": 0, "turno_id": uuid.uuid4().hex, "texto": "Recibimos la muestra"})
+    assert t.status_code == 200 and t.json()["rev"] == 1
+    r = postp(srv, pid, "PR2", "confirmar", {"rev": 1, "paso": "P1", "accion": "campos"})
+    r = postp(srv, pid, "PR2", "confirmar", {"rev": r.json()["rev"], "paso": "P1", "accion": "paso"})
+    assert r.status_code == 200
+    c = postp(srv, pid, "PR2", "cerrar", {"rev": r.json()["rev"]})
+    assert c.status_code == 200 and c.json()["mapa"]["estado"] == "cerrado" and c.json()["rev"] == 4
+    # PR1 sigue abierto y vacio, con su propia revision vigente
+    e1, e2 = getp(srv, pid, "PR1", "/estado").json(), getp(srv, pid, "PR2", "/estado").json()
+    assert (e1["rev"], e1["mapa"]["estado"], e1["mapa"]["pasos"]) == (0, "abierto", [])
+    assert (e2["rev"], e2["mapa"]["estado"]) == (4, "cerrado")
+    p1 = postp(srv, pid, "PR1", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Paso de PR1"}]})
+    assert p1.status_code == 200 and p1.json()["rev"] == 5                                       # el contador es del proyecto
+    assert getp(srv, pid, "PR2", "/estado").json()["rev"] == 4 and getp(srv, pid, "PR1", "/estado").json()["rev"] == 5
+    assert [x["rev"] for x in getp(srv, pid, "PR1", "/revisiones").json()["revisiones"]] == [5]
+    assert [x["rev"] for x in getp(srv, pid, "PR2", "/revisiones").json()["revisiones"]] == [4, 3, 2, 1]
+    # una revision de PR2 no se edita con la rev de PR1 y viceversa
+    assert postp(srv, pid, "PR2", "reabrir", {"rev": 5}).json()["reason"] == "conflicto_rev"
+    assert [r["proceso"] for r in sql(srv, "SELECT proceso FROM mapeador_revisiones WHERE project_id = ? ORDER BY rev", (pid,))] == ["PR2", "PR2", "PR2", "PR2", "PR1"]
+    # sin texto libre en la auditoria y con el codigo cuando no es PR1
+    detalles = [a["detail"] for a in auditoria(srv, pid)]
+    assert any("Mapa de proceso PR2 r4" in d for d in detalles) and any(d.startswith("Mapa de proceso r5") for d in detalles)
+    assert CANARIO not in json.dumps(detalles)
+
+
+def test_cada_respuesta_trae_la_rev_vigente_del_proceso(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"), ("PR2", "activo"))
+    sembrar_rev(srv, pid, 5, "PR1", mapa=mapa_con("a"))
+    sembrar_rev(srv, pid, 8, "PR2", mapa=mapa_con("b"))
+    assert getp(srv, pid, "PR1", "/estado").json()["rev"] == 5 and getp(srv, pid, "PR2", "/estado").json()["rev"] == 8
+    e = postp(srv, pid, "PR1", "editar", {"rev": 5, "operaciones": [{"op": "agregar_paso", "valor": "x"}]}).json()
+    assert e["rev"] == 9
+    t = postp(srv, pid, "PR2", "turno", {"rev": 8, "turno_id": uuid.uuid4().hex, "texto": "Recibimos la muestra"}).json()
+    assert t["rev"] == 10
+    assert getp(srv, pid, "PR1", "/estado").json()["rev"] == 9 and getp(srv, pid, "PR2", "/estado").json()["rev"] == 10
+    c = postp(srv, pid, "PR1", "editar", {"rev": 8, "operaciones": [{"op": "agregar_paso", "valor": "y"}]})       # rev de PR2 sobre PR1
+    assert c.status_code == 409 and c.json()["reason"] == "conflicto_rev"
+
+
+def test_deshacer_y_restaurar_en_el_segundo_proceso(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"), ("PR2", "activo"))
+    sembrar_rev(srv, pid, 1, "PR2", "turno", mapa_con("b1"))
+    sembrar_rev(srv, pid, 2, "PR1", "turno", mapa_con("a1"))
+    sembrar_rev(srv, pid, 3, "PR2", "turno", mapa_con("b1", "b2"))
+    d = postp(srv, pid, "PR2", "deshacer", {"rev": 3})
+    assert d.status_code == 200 and [p["proceso"]["v"] for p in d.json()["mapa"]["pasos"]] == ["b1"]
+    assert postp(srv, pid, "PR2", "restaurar", {"rev": 4, "desde": 2}).status_code == 404          # la 2 es de PR1
+    assert postp(srv, pid, "PR2", "restaurar", {"rev": 4, "desde": 3}).status_code == 200
