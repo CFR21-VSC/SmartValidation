@@ -76,6 +76,29 @@ def mapeador_habilitado(es_produccion: bool) -> bool:
     return valor in ("1", "true", "yes", "si", "on")
 
 
+def mapeador_procesos_habilitado(es_produccion: bool) -> bool:
+    """Interruptor MAPEADOR_PROCESOS_HABILITADO (varios procesos por proyecto; misma regla que mapeador_habilitado): sin valor,
+    encendido fuera de producción y apagado en producción; un valor que no se reconoce apaga."""
+    valor = os.environ.get("MAPEADOR_PROCESOS_HABILITADO", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
+PROCESOS_MAX_DEFECTO, PROCESOS_MAX_RANGO = 60, (1, 200)
+AREAS_MAX = 20
+
+
+def mapeador_procesos_max() -> int:
+    """Tope técnico de procesos activos por proyecto (MAPEADOR_PROCESOS_MAX, 1 a 200). Un valor que no es un entero decimal
+    simple o está fuera de rango vuelve al valor por defecto (60)."""
+    valor = os.environ.get("MAPEADOR_PROCESOS_MAX", "").strip()
+    if not (valor.isascii() and valor.isdigit()):
+        return PROCESOS_MAX_DEFECTO
+    n = int(valor)
+    return n if PROCESOS_MAX_RANGO[0] <= n <= PROCESOS_MAX_RANGO[1] else PROCESOS_MAX_DEFECTO
+
+
 def lector_levantar_habilitado(es_produccion: bool) -> bool:
     """Interruptor LECTOR_LEVANTAR_HABILITADO (misma regla que lector_habilitado()). Solo cuenta si ademas esta encendido
     LECTOR_HABILITADO: quien llama exige los dos."""

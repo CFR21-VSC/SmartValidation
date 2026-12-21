@@ -92,6 +92,16 @@ def srv_apagado():
 
 
 @pytest.fixture(scope="module")
+def srv_procesos_apagado():
+    yield from _fix([RESP], MAPEADOR_PROCESOS_HABILITADO="0")
+
+
+@pytest.fixture(scope="module")
+def srv_procesos_encendido():
+    yield from _fix([RESP], MAPEADOR_PROCESOS_HABILITADO="1")
+
+
+@pytest.fixture(scope="module")
 def srv_agentes_apagados():
     yield from _fix([RESP], AGENTES_HABILITADOS="0")
 
@@ -350,7 +360,7 @@ def test_agentes_apagados(srv_agentes_apagados):
     assert pedir(srv_agentes_apagados, "aud_a", "GET", BASE.format(p=pid)).status_code == 403          # el permiso se decide antes
     assert sql(srv_agentes_apagados, "SELECT COUNT(*) AS n FROM mapeador_revisiones")[0]["n"] == 0
     est = pedir(srv_agentes_apagados, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
-    assert est["mapeador"] == {"habilitado": False}
+    assert est["mapeador"] == {"habilitado": False, "procesos": False}
 
 
 def test_tope_del_proyecto(srv_tope):
@@ -728,3 +738,14 @@ def test_estado_informa_el_bloqueo_por_proyecto_cerrado(srv):
     assert estado(srv, pid).json()["bloqueo"] is None
     _sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
     assert estado(srv, pid).json()["bloqueo"] == "proyecto_cerrado"
+
+
+def test_estado_expone_mapeador_procesos(srv_procesos_apagado, srv_procesos_encendido, srv_apagado):
+    for s, esperado in ((srv_procesos_apagado, False), (srv_procesos_encendido, True)):
+        pid = nuevo(s)
+        est = pedir(s, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
+        assert est["mapeador"] == {"habilitado": True, "procesos": esperado}
+    # Con Mapi apagado, los procesos tampoco se ofrecen aunque su interruptor este encendido.
+    pid = nuevo(srv_apagado)
+    est = pedir(srv_apagado, "adm_a", "GET", f"/api/projects/{pid}/agentes/estado").json()
+    assert est["mapeador"]["procesos"] is False
