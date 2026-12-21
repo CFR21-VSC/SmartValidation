@@ -741,3 +741,58 @@ def test_tope_de_ids_999_descarta_con_tope_ids_y_el_mapa_sigue_legible():
     m, r = aplicar(m, [op(op="agregar_paso", paso="n1", valor="Uno mas")], respuesta="x")
     assert r["aplicadas"] == 0 and r["descartadas"] == {"tope_ids": 1}
     assert mm.valido(m)
+
+
+# ── E1b / B3: restaurar y deshacer fusionan los retirados ──────────────────────────────────────────────────────
+def _linea(n):
+    m = mm.mapa_vacio()
+    m, _ = mm.aplicar_operaciones(m, [{"op": "agregar_paso", "valor": f"Paso {i}"} for i in range(1, n + 1)], autoridad="persona")
+    return m
+
+
+def test_restaurar_no_reusa_ids_y_fusiona_retirados():
+    m5 = _linea(5)                                                   # revision donde P5 existia
+    m6, _ = mm.aplicar_operaciones(m5, [{"op": "quitar_paso", "paso": "P5"}], autoridad="persona", rev_base=1)
+    assert [r["id"] for r in m6["retirados"]] == ["P5"]
+    v = mm.fusionar_retirados(m6, m5)                                # volver a la que tenia P5
+    assert "P5" in {p["id"] for p in v["pasos"]} and "retirados" not in v           # P5 vuelve y sale de retirados
+    v2, _ = aplicar(v, [op(op="agregar_paso", paso="n1", valor="Nuevo", despues_de="P5")], respuesta="x")
+    assert v2["pasos"][-1]["id"] == "P6"
+    # volver a una revision anterior a P4: P5 sigue retirado y los ids de P4/P5 no se reusan
+    m3 = _linea(3)
+    v3 = mm.fusionar_retirados(m6, m3)
+    assert [r["id"] for r in v3["retirados"]] == ["P5"] and v3["sig_id"] == 6
+    v4, _ = aplicar(v3, [op(op="agregar_paso", paso="n1", valor="Otro", despues_de="P3")], respuesta="x")
+    assert v4["pasos"][-1]["id"] == "P6"                             # P4 nunca existio en m3, pero sig_id no baja
+    assert mm.valido(v3) and not mm.incoherencias(v3)
+
+
+def test_deshacer_turno_conserva_los_retirados_posteriores():
+    antes = _linea(4)
+    actual, _ = mm.aplicar_operaciones(antes, [{"op": "quitar_paso", "paso": "P2"}], autoridad="persona", rev_base=2)
+    d = mm.fusionar_retirados(actual, antes)
+    assert "P2" in {p["id"] for p in d["pasos"]} and not d.get("retirados")        # P2 vuelve a estar: sale de la lista
+    actual2, _ = mm.aplicar_operaciones(antes, [{"op": "quitar_paso", "paso": "P4"}], autoridad="persona", rev_base=2)
+    d2 = mm.fusionar_retirados(actual2, _linea(3))
+    assert [r["id"] for r in d2["retirados"]] == ["P4"]
+
+
+def test_nunca_hay_id_presente_y_retirado_a_la_vez():
+    import random
+    rnd = random.Random(7)
+    hist = [_linea(4)]
+    m = hist[0]
+    for paso in range(15):
+        a = rnd.choice(("editar", "quitar", "restaurar", "agregar"))
+        if a == "quitar" and m["pasos"]:
+            m, _ = mm.aplicar_operaciones(m, [{"op": "quitar_paso", "paso": rnd.choice(m["pasos"])["id"]}], autoridad="persona", rev_base=paso)
+        elif a == "agregar":
+            m, _ = mm.aplicar_operaciones(m, [{"op": "agregar_paso", "valor": f"Nuevo {paso}"}], autoridad="persona")
+        elif a == "restaurar":
+            m = mm.fusionar_retirados(m, rnd.choice(hist))
+        else:
+            m, _ = mm.aplicar_operaciones(m, [{"op": "marcar_fin", "paso": m["pasos"][0]["id"]}] if m["pasos"] else [], autoridad="persona")
+        hist.append(copy.deepcopy(m))
+        assert not ({p["id"] for p in m["pasos"]} & {r["id"] for r in m.get("retirados", [])}), (paso, a)
+        assert mm.valido(m) and "id_reutilizado" not in mm.incoherencias(m)
+        assert m["sig_id"] >= mm.sig_id_seguro(m)

@@ -151,6 +151,25 @@ def retirar(mapa, paso, *, motivo, rev_base, reemplazado_por=()) -> None:
         del lista[: len(lista) - MAX_RETIRADOS]
 
 
+def fusionar_retirados(actual: dict, restaurado: dict) -> dict:
+    """Copia de `restaurado` (al volver a una revision o deshacer un turno) con los retirados del mapa vigente sumados a los
+    suyos, sin duplicar por id y sin los que vuelven a estar presentes: un id retirado no reaparece ni se reusa. El contador
+    de ids tampoco baja."""
+    nuevo = copy.deepcopy(restaurado)
+    presentes = {p["id"] for p in nuevo["pasos"]}
+    vistos, lista = set(), []
+    for r in list(nuevo.get("retirados") or []) + list(actual.get("retirados") or []):
+        if r["id"] not in presentes and r["id"] not in vistos:
+            vistos.add(r["id"])
+            lista.append(copy.deepcopy(r))
+    if lista:
+        nuevo["retirados"] = lista[-MAX_RETIRADOS:]
+    else:
+        nuevo.pop("retirados", None)
+    nuevo["sig_id"] = max(int(actual["sig_id"]), int(nuevo["sig_id"]), sig_id_seguro(nuevo))
+    return nuevo
+
+
 def _retirados_validos(lista) -> bool:
     if not isinstance(lista, list) or len(lista) > MAX_RETIRADOS:
         return False

@@ -554,8 +554,7 @@ class MapeadorRutas:
             elegida = alm.leer_rev(db, proj_id, desde, proceso=proceso)
             if elegida is None:
                 return self._send_json(404, {"ok": False, "reason": "revision_inexistente", "error": "La revisión elegida no existe."})
-            nuevo = dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0)),
-                         sig_id=max(mapa["sig_id"], elegida["mapa"]["sig_id"]))      # el siguiente id de paso nunca baja
+            nuevo = mm.fusionar_retirados(mapa, dict(elegida["mapa"], turnos=max(mapa["turnos"], elegida["mapa"].get("turnos", 0))))   # ni el contador de ids baja ni un retirado se reusa
             tipo, detalle = "restauracion", f"se volvió a la revisión {desde}"
         else:  # deshacer
             ult = alm.leer_actual(db, proj_id, proceso=proceso) if rev else None
@@ -563,7 +562,7 @@ class MapeadorRutas:
             if not ult or ult["tipo"] != "turno" or previa is None:
                 return self._send_json(409, {"ok": False, "reason": "nada_que_deshacer",
                                              "error": "Solo se puede deshacer el último turno, y solo si no hubo cambios después."})
-            nuevo = dict(previa["mapa"], turnos=ult["mapa"]["turnos"], sig_id=max(mapa["sig_id"], previa["mapa"]["sig_id"]))    # el contador de turnos nunca baja: deshacer no da turnos gratis
+            nuevo = mm.fusionar_retirados(mapa, dict(previa["mapa"], turnos=ult["mapa"]["turnos"]))    # el contador de turnos nunca baja: deshacer no da turnos gratis
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})

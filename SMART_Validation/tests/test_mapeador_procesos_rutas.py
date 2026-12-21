@@ -509,3 +509,22 @@ def test_estados_de_la_lista_por_http(srv):
     assert {p["codigo"]: p["estado_mapa"] for p in j["procesos"]} == {"PR1": "sin_mapa", "PR2": "en_conversacion", "PR3": "sin_mapa", "PR4": "sin_mapa"}
     assert next(p for p in j["procesos"] if p["codigo"] == "PR2")["rev"] == 1
     assert {"proceso_sin_mapa_confirmado", "redactores_usan_solo_pr1"} <= {a["codigo"] for a in j["avisos"]}
+
+
+def test_restaurar_y_deshacer_por_http_fusionan_retirados(srv):
+    """E1b / B3: volver a una revision vieja no revive ni reusa un id retirado, y el contador no baja."""
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    m3 = json.loads(mapa_con("a", "b", "c"))
+    sembrar_rev(srv, pid, 1, "PR1", "edicion", json.dumps(m3, sort_keys=True))
+    m_ahora = dict(m3, pasos=m3["pasos"][:2], sig_id=4, retirados=[
+        {"id": "P3", "rev_base": 1, "motivo": "quitado", "huella": "b" * 64, "reemplazado_por": []}])
+    sembrar_rev(srv, pid, 2, "PR1", "edicion", json.dumps(m_ahora, sort_keys=True))
+    r = post(srv, pid, "restaurar", {"rev": 2, "desde": 1})
+    assert r.status_code == 200
+    m = r.json()["mapa"]
+    assert [p["id"] for p in m["pasos"]] == ["P1", "P2", "P3"] and not m.get("retirados") and m["sig_id"] == 4
+    a = post(srv, pid, "editar", {"rev": r.json()["rev"], "operaciones": [{"op": "quitar_paso", "paso": "P3"}]})
+    assert a.status_code == 200 and a.json()["mapa"]["retirados"][0]["id"] == "P3"
+    r2 = post(srv, pid, "editar", {"rev": a.json()["rev"], "operaciones": [{"op": "agregar_paso", "valor": "nuevo"}]})
+    assert r2.json()["mapa"]["pasos"][-1]["id"] == "P4"
