@@ -169,6 +169,33 @@ const UI = path.join(RAIZ, 'ui');
   caso('la capa vieja del URS (pantalla y lógica propias) ya no existe', () => {
     for (const f of ['screens/redactor-urs.js', 'redactor-urs-logica.js']) assert.ok(!fs.existsSync(path.join(UI, f)), f);
   });
+  // ── M1, M2, M3 ──
+  caso('un texto con id o norma explica por qué (HLRA) y el largo sale del rango del servidor, no de números propios', () => {
+    assert.match(L.mensajeDeError('id_o_norma', 'texto', 'HLRA'), /identificadores ni citar normas/);
+    const largos = { funcion: [5, 120], conclusion: [60, 600], brecha: [20, 300] };
+    assert.deepStrictEqual(L.largoDe(largos, 'funcion'), { min: 5, max: 120 });
+    assert.strictEqual(L.largoDe(largos, 'proceso'), null); assert.strictEqual(L.largoDe(null, 'funcion'), null);
+    assert.strictEqual(L.largoDe({ x: [9, 3] }, 'x'), null); assert.strictEqual(L.largoDe({ x: ['5', 9] }, 'x'), null);
+    assert.strictEqual(L.largoDe({ __proto__: { x: [1, 2] } }, 'x'), null);
+    assert.strictEqual(L.mensajeLargo({ min: 5, max: 120 }), 'El texto tiene que tener entre 5 y 120 caracteres.');
+    assert.doesNotMatch(L.mensajeLargo(null), /\d/);
+    assert.doesNotMatch(L.mensajeDeError('largo', 'texto', 'HLRA') + L.mensajeDeError('largo', 'texto', 'URS'), /\d/);
+    assert.strictEqual(L.TEXTO_MIN, undefined);
+  });
+  caso('«Confirmar todos» no existe donde la clase pide un dato por elemento y el selector arranca sin elegir', () => {
+    const hlra = [{ nombre: 'criticidad', rotulo: 'Criticidad', tipo: 'opcion', opciones: ['CRITICO', 'ALTO', 'MEDIO'], clases: ['funcion'] },
+      { nombre: 'criticidad_proceso', rotulo: 'Criticidad del proceso', tipo: 'opcion', opciones: ['Alta', 'Media', 'Baja'], clases: ['proceso'] },
+      { nombre: 'severidad', rotulo: 'Severidad', tipo: 'opcion', opciones: ['menor', 'mayor', 'critico', 'info'], clases: ['brecha'] }];
+    for (const c of ['funcion', 'proceso', 'brecha']) assert.strictEqual(L.grupoSeConfirmaJunto(hlra, c), false, c);
+    for (const c of ['alcance_incluido', 'alcance_excluido', 'estrategia', 'conclusion']) assert.strictEqual(L.grupoSeConfirmaJunto(hlra, c), true, c);
+    const urs = [{ nombre: 'tipo', rotulo: 'Tipo', tipo: 'opcion', opciones: ['M', 'D'], clases: [] }];
+    assert.strictEqual(L.grupoSeConfirmaJunto(urs, 'funcional'), false);       // el URS preselecciona lo del modelo: misma regla
+    assert.strictEqual(L.grupoSeConfirmaJunto([], 'funcional'), true); assert.strictEqual(L.grupoSeConfirmaJunto(null, 'x'), true);
+    const sug = L.controlesDeConfirmacion(hlra, { clase: 'brecha', campos: { severidad: 'mayor' }, confirmado: {} }, 'HLRA')[0];
+    assert.strictEqual(sug.propuesto, 'mayor'); assert.strictEqual(L.valorInicialDeSelector(sug), '');
+    const conf = L.controlesDeConfirmacion(hlra, { clase: 'brecha', campos: { severidad: 'mayor' }, confirmado: { severidad: 'menor' } }, 'HLRA')[0];
+    assert.strictEqual(L.valorInicialDeSelector(conf), 'menor'); assert.strictEqual(L.valorInicialDeSelector(null), '');
+  });
   caso('ningún texto dice «redactado con asistencia de IA» ni «revisado por una persona»', () => {
     for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js']) {
       const t = fs.readFileSync(path.join(RAIZ, f), 'utf8');

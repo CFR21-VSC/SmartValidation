@@ -118,21 +118,29 @@ async function abrirPagina(browser, s, usuario) {
     await p.locator('.sv-redactor-req').first().waitFor({ timeout: 60000 });
     ok((await p.locator('.sv-redactor-req').count()) === 3 && (await p.locator('.sv-redactor-grupo').count()) === 3, 'terminó y la propuesta tiene 3 requisitos en 3 grupos');
     ok(await p.locator('.sv-redactor-pasos [aria-current="step"]').innerText().then((t) => t.includes('Revisar')), 'el paso actual pasa a «Revisar la propuesta»');
-    ok((await p.locator('.sv-redactor-marca:has-text("propuesto")').count()) >= 3, 'tipo y criticidad figuran como «propuesto» hasta confirmar');
+    ok((await p.locator('.sv-redactor-marca:has-text("sin confirmar")').count()) >= 6 && (await p.locator('.sv-redactor-sugerencia:has-text("Sugerencia del agente")').count()) >= 6, 'tipo y criticidad figuran «sin confirmar», con la sugerencia del agente al lado, hasta que la persona los elige');
+    ok((await p.locator('button:has-text("Confirmar todos")').count()) === 0, 'no hay «Confirmar todos»: tipo y criticidad se eligen requisito por requisito');
     ok(await p.locator('button:has-text("Guardar URS")').isDisabled(), 'Guardar URS está deshabilitado mientras hay requisitos sin confirmar');
     ok(/Pendientes de decidir/.test(await p.locator('.sv-redactor-contadores').innerText()) && /3\s*Pendientes de decidir/.test(await p.locator('.sv-redactor-contadores').innerText()), 'el contador muestra 3 pendientes de decidir');
     ok(/Cobertura/.test(await p.locator('.sv-redactor-cobertura').innerText()), 'se muestra la cobertura');
 
     // revisar: aceptar el 1, editar el 2, descartar y volver a pendiente el 3 y confirmar su grupo
     await p.getByRole('button', { name: 'Aceptar requisito 1', exact: true }).click();
+    await p.locator('.sv-redactor-req').nth(0).locator('[role="alert"]').waitFor({ timeout: 10000 });
+    ok(/Elegí «Tipo»/.test(await p.locator('.sv-redactor-req').nth(0).locator('[role="alert"]').innerText()), 'aceptar sin elegir tipo y criticidad se rechaza en pantalla');
+    await p.getByLabel('Tipo del requisito 1', { exact: true }).selectOption('M');
+    await p.getByLabel('Criticidad del requisito 1', { exact: true }).selectOption('ALTO');
+    await p.getByRole('button', { name: 'Aceptar requisito 1', exact: true }).click();
     await p.locator('.sv-redactor-req:nth-of-type(1) .sv-pildora:has-text("Aceptado")').first().waitFor({ timeout: 15000 }).catch(() => {});
     ok((await p.locator('.sv-redactor-req').nth(0).innerText()).includes('Aceptado'), 'aceptar deja el requisito 1 como Aceptado');
     ok((await p.locator('.sv-redactor-req').nth(0).locator('.sv-redactor-marca--ok').count()) === 2, 'aceptar confirma tipo y criticidad');
+    await p.getByLabel('Tipo del requisito 2', { exact: true }).selectOption('M');
+    await p.getByLabel('Criticidad del requisito 2', { exact: true }).selectOption('ALTO');
     await p.getByRole('button', { name: 'Editar requisito 2', exact: true }).click();
     const caja = p.locator('.sv-redactor-edicion textarea');
     await caja.fill('Registrar');
     await p.getByRole('button', { name: 'Guardar texto del requisito 2', exact: true }).click();
-    ok(/entre 20 y 300/.test(await p.locator('.sv-redactor-edicion [role="alert"]').innerText()), 'un texto de menos de 20 caracteres se rechaza con un mensaje claro');
+    ok(/entre 20 y 300 caracteres/.test(await p.locator('.sv-redactor-edicion [role="alert"]').innerText()), 'un texto de menos de 20 caracteres se rechaza con un mensaje claro');
     await p.locator('.sv-redactor-edicion textarea').fill('Registrar cada muestra recibida con su código único, la fecha y el analista que la recibe');
     await p.getByRole('button', { name: 'Guardar texto del requisito 2', exact: true }).click();
     await p.locator('.sv-redactor-req').nth(1).locator('.sv-pildora:has-text("Editado")').waitFor({ timeout: 15000 });
@@ -142,9 +150,11 @@ async function abrirPagina(browser, s, usuario) {
     ok(true, 'descartar marca el requisito 3');
     await p.getByRole('button', { name: 'Volver a pendiente requisito 3', exact: true }).click();
     await p.locator('.sv-redactor-req').nth(2).locator('.sv-pildora:has-text("Propuesto")').waitFor({ timeout: 15000 });
-    await p.locator('button[aria-label^="Confirmar todos los de este grupo: Módulo 3"]').click();
+    await p.getByLabel('Tipo del requisito 3', { exact: true }).selectOption('D');
+    await p.getByLabel('Criticidad del requisito 3', { exact: true }).selectOption('MEDIO');
+    await p.getByRole('button', { name: 'Aceptar requisito 3', exact: true }).click();
     await p.locator('.sv-redactor-req').nth(2).locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
-    ok(/3\s*Aceptados/.test(await p.locator('.sv-redactor-contadores').innerText()) && /0\s*Pendientes de decidir/.test(await p.locator('.sv-redactor-contadores').innerText()), 'confirmar el grupo deja 3 aceptados y 0 pendientes');
+    ok(/3\s*Aceptados/.test(await p.locator('.sv-redactor-contadores').innerText()) && /0\s*Pendientes de decidir/.test(await p.locator('.sv-redactor-contadores').innerText()), 'aceptar el tercero deja 3 aceptados y 0 pendientes');
     ok(await p.locator('button:has-text("Guardar URS")').isEnabled(), 'con todo confirmado, Guardar URS se habilita');
     if (CAPTURA) { fs.mkdirSync(path.dirname(CAPTURA), { recursive: true }); await p.setViewportSize({ width: 1400, height: 1500 }); await p.locator('h2:text("Revisar la propuesta")').scrollIntoViewIfNeeded(); await p.screenshot({ path: CAPTURA }); await p.setViewportSize({ width: 1400, height: 900 }); }
 

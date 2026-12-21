@@ -9,10 +9,11 @@ import { api } from '../api.js';
 import { abrirDialogo } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import {
-  PASOS, ROTULO_PASO, TEXTO_MIN, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, descriptorDe, unidadDe, rotuloClase, estadoDeDocumento, avisosDeEstado, avisoDeDocumento,
+  PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, avisosDeEstado, avisoDeDocumento,
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
-  estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe
+  estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
+  valorInicialDeSelector
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -21,7 +22,7 @@ const DECISIONES_DEFECTO = ['aceptar', 'editar', 'descartar', 'pendiente'];
 const RE_ID_DOC = /^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-?\d{1,4}$/;
 const DESTINOS = { mapa: 'Ir al mapa del proceso', ficha: 'Ir a la ficha del sistema', documentos: 'Ir a documentos' };
 
-const flujoNuevo = () => ({ pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
+const flujoNuevo = (tipo = null) => ({ tipo, pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
   errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0 });
 
 export async function renderRedactar(ctx) {
@@ -39,7 +40,6 @@ export async function renderRedactar(ctx) {
   const S = { docs: [], tipo: null, f: flujoNuevo(), ocupado: false, temporizador: null, foco: null, errorEstado: null };
   const F = () => S.f;
   const tipo = () => S.tipo;
-  const desc = () => descriptorDe(S.tipo);
   const rot = () => ROTULO_DOC[S.tipo] || 'documento';
   const U = (n) => unidadDe(S.tipo, n);
 
@@ -49,17 +49,21 @@ export async function renderRedactar(ctx) {
     aviso.textContent = texto || '';
     aviso.hidden = !texto;
   }
-  const camposItem = () => (F().prop ? F().prop.camposItem : F().pre ? F().pre.campos_item : []) || [];
-  const camposDoc = () => (F().prop ? F().prop.camposDoc : F().pre ? F().pre.campos_documento : []) || [];
-  function fallar(e) { if (vivo()) { const m = mensajeDeErrorApi(e, S.tipo, camposItem(), camposDoc()); if (m) avisar(m, 'error'); } }
+  const camposItem = (f = F()) => (f.prop ? f.prop.camposItem : f.pre ? f.pre.campos_item : []) || [];
+  const camposDoc = (f = F()) => (f.prop ? f.prop.camposDoc : f.pre ? f.pre.campos_documento : []) || [];
+  const largos = (f = F()) => (f.prop ? f.prop.largos : f.pre ? f.pre.largos : null) || {};
+  const mensaje = (e, f) => mensajeDeErrorApi(e, f.tipo, camposItem(f), camposDoc(f));
+  // Un error de una acción solo se muestra si la persona sigue en el documento donde la empezó.
+  function fallar(e, f = F()) { if (vivo() && S.f === f) { const m = mensaje(e, f); if (m) avisar(m, 'error'); } }
+  function ocupar(valor) { S.ocupado = valor; if (vivo()) pintarSelector(); }
   function detener() { if (S.temporizador) { clearTimeout(S.temporizador); S.temporizador = null; } }
   if (ctx.senal) ctx.senal.addEventListener('abort', detener, { once: true });
 
-  // La ruta lleva el tipo del documento elegido; el trabajo es de ese documento aunque la persona cambie de selección mientras tanto.
-  const llamar = (ruta, metodo, cuerpoPedido) => api('/api/projects/' + pid + '/redactor/' + encodeURIComponent(S.tipo) + '/' + ruta,
+  // La ruta lleva el tipo del flujo en que empezó la acción (no el seleccionado ahora): el trabajo es de ese documento.
+  const llamar = (ruta, metodo, cuerpoPedido, f = F()) => api('/api/projects/' + pid + '/redactor/' + encodeURIComponent(f.tipo) + '/' + ruta,
     { metodo, cuerpo: cuerpoPedido, senal: ctx.senal, limiteMs: 60000 });
-  const post = (ruta, cuerpoPedido) => llamar(ruta, 'POST', cuerpoPedido === undefined ? {} : cuerpoPedido);
-  const modo = () => modoSegun(F().pre);
+  const post = (ruta, cuerpoPedido, f = F()) => llamar(ruta, 'POST', cuerpoPedido === undefined ? {} : cuerpoPedido, f);
+  const modo = (f = F()) => modoSegun(f.pre);
   const decisiones = () => (F().pre && Array.isArray(F().pre.decisiones) && F().pre.decisiones.length ? F().pre.decisiones : DECISIONES_DEFECTO);
 
   // ── carga ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -75,41 +79,41 @@ export async function renderRedactar(ctx) {
   async function cargar() {
     const f = F();
     const t = S.tipo;
-    f.pre = await llamar('precondiciones', 'GET');
+    f.pre = await llamar('precondiciones', 'GET', undefined, f);
     if (!vivo() || S.f !== f) return;
-    const lista = (await llamar('trabajos', 'GET')).trabajos || [];
+    const lista = (await llamar('trabajos', 'GET', undefined, f)).trabajos || [];
     if (!vivo() || S.f !== f) return;
     const nuevo = lista[0] || null;
     f.ultimo = nuevo && nuevo.guardado ? nuevo : null;
     f.trabajo = nuevo && !nuevo.guardado ? nuevo : null;
     f.prop = null;
-    if (f.trabajo && estadoVisible(f.trabajo).puede.revisar) await cargarPropuesta();
+    if (f.trabajo && estadoVisible(f.trabajo).puede.revisar) await cargarPropuesta(f);
     if (!vivo() || S.f !== f || S.tipo !== t) return;
     f.cargando = false;
     pintar();
     programar();
   }
 
-  async function cargarPropuesta() {
-    const f = F();
+  async function cargarPropuesta(f = F()) {
     const filas = [];
     let r = null;
     for (let i = 0; i < 40; i++) {
-      r = await llamar('trabajos/' + encodeURIComponent(f.trabajo.id) + '/propuesta?desde=' + filas.length + '&limite=200', 'GET');
+      r = await llamar('trabajos/' + encodeURIComponent(f.trabajo.id) + '/propuesta?desde=' + filas.length + '&limite=200', 'GET', undefined, f);
       if (!vivo() || S.f !== f) return;
       filas.push(...r.filas);
       if (!r.filas.length || filas.length >= r.total) break;
     }
     f.trabajo = r.trabajo;
     f.prop = { filas, estados: r.estados, pendientes: r.pendientes, cobertura: r.cobertura, vigentes: r.fuentes_vigentes === true, total: r.total,
-      confirmaciones: r.confirmaciones || {}, propuestaDoc: r.propuesta_doc || {}, camposItem: r.campos_item || [], camposDoc: r.campos_documento || [] };
+      confirmaciones: r.confirmaciones || {}, propuestaDoc: r.propuesta_doc || {}, camposItem: r.campos_item || [], camposDoc: r.campos_documento || [],
+      largos: r.largos || {} };
     for (const fila of filas) {
       const s = f.sel[fila.id] || (f.sel[fila.id] = {});
-      for (const c of controlesDeConfirmacion(f.prop.camposItem, fila, S.tipo)) {
-        if (c.confirmado || s[c.nombre] === undefined) s[c.nombre] = c.valor;
+      for (const c of controlesDeConfirmacion(f.prop.camposItem, fila, f.tipo)) {
+        if (c.confirmado || s[c.nombre] === undefined) s[c.nombre] = valorInicialDeSelector(c);     // la sugerencia del agente nunca viene elegida
       }
     }
-    for (const c of controlesDeDocumento(f.prop.camposDoc, f.prop.propuestaDoc, f.prop.confirmaciones, S.tipo)) {
+    for (const c of controlesDeDocumento(f.prop.camposDoc, f.prop.propuestaDoc, f.prop.confirmaciones, f.tipo)) {
       if (c.confirmado || f.docSel[c.nombre] === undefined) f.docSel[c.nombre] = c.valor;
     }
   }
@@ -127,7 +131,7 @@ export async function renderRedactar(ctx) {
     if (!vivo() || !f.trabajo) return;
     const antes = f.trabajo;
     try {
-      const r = await llamar('trabajos/' + encodeURIComponent(antes.id), 'GET');
+      const r = await llamar('trabajos/' + encodeURIComponent(antes.id), 'GET', undefined, f);
       if (!vivo() || S.f !== f) return;
       f.fallos = 0;
       f.trabajo = r.trabajo;
@@ -135,7 +139,7 @@ export async function renderRedactar(ctx) {
       if (!vivo() || S.f !== f) return;
       f.fallos += 1;
       if (e.estado === 0 && f.fallos < 5) { programar(); return; }
-      fallar(e);
+      fallar(e, f);
       return;
     }
     if (intervaloDeConsulta(f.trabajo) !== null) {
@@ -145,8 +149,8 @@ export async function renderRedactar(ctx) {
       return;
     }
     try {
-      if (estadoVisible(f.trabajo).puede.revisar) await cargarPropuesta();
-    } catch (e) { fallar(e); }
+      if (estadoVisible(f.trabajo).puede.revisar) await cargarPropuesta(f);
+    } catch (e) { fallar(e, f); }
     if (!vivo() || S.f !== f) return;
     avisar('Terminó la redacción: ' + estadoVisible(f.trabajo).rotulo.toLowerCase() + '.', f.trabajo.estado === 'listo' ? 'bien' : 'atencion');
     refrescarSelector();
@@ -162,23 +166,22 @@ export async function renderRedactar(ctx) {
   async function conOcupado(fn, foco) {
     if (S.ocupado) return;
     const f = F();
-    S.ocupado = true; pintar(foco);
-    try { await fn(); } catch (e) { fallar(e); } finally { S.ocupado = false; if (vivo() && S.f === f) pintar(S.foco || foco); }
+    ocupar(true); pintar(foco);
+    try { await fn(f); } catch (e) { fallar(e, f); } finally { ocupar(false); if (vivo() && S.f === f) pintar(S.foco || foco); }
   }
 
-  const estimar = () => conOcupado(async () => {
+  const estimar = () => conOcupado(async (f) => {
     avisar('');
-    F().estim = await post('estimar', { modo: modo() });
+    f.estim = await post('estimar', { modo: modo(f) }, f);
     if (vivo()) S.foco = 'confirmar';
   }, 'estimar');
 
-  const iniciar = () => conOcupado(async () => {
+  const iniciar = () => conOcupado(async (f) => {
     avisar('');
-    const f = F();
     try {
-      const r = await post('trabajos', { modo: modo(), confirmo_maximo_usd: f.estim.maximo_usd });
+      const r = await post('trabajos', { modo: modo(f), confirmo_maximo_usd: f.estim.maximo_usd }, f);
       f.trabajo = r.trabajo; f.estim = null; f.prop = null;
-      if (r.reutilizado) { await cargarPropuesta(); avisar('Ya había un trabajo redactado con estas mismas fuentes: se muestra para revisar, sin volver a cobrar.', 'atencion'); }
+      if (r.reutilizado) { await cargarPropuesta(f); avisar('Ya había un trabajo redactado con estas mismas fuentes: se muestra para revisar, sin volver a cobrar.', 'atencion'); }
       else avisar('Quedó en cola. La redacción corre en segundo plano.', 'bien');
       programar();
       refrescarSelector();
@@ -188,22 +191,21 @@ export async function renderRedactar(ctx) {
         f.estim = { ...f.estim, maximo_usd: d.estimado.maximo_usd, estimado_usd: d.estimado.estimado_usd, techo_teorico_usd: d.estimado.techo_usd };
         throw e;
       }
-      if (e.estado === 409 && (d.reason === 'hay_parcial' || d.reason === 'trabajo_en_curso')) { f.estim = null; fallar(e); await cargar(); return; }
+      if (e.estado === 409 && (d.reason === 'hay_parcial' || d.reason === 'trabajo_en_curso')) { f.estim = null; fallar(e, f); await cargar(); return; }
       throw e;
     }
   }, 'confirmar');
 
-  const cancelar = () => conOcupado(async () => {
-    const r = await post('trabajos/' + encodeURIComponent(F().trabajo.id) + '/cancelar');
-    F().trabajo = r.trabajo;
+  const cancelar = () => conOcupado(async (f) => {
+    const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/cancelar', undefined, f);
+    f.trabajo = r.trabajo;
     avisar('Se pidió cancelar: termina la tanda en curso y queda lo ya redactado.', 'atencion');
     programar();
   }, 'cancelar');
 
-  const continuar = (confirmo) => conOcupado(async () => {
-    const f = F();
+  const continuar = (confirmo) => conOcupado(async (f) => {
     try {
-      const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/reanudar', confirmo === undefined ? {} : { confirmo_maximo_usd: confirmo });
+      const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/reanudar', confirmo === undefined ? {} : { confirmo_maximo_usd: confirmo }, f);
       f.trabajo = r.trabajo; f.reanudar = null; f.prop = null;
       avisar('Se retomó la redacción desde la primera tanda sin redactar.', 'bien');
       programar();
@@ -219,10 +221,10 @@ export async function renderRedactar(ctx) {
   }, 'continuar');
 
   // Lo que se confirma con una decisión: los campos que el perfil exige a la clase del elemento, con lo que se ve en cada selector.
-  function confirmarDe(fila) {
-    const sel = F().sel[fila.id] || {};
+  function confirmarDe(fila, f = F()) {
+    const sel = f.sel[fila.id] || {};
     const salida = {};
-    for (const c of camposItem()) {
+    for (const c of camposItem(f)) {
       if (!seExigeA(c, fila.clase)) continue;
       if (typeof sel[c.nombre] !== 'string' || !sel[c.nombre]) return { falta: c.rotulo };
       salida[c.nombre] = sel[c.nombre];
@@ -234,7 +236,7 @@ export async function renderRedactar(ctx) {
     if (S.ocupado) return false;
     const f = F();
     let ok = false;
-    S.ocupado = true; f.errorFila = null; pintar(foco);
+    ocupar(true); f.errorFila = null; pintar(foco);
     try {
       const sinConfirmar = decision === 'descartar' || decision === 'pendiente';
       const lotes = new Map();           // mismos valores confirmados por lote: lo que la persona ve en cada fila
@@ -242,7 +244,7 @@ export async function renderRedactar(ctx) {
         const fila = f.prop.filas.find((x) => x.id === id);
         let clave = '-';
         if (!sinConfirmar && fila) {
-          const c = confirmarDe(fila);
+          const c = confirmarDe(fila, f);
           if (c.falta) {
             f.errorFila = { id, texto: 'Elegí «' + c.falta + '» antes de ' + (decision === 'aceptar' ? 'aceptar' : 'seguir') + '.' };
             return false;
@@ -256,18 +258,23 @@ export async function renderRedactar(ctx) {
         const confirmar = clave === '-' ? null : JSON.parse(clave);
         for (let i = 0; i < lista.length; i += MAX_IDS) {
           const pedido = { ids: lista.slice(i, i + MAX_IDS), decision, ...(confirmar && Object.keys(confirmar).length ? { confirmar } : {}), ...(extra || {}) };
-          await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/revision', pedido);
+          await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/revision', pedido, f);
           if (!vivo() || S.f !== f) return false;
         }
       }
-      await cargarPropuesta();
+      await cargarPropuesta(f);
       ok = true;
     } catch (e) {
-      const m = mensajeDeErrorApi(e, S.tipo, camposItem(), camposDoc());
-      if (ids.length === 1 && m) f.errorFila = { id: ids[0], texto: m }; else fallar(e);
-      try { await cargarPropuesta(); } catch (_) { /* queda lo último que se vio */ }
+      let m = mensaje(e, f);
+      const d = e.datos || {};
+      if (d.reason === 'largo' && d.campo === 'texto' && ids.length === 1) {
+        const fl = f.prop && f.prop.filas.find((x) => x.id === ids[0]);
+        m = mensajeLargo(fl ? largoDe(largos(f), fl.clase) : null);
+      }
+      if (ids.length === 1 && m) f.errorFila = { id: ids[0], texto: m }; else fallar(e, f);
+      try { await cargarPropuesta(f); } catch (_) { /* queda lo último que se vio */ }
     } finally {
-      S.ocupado = false;
+      ocupar(false);
       if (vivo() && S.f === f) pintar(foco);
     }
     return ok;
@@ -278,24 +285,24 @@ export async function renderRedactar(ctx) {
     if (S.ocupado) return;
     const f = F();
     const valores = {};
-    for (const c of camposDoc()) {
+    for (const c of camposDoc(f)) {
       const v = f.docSel[c.nombre];
       if (v === undefined || v === null || v === '') continue;
       valores[c.nombre] = c.tipo === 'entero' ? Number(v) : v;
     }
     f.errorDoc = null;
     if (!Object.keys(valores).length) { f.errorDoc = 'Elegí al menos un valor para confirmar.'; pintar('doc-confirmar'); return; }
-    S.ocupado = true; pintar('doc-confirmar');
+    ocupar(true); pintar('doc-confirmar');
     try {
-      await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/confirmaciones', { valores });
-      await cargarPropuesta();
+      await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/confirmaciones', { valores }, f);
+      await cargarPropuesta(f);
       avisar('Se confirmaron los datos del documento.', 'bien');
     } catch (e) {
-      const m = mensajeDeErrorApi(e, S.tipo, camposItem(), camposDoc());
-      f.errorDoc = m || mensajeDeError(null, null, S.tipo);
-      try { await cargarPropuesta(); } catch (_) { /* queda lo último que se vio */ }
+      const m = mensaje(e, f);
+      f.errorDoc = m || mensajeDeError(null, null, f.tipo);
+      try { await cargarPropuesta(f); } catch (_) { /* queda lo último que se vio */ }
     } finally {
-      S.ocupado = false;
+      ocupar(false);
       if (vivo() && S.f === f) pintar('doc-confirmar');
     }
   }
@@ -331,16 +338,16 @@ export async function renderRedactar(ctx) {
       destinoFoco: () => cuerpo.querySelector('[data-foco="guardado"], [data-foco="guardar"]') || titulo,
       alEnviar: async () => {
         try {
-          const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar', { confirmo_total: cont.total_guardar });
+          const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar', { confirmo_total: cont.total_guardar }, f);
           if (!vivo() || S.f !== f) return;
           f.guardado = r; f.trabajo = null; f.ultimo = r.trabajo || null; f.prop = null; f.editando = null;
           avisar('El ' + rot() + ' se guardó como borrador.', 'bien');
           pintar('guardado');
           refrescarSelector();
         } catch (e) {
-          const mensaje = mensajeDeErrorApi(e, S.tipo, camposItem(), camposDoc());
-          if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(); } catch (_) { /* se muestra lo anterior */ } if (vivo()) pintar(); }
-          throw new Error(mensaje || mensajeDeError(null, null, S.tipo));
+          const texto = mensaje(e, f);
+          if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
+          throw new Error(texto || mensajeDeError(null, null, f.tipo));
         }
       }
     });
@@ -348,10 +355,10 @@ export async function renderRedactar(ctx) {
 
   // ── selector ────────────────────────────────────────────────────────────────────────────────────────────────
   function elegir(t) {
-    if (t === S.tipo) return;
+    if (t === S.tipo || S.ocupado) return;
     detener();
     S.tipo = t;
-    S.f = flujoNuevo();
+    S.f = flujoNuevo(t);
     S.foco = null;
     avisar('');
     try { history.replaceState(null, '', buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'redactar', doc: t })); } catch (_) { /* sin historial: no pasa nada */ }
@@ -372,7 +379,7 @@ export async function renderRedactar(ctx) {
         const activo = d.tipo === S.tipo;
         const pj = personaje(d.tipo, 'chico');
         return el('li', null, el('button', { type: 'button', class: 'sv-redactar-doc' + (activo ? ' sv-redactar-doc--activo' : '') + (e.ofrece ? '' : ' sv-redactar-doc--apagado'),
-          'aria-pressed': activo ? 'true' : 'false', disabled: !e.ofrece, dataset: { doc: d.tipo }, on: { click: () => elegir(d.tipo) } },
+          'aria-pressed': activo ? 'true' : 'false', disabled: !e.ofrece || S.ocupado, dataset: { doc: d.tipo }, on: { click: () => elegir(d.tipo) } },
         el('span', { class: 'sv-redactar-doc__cab' }, pj, el('span', { class: 'sv-redactar-doc__nombre' }, ROTULO_DOC[d.tipo] || d.tipo)),
         el('span', { class: 'sv-redactar-doc__titulo' }, NOMBRE_DOC[d.tipo] || ''),
         el('span', { class: 'sv-pildora sv-pildora--' + e.clase }, e.etiqueta),
@@ -554,8 +561,8 @@ export async function renderRedactar(ctx) {
     const cont = contadores(p.estados);
     const permiteFuera = decisiones().includes('fuera_alcance');
     const hijos = [el('h2', { class: 'sv-redactor__subtitulo', id: 'sv-rur-rev' }, 'Revisar la propuesta')];
-    hijos.push(el('p', { class: 'sv-sub' }, 'Cada ' + U(1) + ' trae su fuente. Lo que se pide confirmar queda «propuesto» hasta que lo confirmes: aceptar'
-      + (permiteFuera ? ', editar o mandar a fuera de alcance' : ' o editar') + ' lo confirma con lo que ves en los selectores.'));
+    hijos.push(el('p', { class: 'sv-sub' }, 'Cada ' + U(1) + ' trae su fuente. Lo que se pide confirmar lo elegís vos en cada selector: el agente solo lo sugiere al lado. Aceptar'
+      + (permiteFuera ? ', editar o mandar a fuera de alcance' : ' o editar') + ' confirma lo que elegiste.'));
     const sinConf = sinConfirmarPorCampo(p.pendientes, p.camposItem);
     hijos.push(el('ul', { class: 'sv-redactor-contadores', 'aria-label': 'Resumen de la revisión' },
       [['Aceptados', cont.aceptados, 'bien'], ['Pendientes de decidir', cont.pendientes, cont.pendientes ? 'atencion' : 'neutro'], ['Descartados', cont.descartados, 'neutro'],
@@ -572,15 +579,18 @@ export async function renderRedactar(ctx) {
     let n = 0;
     for (const g of agruparPropuesta(p.filas, p.camposItem)) {
       const idsPend = g.filas.filter((x) => x.estado === 'propuesto').map((x) => x.id);
+      // «Confirmar todos» solo existe donde a la clase no se le pide ningún dato regulatorio por elemento: ese dato lo elige la persona una por una.
+      const juntos = grupoSeConfirmaJunto(p.camposItem, g.clase);
       hijos.push(el('section', { class: 'sv-redactor-grupo' },
         el('div', { class: 'sv-redactor-grupo__cab' },
           el('h3', { class: 'sv-redactor-grupo__titulo' }, g.grupo), el('span', { class: 'sv-pildora sv-pildora--neutro' }, rotuloClase(g.clase)),
           el('span', { class: 'sv-sub' }, g.filas.length + ' ' + U(g.filas.length) + ' · ' + g.pendientes + ' sin confirmar'),
-          el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'grupo-' + g.tandas[0] + '-' + g.clase },
+          juntos ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'grupo-' + g.tandas[0] + '-' + g.clase },
             disabled: S.ocupado || !idsPend.length, 'aria-label': 'Confirmar todos los de este grupo: ' + g.grupo,
-            on: { click: () => decidir(idsPend, 'aceptar', null, 'grupo-' + g.tandas[0] + '-' + g.clase).then((ok) => { if (ok) avisar('Se confirmaron ' + idsPend.length + ' ' + U(idsPend.length) + ' del grupo con lo que se veía en cada uno.', 'bien'); }) } },
-          'Confirmar todos los de este grupo')),
-        el('div', { class: 'sv-redactor-grupo__nota sv-sub' }, 'Usa lo que ves en cada ' + U(1) + '.'),
+            on: { click: () => decidir(idsPend, 'aceptar', null, 'grupo-' + g.tandas[0] + '-' + g.clase).then((ok) => { if (ok) avisar('Se aceptaron ' + idsPend.length + ' ' + U(idsPend.length) + ' del grupo.', 'bien'); }) } },
+          'Confirmar todos los de este grupo') : null),
+        el('div', { class: 'sv-redactor-grupo__nota sv-sub' }, juntos ? 'Acepta todo lo pendiente del grupo tal como está.'
+          : 'Cada ' + U(1) + ' de este grupo se confirma eligiendo sus datos: no hay confirmación en bloque.'),
         g.filas.map((x) => fila(x, ++n))));
     }
     hijos.push(panelGuardar(cont, v));
@@ -635,19 +645,19 @@ export async function renderRedactar(ctx) {
       dataset: { foco: 'req-' + fl.id + '-' + texto.split(' ')[0] }, on: { click: fn } }, texto);
     const foco = 'req-' + fl.id;
     const hijos = [el('div', { class: 'sv-redactor-req__cab' }, el('span', { class: 'sv-redactor-req__n' }, '#' + n), pildoraFila(fl), fl.editado ? el('span', { class: 'sv-sub' }, 'texto editado por la persona') : null)];
-    const max = desc().textoMax;
+    const rango = largoDe(largos(f), fl.clase);          // el servidor publica el rango de cada clase; sin él, solo valida el servidor
     if (f.editando === fl.id) {
-      const caja = el('textarea', { class: 'sv-campo', rows: 3, maxlength: max * 2, 'aria-label': 'Texto del' + etiqueta, dataset: { foco: foco + '-texto' } });
+      const caja = el('textarea', { class: 'sv-campo', rows: 3, maxlength: rango ? rango.max * 2 : 4000, 'aria-label': 'Texto del' + etiqueta, dataset: { foco: foco + '-texto' } });
       caja.value = fl.texto;
       const cuenta = el('span', { class: 'sv-sub', 'aria-live': 'off' }, '');
-      const actualizar = () => { const l = caja.value.split(/\s+/).filter(Boolean).join(' ').length; cuenta.textContent = l + ' de ' + max + ' caracteres (mínimo ' + TEXTO_MIN + ')'; };
+      const actualizar = () => { const l = caja.value.split(/\s+/).filter(Boolean).join(' ').length; cuenta.textContent = rango ? l + ' caracteres (entre ' + rango.min + ' y ' + rango.max + ')' : l + ' caracteres'; };
       caja.addEventListener('input', actualizar); actualizar();
       hijos.push(el('div', { class: 'sv-redactor-edicion' }, caja, cuenta,
         f.errorFila && f.errorFila.id === fl.id ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto) : null,
         el('div', { class: 'sv-redactor-acciones' },
           el('button', { type: 'button', class: 'sv-btn sv-btn--primario', disabled: S.ocupado, 'aria-label': 'Guardar texto del' + etiqueta, on: { click: async () => {
             const tx = caja.value.split(/\s+/).filter(Boolean).join(' ');
-            if (tx.length < TEXTO_MIN || tx.length > max) { f.errorFila = { id: fl.id, texto: mensajeDeError('largo', 'texto', S.tipo) }; pintar(foco + '-texto'); return; }
+            if (rango && (tx.length < rango.min || tx.length > rango.max)) { f.errorFila = { id: fl.id, texto: mensajeLargo(rango) }; pintar(foco + '-texto'); return; }
             const ok = await decidir([fl.id], 'editar', { texto: tx }, foco + '-Editar');
             if (ok) { f.editando = null; pintar(foco + '-Editar'); }
           } } }, 'Guardar texto'),
@@ -662,10 +672,13 @@ export async function renderRedactar(ctx) {
       const actual = sel[c.nombre];
       const caja = el('select', { class: 'sv-campo sv-redactor-select', 'aria-label': c.rotulo + ' del' + etiqueta, disabled: S.ocupado,
         on: { change: (e) => { sel[c.nombre] = e.target.value; f.sel[fl.id] = sel; } } },
-      c.propuesto === null && !c.confirmado ? el('option', { value: '', selected: !actual }, 'Elegí…') : null,
+      c.confirmado ? null : el('option', { value: '', selected: !actual }, 'Elegí…'),
       c.opciones.map((o) => el('option', { value: o, selected: actual === o }, rotuloOpcion(c.nombre, o))));
-      const textoMarca = c.confirmado ? 'confirmado' : (c.nombre === 'criticidad' && fl.criticidad_origen === 'hlra' ? 'propuesto por el HLRA' : c.propuesto !== null ? 'propuesto por el agente' : 'sin proponer');
-      return el('label', { class: 'sv-redactor-etiqueta' }, c.rotulo + ' ', caja, ' ', el('span', { class: 'sv-redactor-marca' + (c.confirmado ? ' sv-redactor-marca--ok' : '') }, textoMarca));
+      // La sugerencia del agente (o del HLRA) se muestra al lado como texto: el selector arranca sin elegir, así que confirmar exige un gesto de la persona.
+      const origen = c.nombre === 'criticidad' && fl.criticidad_origen === 'hlra' ? 'Sugerencia del HLRA' : 'Sugerencia del agente';
+      const sugerencia = !c.confirmado ? el('span', { class: 'sv-sub sv-redactor-sugerencia' }, c.propuesto !== null ? origen + ': ' + rotuloOpcion(c.nombre, c.propuesto) : 'Sin sugerencia del agente') : null;
+      return el('label', { class: 'sv-redactor-etiqueta' }, c.rotulo + ' ', caja, ' ', el('span', { class: 'sv-redactor-marca' + (c.confirmado ? ' sv-redactor-marca--ok' : '') }, c.confirmado ? 'confirmado' : 'sin confirmar'),
+        sugerencia ? ' ' : null, sugerencia);
     })));
     if (f.errorFila && f.errorFila.id === fl.id && f.editando !== fl.id) hijos.push(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto));
     if (f.editando !== fl.id) {
@@ -716,6 +729,7 @@ export async function renderRedactar(ctx) {
     return titulo;
   }
   S.tipo = inicial.tipo;
+  S.f = flujoNuevo(S.tipo);
   pintarSelector();
   pintar();
   const f0 = S.f;

@@ -6,7 +6,6 @@
 export const PASOS = ['requisitos', 'estimar', 'avance', 'revision', 'guardar'];
 export const ROTULO_PASO = { requisitos: 'Requisitos previos', estimar: 'Estimar y confirmar', avance: 'Avance', revision: 'Revisar la propuesta', guardar: 'Guardar' };
 export const MENSAJE_GENERICO = 'No se pudo completar la acción. Probá de nuevo; si sigue igual, avisale a quien administra el servidor.';
-export const TEXTO_MIN = 20;
 export const MAX_IDS = 50;
 export const INTERVALO_MS = 3000;
 
@@ -95,15 +94,14 @@ export const personajeDe = (tipo) => (Object.hasOwn(COLOR, tipo) ? COLOR[tipo] :
 
 // Lo propio de cada documento: cómo se llama cada elemento, dónde está lo que propuso el agente, qué mostrar de cada clase y qué pide
 // antes de empezar. Un documento que no figura acá usa DEFECTO: la pantalla sigue andando con lo que mande el servidor.
-const DEFECTO = { unidad: ['elemento', 'elementos'], propuestos: {}, detalle: {}, textoMax: 600, requisitos: [], avisos: {}, largo: null, confirmacion: null };
+const DEFECTO = { unidad: ['elemento', 'elementos'], propuestos: {}, detalle: {}, requisitos: [], avisos: {}, confirmacion: null };
 const REQ_COMUNES = [
   ['levantamiento', 'Levantamiento del manual terminado', ['sin_levantamiento_listo'], 'ficha'],
   ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz'], 'ficha']
 ];
 export const DOCUMENTOS = {
   URS: {
-    unidad: ['requisito', 'requisitos'], textoMax: 300, confirmacion: 'Falta confirmar el tipo y la criticidad del requisito.',
-    largo: 'El texto tiene que tener entre ' + TEXTO_MIN + ' y 300 caracteres.',
+    unidad: ['requisito', 'requisitos'], confirmacion: 'Falta confirmar el tipo y la criticidad del requisito.',
     propuestos: { tipo: ['tipo_propuesto'], criticidad: ['criticidad_propuesta'] },
     requisitos: [
       ['mapa', 'Mapa del proceso cerrado', ['mapa_inexistente', 'mapa_sin_cerrar'], 'mapa'],
@@ -113,8 +111,7 @@ export const DOCUMENTOS = {
     avisos: { ficha_vacia: 'La ficha del sistema está casi vacía: los requisitos no funcionales van a ser pocos.' }
   },
   HLRA: {
-    textoMax: 600, confirmacion: 'Falta confirmar los datos del elemento.',
-    largo: 'El texto tiene que tener entre ' + TEXTO_MIN + ' y 600 caracteres, según el elemento.',
+    confirmacion: 'Falta confirmar los datos del elemento.',
     propuestos: { criticidad: ['criticidad_propuesta'], criticidad_proceso: ['criticidad_propuesta'], severidad: ['severidad'] },
     detalle: {
       funcion: [['Impacto', 'impacto'], ['Verificación en OQ propuesta', 'verif_oq']],
@@ -496,12 +493,26 @@ const ERRORES = (doc, u) => ({
   sin_acceso: 'No se encontró el proyecto o no tenés acceso.',
   filtros: 'No se pudo leer la propuesta con esos filtros.'
 });
+// El largo del texto de cada clase lo publica el servidor (`largos` de precondiciones y propuesta): acá no hay números propios.
+export function largoDe(largos, clase) {
+  const r = largos && typeof largos === 'object' && typeof clase === 'string' && Object.hasOwn(largos, clase) ? largos[clase] : null;
+  return Array.isArray(r) && r.length === 2 && r.every((n) => Number.isInteger(n) && n > 0) && r[0] <= r[1] ? { min: r[0], max: r[1] } : null;
+}
+export const mensajeLargo = (rango) => (rango ? 'El texto tiene que tener entre ' + rango.min + ' y ' + rango.max + ' caracteres.' : 'El texto no tiene el largo pedido para este elemento.');
+
+// ¿Se puede confirmar de una vez todo un grupo? Solo si a esa clase no se le pide ningún dato a confirmar por elemento: lo que el
+// servidor exige como valor regulatorio lo elige la persona elemento por elemento.
+export const grupoSeConfirmaJunto = (campos, clase) => !(Array.isArray(campos) ? campos : []).some((c) => c && typeof c.nombre === 'string' && seExigeA(c, clase));
+// Lo que arranca elegido en el selector de un dato: solo lo ya confirmado; la sugerencia del agente se muestra al lado, nunca elegida.
+export const valorInicialDeSelector = (control) => (control && control.confirmado && typeof control.valor === 'string' ? control.valor : '');
+
 const ERRORES_TEXTO = (largo) => ({
   texto: 'El texto no es válido.',
   forma: 'El texto no tiene la forma pedida. Revisalo y volvé a intentar.',
   largo,
   contiene_id: 'El texto no puede llevar identificadores.',
   norma_citada: 'El texto no puede citar normas: las pone el sistema.',
+  id_o_norma: 'El texto no puede llevar identificadores ni citar normas: las pone el sistema.',
   cifra_sin_origen: 'El texto trae una cifra que no está en la fuente.',
   ref_inexistente: 'La fuente del elemento ya no existe.',
   ref_fuera_de_tanda: 'La fuente del elemento ya no corresponde.',
@@ -515,8 +526,7 @@ const POR_ESTADO = { 401: 'Tu sesión venció. Ingresá de nuevo.', 403: 'Tu cue
 export function mensajeDeError(reason, campo, tipo) {
   const desc = descriptorDe(tipo);
   const doc = ROTULO_DOC[tipo] || 'documento';
-  const largo = desc.largo || 'El texto no tiene el largo pedido.';
-  const textos = ERRORES_TEXTO(largo);
+  const textos = ERRORES_TEXTO(mensajeLargo(null));
   if (campo === 'texto') return typeof reason === 'string' && Object.hasOwn(textos, reason) ? textos[reason] : textos.texto;
   if (campo === 'confirmacion') return desc.confirmacion || 'Falta confirmar los datos del elemento.';
   if (campo === 'campo' || campo === 'valores') return 'Alguna confirmación no es válida. Revisá los valores elegidos.';

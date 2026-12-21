@@ -34,6 +34,13 @@ async function abrirPagina(browser, s, usuario) {
   pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g/.test(m.text())) pg.errores.push(m.text()); });
   return pg;
 }
+// Elige, en cada selector sin valor de una fila, la primera opción real (lo que haría la persona) y la acepta.
+async function elegirYAceptar(art) {
+  const sels = art.locator('select');
+  for (let i = 0, n = await sels.count(); i < n; i++) if ((await sels.nth(i).inputValue()) === '') await sels.nth(i).selectOption({ index: 1 });
+  await art.locator('button:has-text("Aceptar")').click();
+  await art.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
+}
 const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__nombre').innerText();
 
 (async () => {
@@ -120,18 +127,22 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     ok(await p.locator('button:has-text("Guardar URS")').isDisabled(), 'URS: guardar queda deshabilitado con pendientes');
     ok(/Pendientes de decidir/.test(await p.locator('.sv-redactor-motivos').innerText()) || /sin decidir/.test(await p.locator('.sv-redactor-motivos').innerText()), 'URS: dice qué falta');
     ok((await p.locator('.sv-redactar-doc-panel').count()) === 0, 'URS: no hay confirmaciones de documento');
-    for (let i = 0; i < 3; i++) {
-      const g = p.locator('section.sv-redactor-grupo').nth(i);
-      await g.locator('button:has-text("Confirmar todos")').click();
-      await g.locator('.sv-pildora:has-text("Aceptado")').first().waitFor({ timeout: 15000 });
-    }
+    // el tipo y la criticidad regulatorios los elige la persona: sin «Confirmar todos» y con los selectores sin elegir (la sugerencia va al lado)
+    ok((await p.locator('button:has-text("Confirmar todos")').count()) === 0, 'URS: no hay «Confirmar todos» porque cada requisito pide tipo y criticidad');
+    const selsUrs = p.locator('.sv-redactor-req').first().locator('select');
+    ok((await selsUrs.nth(0).inputValue()) === '' && (await selsUrs.nth(1).inputValue()) === '' && /Elegí/.test(await selsUrs.nth(0).innerText()), 'URS: los selectores arrancan en «Elegí…», aunque el agente sugiera un valor');
+    ok(/Sugerencia del agente: Obligatorio \(M\)/.test(await p.locator('.sv-redactor-req').first().innerText()), 'URS: la sugerencia del agente se ve al lado como texto');
+    await p.locator('.sv-redactor-req').first().locator('button:has-text("Aceptar")').click();
+    await p.locator('.sv-redactor-req').first().locator('[role="alert"]').waitFor({ timeout: 10000 });
+    ok(/Elegí «Tipo»/.test(await p.locator('.sv-redactor-req').first().locator('[role="alert"]').innerText()) && (await p.locator('.sv-redactor-req').first().locator('.sv-pildora:has-text("Aceptado")').count()) === 0, 'URS: aceptar sin elegir no confirma nada');
+    for (let i = 0; i < 3; i++) await elegirYAceptar(p.locator('.sv-redactor-req').nth(i));
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar URS$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     await p.click('button:has-text("Guardar URS")');
     await p.click('dialog button:has-text("Guardar URS")');
     await p.locator('h2:text("URS guardado")').waitFor({ timeout: 30000 });
     ok(/URS-001/.test(await p.locator('.sv-redactor-panel--bien').innerText()), 'URS: se guardó con sus ids');
     await p.locator('.sv-redactar-doc[data-doc="URS"] .sv-pildora:has-text("Guardado")').waitFor({ timeout: 20000 });
-    ok(true, 'URS: el selector pasa a «Guardado»');
+    ok(/Guardado/.test(await p.locator('.sv-redactar-doc[data-doc="URS"]').innerText()), 'URS: el selector pasa a «Guardado»');
 
     // ── HLRA completo ─────────────────────────────────────────────────────────────────────────────────────────
     fs.copyFileSync(gHlra, vivo);
@@ -158,9 +169,20 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     ok(/Impacto/.test(await grupo('Brecha').first().innerText()) && /Control propuesto/.test(await grupo('Brecha').first().innerText()), 'HLRA: la brecha muestra impacto y control propuesto');
     // brecha: cambiar la severidad y aceptar
     const filaBrecha = grupo('Brecha').first().locator('.sv-redactor-req').first();
-    await filaBrecha.locator('select').selectOption('critico');
+    for (const c of ['Función crítica', 'Proceso', 'Brecha']) ok((await grupo(c).first().locator('button:has-text("Confirmar todos")').count()) === 0, 'HLRA: el grupo «' + c + '» no tiene «Confirmar todos»');
+    ok((await filaBrecha.locator('select').inputValue()) === '' && /Sugerencia del agente: /.test(await filaBrecha.innerText()), 'HLRA: la severidad arranca sin elegir y la sugerencia del agente va al lado');
     await filaBrecha.locator('button:has-text("Aceptar")').click();
+    await filaBrecha.locator('[role="alert"]').waitFor({ timeout: 10000 });
+    ok(/Elegí «Severidad de la brecha»/.test(await filaBrecha.locator('[role="alert"]').innerText()) && (await filaBrecha.locator('.sv-pildora:has-text("Aceptado")').count()) === 0, 'HLRA: aceptar sin elegir la severidad no confirma nada');
+    await filaBrecha.locator('select').selectOption('critico');
+    // mientras hay una acción en curso el selector de documento no se puede cambiar
+    await p.route('**/revision', async (r) => { await A.esperar(1500); await r.continue(); }, { times: 1 });
+    await filaBrecha.locator('button:has-text("Aceptar")').click();
+    await p.waitForFunction(() => [...document.querySelectorAll('.sv-redactar-doc')].every((b) => b.disabled), null, { timeout: 5000 });
+    ok(await p.evaluate(() => [...document.querySelectorAll('.sv-redactar-doc')].every((b) => b.disabled)), 'HLRA: con una acción en curso el selector de documento queda deshabilitado');
     await filaBrecha.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
+    await p.waitForFunction(() => [...document.querySelectorAll('.sv-redactar-doc')].some((b) => !b.disabled), null, { timeout: 5000 });
+    ok((await docElegido(p)) === 'HLRA', 'HLRA: al terminar la acción el selector vuelve a habilitarse y sigue en el HLRA');
     ok((await filaBrecha.locator('select').inputValue()) === 'critico' && /confirmado/.test(await filaBrecha.innerText()), 'HLRA: la severidad elegida queda confirmada');
     if (CAPTURAS) {
       await p.setViewportSize({ width: 1400, height: 1000 });
@@ -177,6 +199,11 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
       if (await g.locator('button:has-text("Confirmar todos"):not([disabled])').count()) {
         await g.locator('button:has-text("Confirmar todos")').click();
         await g.locator('.sv-pildora:has-text("Propuesto")').first().waitFor({ state: 'detached', timeout: 15000 });
+      } else {
+        const filas = g.locator('.sv-redactor-req');
+        for (let k = 0, m = await filas.count(); k < m; k++) {
+          if ((await filas.nth(k).locator('.sv-pildora:has-text("Aceptado")').count()) === 0) await elegirYAceptar(filas.nth(k));
+        }
       }
     }
     ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: con todo decidido, sigue bloqueado por las confirmaciones del documento');
@@ -187,11 +214,11 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await filaConc.locator('button:has-text("Editar")').click();
     await filaConc.locator('textarea').fill('Muy corto');
     await filaConc.locator('button:has-text("Guardar texto")').click();
-    ok(/entre 20 y 600/.test(await filaConc.locator('[role="alert"]').innerText()), 'HLRA: un texto demasiado corto se rechaza con un mensaje claro');
+    ok(/entre 60 y 600 caracteres/.test(await filaConc.locator('[role="alert"]').innerText()), 'HLRA: un texto demasiado corto se rechaza con un mensaje claro');
     await filaConc.locator('textarea').fill('El sistema es viable de validar con un enfoque proporcional al riesgo, porque sus funciones críticas se verifican y la brecha del respaldo se compensa con un control documentado.');
     await filaConc.locator('button:has-text("Guardar texto")').click();
     await filaConc.locator('.sv-pildora:has-text("Editado")').waitFor({ timeout: 15000 });
-    ok(true, 'HLRA: la conclusión se edita y queda aceptada');
+    ok(/Editado y aceptado/.test(await filaConc.innerText()) && /enfoque proporcional al riesgo, porque/.test(await filaConc.innerText()), 'HLRA: la conclusión se edita y queda aceptada');
     // confirmaciones del documento: un error cerrado del servidor y después el éxito
     await p.route('**/confirmaciones', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, reason: 'campo', campo: 'campo', error: 'x' }) }), { times: 1 });
     await p.click('button:has-text("Confirmar los datos del documento")');
@@ -207,7 +234,7 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await p.locator('select[aria-label="Especificación de diseño (DS)"]').selectOption('Opcional');
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar HLRA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
-    ok(true, 'HLRA: con todo confirmado, Guardar HLRA se habilita');
+    ok(await p.locator('button:has-text("Guardar HLRA")').isEnabled(), 'HLRA: con todo confirmado, Guardar HLRA se habilita');
     ok((await p.locator('.sv-redactor-motivos').count()) === 0, 'HLRA: ya no quedan pendientes a la vista');
     await p.click('button:has-text("Guardar HLRA")');
     await p.click('dialog button:has-text("Guardar HLRA")');
@@ -218,7 +245,8 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     ok(doc.st === 200 && /enfoque proporcional al riesgo, porque/.test(doc.t), 'HLRA: el documento existe en el servidor con la conclusión editada');
     const alm = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length }));
     ok(alm.l === 0 && alm.s === 0, 'localStorage y sessionStorage quedan vacíos');
-    ok(!/redactor|requisito|conclusion/i.test((await p.evaluate(() => location.href)).replace(/redactar\?doc=HLRA/, '')), 'ningún texto de los documentos viaja en la dirección');
+    const dir = await p.evaluate(() => ({ hash: location.hash, search: location.search }));
+    ok(dir.search === '' && dir.hash === '#proyecto/' + PH + '/redactar?doc=HLRA', 'ningún texto de los documentos viaja en la dirección: solo el tipo de documento (' + dir.hash + ')');
     ok(!/asistencia de IA|revisado por una persona/i.test(await p.locator('body').innerText()) && !/asistencia de IA|revisado por una persona/i.test(doc.t), 'ni la pantalla ni el documento dicen «asistencia de IA» ni «revisado por una persona»');
     ok(p.errores.length === 0, 'sin errores de la página ni de la consola' + (p.errores.length ? ': ' + p.errores.join(' | ') : ''));
     await p.context().close();
