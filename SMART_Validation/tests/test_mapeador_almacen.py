@@ -42,7 +42,8 @@ def test_guardar_condicionado_a_la_revision_vigente(db):
 
 
 def test_mapa_ilegible_no_se_usa(db):
-    db.execute("INSERT INTO mapeador_revisiones VALUES ('a', 'p1', 1, '{\"formato\": 9}', 'turno', 1, 'x', 1.0)")
+    db.execute("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en) "
+               "VALUES ('a', 'p1', 1, '{\"formato\": 9}', 'turno', 1, 'x', 1.0)")
     with pytest.raises(ValueError):
         alm.leer_actual(db, "p1")
 

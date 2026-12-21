@@ -52,15 +52,42 @@ _TABLA_OK = True
 
 
 def tabla_disponible() -> bool:
-    return _TABLA_OK
+    """Las tablas de revisiones y turnos y las de procesos (el guardado las consulta) quedaron creadas."""
+    from . import mapeador_procesos   # import tardio: mapeador_procesos importa este modulo
+    return _TABLA_OK and mapeador_procesos.tabla_disponible()
 
 
-def crear_tabla(db) -> None:
+def _sondear(db, tabla: str) -> bool:
+    """True si la tabla tiene la columna `proceso` (sondeo que anda igual en SQLite y Postgres). Nombres constantes."""
+    try:
+        if tabla == "mapeador_revisiones":
+            db.execute("SELECT proceso FROM mapeador_revisiones LIMIT 0")
+        else:
+            db.execute("SELECT proceso FROM mapeador_turnos LIMIT 0")
+        return True
+    except Exception:
+        return False
+
+
+def crear_base(db) -> None:
+    """Revisiones y turnos (con la columna `proceso`, default PR1: las filas viejas quedan en PR1 sin reescribirse). Aditivo e
+    idempotente. SQL literal: la guardia de SQL de las pruebas no admite armarlo con texto variable."""
     global _TABLA_OK
     db.executescript(_DDL)  # idempotente; el adaptador de Postgres traduce REAL a DOUBLE PRECISION
+    if not _sondear(db, "mapeador_revisiones"):
+        try:
+            db.execute("ALTER TABLE mapeador_revisiones ADD COLUMN proceso TEXT NOT NULL DEFAULT 'PR1'")
+        except Exception:
+            pass
+    if not _sondear(db, "mapeador_turnos"):
+        try:
+            db.execute("ALTER TABLE mapeador_turnos ADD COLUMN proceso TEXT NOT NULL DEFAULT 'PR1'")
+        except Exception:
+            pass
     try:
-        db.execute("SELECT id FROM mapeador_revisiones LIMIT 0")
-        db.execute("SELECT id FROM mapeador_turnos LIMIT 0")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_mapeador_rev_proceso ON mapeador_revisiones(project_id, proceso, rev)")
+        db.execute("SELECT id, proceso FROM mapeador_revisiones LIMIT 0")
+        db.execute("SELECT id, proceso FROM mapeador_turnos LIMIT 0")
         _TABLA_OK = True
     except Exception as e:
         _TABLA_OK = False
@@ -69,6 +96,13 @@ def crear_tabla(db) -> None:
             db.execute("ROLLBACK")
         except Exception:
             pass
+
+
+def crear_tabla(db) -> None:
+    """Revisiones, turnos y, a continuacion, las tablas de procesos (el guardado las consulta: van siempre juntas)."""
+    crear_base(db)
+    from . import mapeador_procesos   # import tardio: mapeador_procesos importa este modulo
+    mapeador_procesos.crear_tabla(db)
 
 
 def _ahora() -> float:
