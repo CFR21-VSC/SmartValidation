@@ -1,0 +1,106 @@
+"""Perfil de FRS: el modelo redacta requisitos sueltos (funcionales, de interfaz, de desempeno, de error) con el URS de origen que
+cada uno traza; el codigo hereda tipo (M/D) y criticidad del URS, numera, arma el documento y calcula la cobertura. La persona decide
+cada item (aceptar, editar o descartar) y eso confirma su trazado: el perfil no pide campos a confirmar. Nada de este modulo toca la
+base ni la red.
+
+Item canonico: clase funcional|interfaz|desempeno|error; campos exactos {"urs_origen": [URS-...], "protocolo", "rotulo", "notificacion"}.
+"""
+from . import redactor_frs_documento as dfr, redactor_frs_fuentes as ff, redactor_frs_modelo as mod, redactor_frs_tandas as tn
+from . import redactor_base_modelo as bm
+from . import redactor_urs_documento as udoc
+from .redactor_base_perfil import ErrorPerfil, Perfil, aplica_por_categoria
+
+TIPO = "FRS"
+MENSAJES = {"frs_existente": "El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.",
+            "frs_ambiguo": "El proyecto tiene más de un FRS: no se puede elegir cuál usar."}
+
+
+def campos_de_item(item: dict) -> dict:
+    c = item.get("campos") if isinstance(item, dict) else None
+    if not mod.campos_ok(c):
+        raise ErrorPerfil("campos")
+    return dict(c)
+
+
+def redactar_tanda(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None) -> dict:
+    kw = {} if reloj is None else {"reloj": reloj}
+    return bm.redactar_tanda_generico(PERFIL, tanda, paquete, proveedor, modelo=modelo, tope_usd=tope_usd, **kw)
+
+
+def verificar(texto, tanda, paquete) -> dict:
+    return mod.verificar(texto, tanda, paquete)
+
+
+def columna_fuente(origenes: list, paquete: dict) -> str:
+    """Armada por el codigo desde los origenes: «MAN-X-001 v1 §4.2 pág. 37», «Mapa de procesos», «Ficha: interfaces»."""
+    por_ref = {i["ref"]: (d, i) for d in paquete.get("documentos") or [] for i in d["items"]}
+    partes = []
+    for o in origenes:
+        if o["tipo"] == "manual" and o["ref"] in por_ref:
+            d, it = por_ref[o["ref"]]
+            m = udoc._RE_SECCION.match(it.get("seccion") or "")
+            pag = it.get("pagina")
+            texto = str(d["codigo"]) + (f" v{d['version']}" if d.get("version") else "")
+            texto += f" §{m.group(1)}" if m else ""
+            texto += f" pág. {pag}" if isinstance(pag, int) and not isinstance(pag, bool) else ""
+            partes.append(texto)
+        elif o["tipo"] == "mapa":
+            partes.append("Mapa de procesos")
+        elif o["tipo"] == "ficha":
+            grupo = o["ref"].partition(".")[0]
+            partes.append("Ficha: " + udoc.FICHA_ROTULO.get(grupo, grupo))
+    unicos = []
+    for x in partes:
+        if x not in unicos:
+            unicos.append(x)
+    return " | ".join(unicos)
+
+
+def fila_publica(item: dict, paquete) -> dict:
+    campos = dict(item["campos"])
+    fila = {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
+            "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
+            "origenes": item["origenes"], "campos": campos, "confirmado": item.get("confirmado") or {}, "estado": item["estado"],
+            "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
+    if paquete is not None:
+        try:
+            fila["fuente"] = columna_fuente(item["origenes"], paquete)
+        except Exception:
+            fila["fuente"] = ""
+        try:
+            heredado = dfr.heredar(campos.get("urs_origen") or [], paquete["urs"])
+            campos["tipo_heredado"], campos["criticidad_heredada"] = heredado["tipo"], heredado["criticidad"]
+        except Exception:
+            pass
+    return fila
+
+
+def base_de(S, db, pid, modo):
+    """(None, codigo): un proyecto que ya tiene FRS no lo vuelve a redactar en esta version."""
+    row, err = S._doc_resolve(db, pid, "FRS", None)
+    if err:
+        return None, "frs_ambiguo"
+    return None, ("frs_existente" if row is not None else None)
+
+
+def cobertura(items: list, paquete: dict) -> dict:
+    return dfr.cobertura_de(items, paquete)
+
+
+def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None) -> dict:
+    return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones)
+
+
+PERFIL = Perfil(
+    tipo=TIPO, agente=mod.AGENTE, documento="FRS", modos=("nuevo",),
+    decisiones=("aceptar", "editar", "descartar", "pendiente"),
+    documentos_arriba=("URS", "HLRA"), frenan_al_guardar=("URS",), documentos_vecinos=(),
+    razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
+    largos={c: (20, 300) for c in mod.CLASES}, texto_max=300, mensajes=MENSAJES,
+    campos_item=(), campos_documento=lambda paquete=None: (),
+    aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
+    fuentes=ff.reunir, base_de=base_de, tandas=tn.particionar, verificar_particion=tn.verificar_particion,
+    texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
+    verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
+    repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
+    armar=armar, meta_de=dfr.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
