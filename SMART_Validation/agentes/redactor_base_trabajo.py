@@ -16,7 +16,7 @@ import uuid
 
 from . import bitacora, lector_lecturas, redactor_base_almacen as alm, redactor_perfiles
 from . import redactor_urs_fuentes as fu
-from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, transaccion_proyecto
+from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_con_reserva, transaccion_proyecto
 
 _EPS = 1e-6
 
@@ -291,8 +291,8 @@ class Trabajador:
                 for motivo, k in extra.items():
                     res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k
             cod = (res.get("error") or {}).get("codigo") or "otro"
-            if not ok and costo <= 0 and res["resultado"] != "tope" and cod in CODIGOS_SIN_COSTO:
-                costo = reserva             # no hay forma de saber si se cursó: se cobra la reserva
+            if not ok:
+                costo = costo_con_reserva(costo, res["resultado"], cod, reserva)      # sin uso informado no se da por gratis
             corrida = self._registrar_corrida(db, perfil, trabajo, tanda, mensaje, res, costo)
             self._cerrar_libro(trabajo, perfil, db, reserva_id, ok, costo, reserva, corrida)
             gastado = round(gastado + costo, 6)

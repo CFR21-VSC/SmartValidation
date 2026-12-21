@@ -67,6 +67,12 @@ _EPS = 1e-6
 CODIGOS_SIN_COSTO = ("conexion", "otro")   # un llamado que fallo asi puede haberse cursado igual: se cobra la reserva
 
 
+def costo_con_reserva(costo: float, resultado: str, codigo, reserva: float) -> float:
+    """Regla comun a Reedi, los redactores y Mapi: una llamada fallida por conexion u otro error, sin uso informado, no se da por gratis
+    (no hay forma de saber si el proveedor la curso): se cobra la reserva entera. El tope no cobra reserva."""
+    return reserva if costo <= 0 and resultado != "tope" and codigo in CODIGOS_SIN_COSTO else costo
+
+
 class Trabajador:
     def __init__(self, get_db, release_db, crear_proveedor, auditar, *, espera_s: float = 300.0, tomar_lugar=None,
                  soltar_lugar=None, espera_lugar_s: float = 0.5, consentimiento_vigente=None):
@@ -337,8 +343,8 @@ class Trabajador:
             costo = float(res["uso"].get("costo_usd") or 0.0)
             ok = res["resultado"] == "levantado"
             cod = (res.get("error") or {}).get("codigo") or "otro"
-            if not ok and costo <= 0 and res["resultado"] != "tope" and cod in CODIGOS_SIN_COSTO:
-                costo = reserva             # no hay forma de saber si se cursó: se cobra la reserva
+            if not ok:
+                costo = costo_con_reserva(costo, res["resultado"], cod, reserva)      # sin uso informado no se da por gratis
             self._cerrar_libro(lev, db, lectura, ok, costo, reserva)
             gastado = round(gastado + costo, 6)
             base = len(r["items"])

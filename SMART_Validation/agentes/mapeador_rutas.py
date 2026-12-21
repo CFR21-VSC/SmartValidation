@@ -14,6 +14,7 @@ import re
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
 from . import mapeador_modelo as mm, redactor_base_bloqueo as bq
 from . import bitacora, proveedor as prov_mod
+from .lector_levantar_trabajo import costo_con_reserva
 from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 
 _S = None
@@ -512,6 +513,11 @@ class MapeadorRutas:
                 raise RuntimeError("sin conexion")   # la reserva vence sola y cuenta entera
             uso = salida["uso"]
             costo = float(uso.get("costo_usd") or 0.0)
+            if salida["resultado"] != "ok":
+                cod = (salida.get("error") or {}).get("codigo") or "otro"
+                cobrado = costo_con_reserva(costo, salida["resultado"], cod, reserva)
+                if cobrado != costo:                     # sin uso informado: se cuenta la reserva entera (como Reedi y los redactores)
+                    costo, uso = cobrado, {**uso, "costo_usd": cobrado}
             costo_real = costo
             if not S._proyecto_existe(db, proj_id):
                 alm.cerrar_turno(db, tid, estado="fallida", costo_usd=0.0)

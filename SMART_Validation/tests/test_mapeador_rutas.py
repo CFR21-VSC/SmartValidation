@@ -728,3 +728,20 @@ def test_estado_informa_el_bloqueo_por_proyecto_cerrado(srv):
     assert estado(srv, pid).json()["bloqueo"] is None
     _sql_w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
     assert estado(srv, pid).json()["bloqueo"] == "proyecto_cerrado"
+
+
+@pytest.fixture(scope="module")
+def srv_error_sin_uso():
+    yield from _fix([{"_error": "conexion"}])
+
+
+def test_error_de_conexion_sin_uso_informado_cobra_la_reserva(srv_error_sin_uso):
+    """Igual que Reedi y los redactores: no hay forma de saber si el proveedor lo curso, asi que se cuenta la reserva entera."""
+    s = srv_error_sin_uso
+    pid = nuevo(s)
+    r = turno(s, pid, 0)
+    assert r.status_code == 502 and r.json()["reason"] == "error_proveedor"
+    t = sql(s, "SELECT estado, reserva_usd FROM mapeador_turnos WHERE project_id = ?", (pid,))
+    assert len(t) == 1 and t[0]["estado"] == "fallida"
+    gastado = sql(s, "SELECT COALESCE(SUM(costo_usd), 0) AS c FROM agent_runs WHERE project_id = ?", (pid,))[0]["c"]
+    assert gastado == pytest.approx(t[0]["reserva_usd"]) and gastado > 0
