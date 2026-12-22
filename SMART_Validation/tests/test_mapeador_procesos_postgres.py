@@ -20,7 +20,7 @@ psycopg2 = pytest.importorskip("psycopg2") if URL else None
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import db_adapter  # noqa: E402  (solo sus traductores de SQL: no abre conexiones)
-from agentes import bitacora, lector_documentos, lector_lecturas, mapeador_almacen as alm, mapeador_modelo as mm, mapeador_procesos as mp  # noqa: E402
+from agentes import bitacora, lector_documentos, lector_lecturas, mapeador_almacen as alm, mapeador_asignaciones as asig, mapeador_modelo as mm, mapeador_procesos as mp  # noqa: E402
 from agentes.lector_lecturas import ErrorLectura  # noqa: E402
 from test_mapeador_procesos import DDL_VIEJO  # noqa: E402
 
@@ -258,4 +258,153 @@ def test_pg_archivar_y_reservar_en_las_dos_ordenes(url):
     assert c.execute("SELECT COUNT(*) AS n FROM mapeador_turnos").fetchone()["n"] == antes
     assert alm.guardar(c, "p1", 0, MAPA, tipo="inicio", turno=0, autor="ana", proceso="PR1") is None      # y guardar sobre el archivado, tampoco
     assert alm.guardar(c, "p1", 0, MAPA, tipo="inicio", turno=0, autor="ana", proceso="PR2") == 1
+    c.close()
+
+
+# ── E2: pertenencia funcion-proceso ─────────────────────────────────────────────────────────────────────────
+def _en_hilos(n, fn):
+    barrera = threading.Barrier(n)
+    salida = [None] * n
+
+    def hilo(i):
+        h = Pg(fn.url)
+        try:
+            barrera.wait(timeout=10)
+            salida[i] = fn(h, i)
+        except BaseException as e:      # noqa: BLE001  (se reporta en el hilo principal)
+            salida[i] = e
+        finally:
+            h.close()
+
+    hilos = [threading.Thread(target=hilo, args=(i,)) for i in range(n)]
+    for t in hilos:
+        t.start()
+    for t in hilos:
+        t.join(30)
+    return salida
+
+
+def test_pg_semilla_de_PR1_idempotente_con_dos_arranques_a_la_vez(url):
+    c = Pg(url)
+    alm.crear_tabla(c)
+    mapa = mm.mapa_vacio()
+    paso = mm.paso_nuevo("P1", "Paso", mm.origen("persona", confirmado=True))
+    paso["funciones"] = [{"id": "F-1", "o": mm.origen("persona", confirmado=True)}, {"id": "F-2", "o": mm.origen("persona", confirmado=True)}]
+    mapa["pasos"].append(paso)
+    mapa["sig_id"] = 2
+    c.execute("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en, proceso) "
+              "VALUES (?, 'p1', 1, ?, 'edicion', 0, 'ana', 5.0, 'PR1')", (uuid.uuid4().hex, __import__("json").dumps(mapa)))
+    mp.asegurar_primero(c, "p1", "ana")
+    antes = c.execute("SELECT COUNT(*) AS n FROM mapeador_revisiones").fetchone()["n"]
+
+    def arrancar(h, i):
+        asig.crear_tabla(h)
+        return "ok"
+    arrancar.url = url
+    assert _en_hilos(2, arrancar) == ["ok", "ok"]
+    asig.crear_tabla(c)
+    filas = asig.listar(c, "p1")
+    assert [(f["proceso"], f["funcion_id"], f["origen"], f["confirmado_por"]) for f in filas] == [("PR1", "F-1", "migrado", None), ("PR1", "F-2", "migrado", None)]
+    assert c.execute("SELECT COUNT(*) AS n FROM mapeador_revisiones").fetchone()["n"] == antes
+    c.close()
+
+
+def test_pg_dos_asignaciones_de_la_misma_funcion_una_fila(url):
+    c = Pg(url)
+    alm.crear_tabla(c)
+    asig.crear_tabla(c)
+    ap(c, 0, {"op": "agregar", "nombre": "Uno"})
+
+    def asignar(h, i):
+        return asig.asignar(h, "p1", "PR1", "F-1", origen="persona", usuario=f"u{i}")
+    asignar.url = url
+    r = _en_hilos(8, asignar)
+    assert sorted(map(str, r)) == ["False"] * 7 + ["True"], r
+    assert len(asig.listar(c, "p1")) == 1 and c.execute("SELECT COUNT(*) AS n FROM mapeador_proceso_funciones").fetchone()["n"] == 1
+    # y revivir una quitada tambien lo gana una sola
+    asig.quitar(c, "p1", "PR1", "F-1")
+    r = _en_hilos(8, asignar)
+    assert sorted(map(str, r)) == ["False"] * 7 + ["True"], r
+    assert asig.activas_de(c, "p1", "PR1") == ["F-1"]
+    c.close()
+
+
+def test_pg_asignar_y_archivar_a_la_vez(url):
+    FUN = [{"id": "F-1", "nombre": "x", "pagina": 1}]
+    c = Pg(url)
+    alm.crear_tabla(c)
+    asig.crear_tabla(c)
+    ap(c, 0, {"op": "agregar", "nombre": "Uno"}, {"op": "agregar", "nombre": "Dos"})
+
+    # (a) las dos por la lista, con la misma version: una sola gana y el resultado es coherente
+    def por_lista(h, i):
+        h.execute("BEGIN")
+        try:
+            h.execute("UPDATE projects SET updated_at = updated_at WHERE id = 'p1'")
+            op = {"op": "archivar", "codigo": "PR1"} if i == 0 else {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-1"}
+            r = mp.aplicar(h, "p1", 1, [op], usuario="ana", max_activos=60, funciones=FUN)
+            h.execute("COMMIT")
+            return r["aplicadas"][0]["op"]
+        except mp.ErrorProcesos as e:
+            h.execute("ROLLBACK")
+            return e.razon
+    por_lista.url = url
+    r = _en_hilos(2, por_lista)
+    assert sorted(r) == ["archivar", "conflicto_lista"] or sorted(r) == ["asignar_funcion", "conflicto_lista"], r
+    estado = mp.leer_lista(c, "p1")["procesos"][0]["estado"]
+    assert (estado == "archivado") == ("archivar" in r) and len(asig.listar(c, "p1")) == (0 if estado == "archivado" else 1)
+    c.close()
+
+
+def test_pg_asignar_directo_contra_archivar_nunca_deja_cobertura_falsa(url):
+    """El sincronizado tras guardar asigna fuera de la transaccion de la lista: si el proceso se archiva a la vez, la fila (si
+    quedo) no cuenta (los avisos solo miran procesos activos) y la funcion figura como sin proceso."""
+    FUN = ["F-1"]
+    c = Pg(url)
+    alm.crear_tabla(c)
+    asig.crear_tabla(c)
+    ap(c, 0, {"op": "agregar", "nombre": "Uno"}, {"op": "agregar", "nombre": "Dos"})
+
+    def hilo(h, i):
+        if i == 0:
+            return ap_con(h, "archivar")
+        return asig.asignar(h, "p1", "PR1", "F-1", origen="paso")
+    hilo.url = url
+
+    def ap_con(h, op):
+        h.execute("BEGIN")
+        try:
+            h.execute("UPDATE projects SET updated_at = updated_at WHERE id = 'p1'")
+            mp.aplicar(h, "p1", 1, [{"op": op, "codigo": "PR1"}], usuario="ana", max_activos=60)
+            h.execute("COMMIT")
+            return "archivado"
+        except mp.ErrorProcesos as e:
+            h.execute("ROLLBACK")
+            return e.razon
+    r = _en_hilos(2, hilo)
+    assert not any(isinstance(x, BaseException) for x in r), r
+    activos = [p["codigo"] for p in mp.leer_lista(c, "p1")["procesos"] if p["estado"] == "activo"]
+    avisos = asig.avisos(asig.listar(c, "p1"), FUN, activos)
+    if "PR1" not in activos:
+        assert {"codigo": "funcion_sin_proceso", "ids": ["F-1"]} in avisos          # nunca «cubierta» por un proceso archivado
+    else:
+        assert not any(a["codigo"] == "funcion_sin_proceso" for a in avisos) or asig.listar(c, "p1") == []
+    c.close()
+
+
+def test_pg_borrar_el_proyecto_deja_cero_filas_de_asignaciones(url):
+    c = Pg(url)
+    alm.crear_tabla(c)
+    asig.crear_tabla(c)
+    ap(c, 0, {"op": "agregar", "nombre": "Uno"})
+    asig.asignar(c, "p1", "PR1", "F-1", origen="persona")
+    # lo que hace el borrado del servidor: DELETE explicito de la tabla (con el conteo) y, por si acaso, la cascada del proyecto
+    n = c.execute("DELETE FROM mapeador_proceso_funciones WHERE project_id = ?", ("p1",)).rowcount
+    assert n == 1 and c.execute("SELECT COUNT(*) AS n FROM mapeador_proceso_funciones").fetchone()["n"] == 0
+    asig.asignar(c, "p1", "PR1", "F-2", origen="persona")
+    c.execute("DELETE FROM mapeador_procesos WHERE project_id = ?", ("p1",))
+    c.execute("DELETE FROM mapeador_procesos_lista WHERE project_id = ?", ("p1",))
+    c.execute("DELETE FROM mapeador_revisiones WHERE project_id = ?", ("p1",))
+    c.execute("DELETE FROM projects WHERE id = ?", ("p1",))
+    assert c.execute("SELECT COUNT(*) AS n FROM mapeador_proceso_funciones").fetchone()["n"] == 0        # la cascada la barrio
     c.close()

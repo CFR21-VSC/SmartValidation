@@ -130,16 +130,17 @@ def test_borrar_proyecto_deja_cero_filas_de_procesos(ent):
         c.execute("INSERT INTO mapeador_areas (id, project_id, codigo, nombre, nombre_norm, orden, estado, creado_por, creado_en) "
                   "VALUES ('u:AR1', ?, 'AR1', ?, 'x', 1, 'activa', 'sup', 1.0)", (U, MARCA))
         c.execute("INSERT INTO mapeador_procesos_lista (project_id, version, sig_codigo, sig_area, actualizado_en) VALUES (?, 1, 2, 2, 1.0)", (U,))
+        c.execute("INSERT INTO mapeador_proceso_funciones (project_id, proceso, funcion_id, origen, creado_en) VALUES (?, 'PR1', 'F-1', 'persona', 1.0)", (U,))
         c.execute("INSERT INTO mapeador_revisiones (id, project_id, rev, mapa_json, tipo, turno, autor, creado_en, proceso) "
                   "VALUES ('u1', ?, 1, '{}', 'edicion', 0, 'sup', 1.0, 'PR1')", (U,))
     finally:
         c.close()
     r = ent.llamar("sup", "DELETE", f"/api/projects/{U}")
     assert r.status_code == 200, r.text
-    for tabla in ("mapeador_procesos", "mapeador_areas", "mapeador_procesos_lista", "mapeador_revisiones"):
+    for tabla in ("mapeador_procesos", "mapeador_areas", "mapeador_procesos_lista", "mapeador_revisiones", "mapeador_proceso_funciones"):
         assert ent.n(f"SELECT COUNT(*) FROM {tabla} WHERE project_id=?", U) == 0, tabla
     det = ent.n("SELECT detail FROM audit_events WHERE action='project_delete' ORDER BY id DESC LIMIT 1")
-    assert "1 procesos del mapeador" in det and MARCA not in det
+    assert "1 procesos del mapeador" in det and "1 funciones por proceso del mapeador" in det and MARCA not in det
 
 
 

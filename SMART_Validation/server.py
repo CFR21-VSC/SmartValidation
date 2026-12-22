@@ -5718,6 +5718,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                                     ("lecturas del lector", "lector_lecturas"),
                                     ("selecciones del lector", "lector_selecciones"),
                                     ("manuales del lector", "lector_documentos"),
+                                    ("funciones por proceso del mapeador", "mapeador_proceso_funciones"),   # MAPEADOR
                                     ("areas de procesos del mapeador", "mapeador_areas"),             # MAPEADOR
                                     ("versiones de la lista de procesos", "mapeador_procesos_lista"),   # MAPEADOR
                                     ("procesos del mapeador", "mapeador_procesos"),                     # MAPEADOR
@@ -5735,6 +5736,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                         or (tabla == "lector_lecturas" and not _ag_lector_lect.tabla_disponible())
                         or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())
                         or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())   # MAPEADOR
+                        or (tabla == "mapeador_proceso_funciones" and not _mp_asig.tabla_disponible())
                         or (tabla.startswith("redactor_") and not tabla.startswith("redactor_urs_") and not _rur_almacen.tabla_disponible())
                         or (tabla.startswith("redactor_urs_") and not _rur_almacen.legado_disponible())):   # REDACTORES; las viejas solo si existen
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar
