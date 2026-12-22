@@ -4514,13 +4514,14 @@ def _categoria_de_pantalla(sys_info):
 
 
 def _entidades_por_id(lista):
-    """Contenido de una lista de entidades (sin sellos `_srev`), por id y sin importar el orden; las que no traen id van aparte."""
+    """Contenido de una lista de entidades (sin sellos `_srev`), por id y sin importar el orden entre ids distintos; las que no traen id
+    van aparte. Con un id repetido se conservan TODAS (en orden): quedarse con una sola dejaba pasar `[alterada, original]`."""
     con_id, sin_id = {}, []
     for e in (lista if isinstance(lista, list) else []):
         e = sync_delta._strip(e)
         i = e.get("id") if isinstance(e, dict) else None
         if sync_delta._valid_id(i):
-            con_id[str(i)] = e
+            con_id.setdefault(str(i), []).append(e)
         else:
             sin_id.append(json.dumps(e, sort_keys=True, default=str))
     return con_id, sorted(sin_id)

@@ -191,3 +191,17 @@ def test_proyecto_abierto_sigue_cambiando_entidades_y_cerrando_con_ellas(srv):
     assert guardar(srv, pid, extra={"tests": [{"id": "t1", "name": "Uno bis"}, {"id": "t2"}]}).status_code == 200
     assert _delta(srv, pid, {"tests": {"upsert": [{"id": "t3"}], "remove": ["t2"]}}).status_code == 200
     assert guardar(srv, pid, extra={"tests": [{"id": "t1", "finalized": True}], "projectData": {"finalized": True}}).status_code == 200
+
+
+def test_ids_repetidos_en_un_guardado_de_proyecto_cerrado_cuentan_como_cambio(srv):
+    """Con dos entidades del mismo id no gana «la ultima» en la comparacion: la pantalla usa la primera, asi que se guardaria otra cosa."""
+    pid = _cerrado_con_entidades(srv)
+    antes = _guardado(srv, pid)
+    alterada = {"id": "t1", "finalized": True, "name": "ALTERADA"}
+    for tests in ([alterada, BASE_CERRADA["tests"][0], BASE_CERRADA["tests"][1]],
+                  [BASE_CERRADA["tests"][0], BASE_CERRADA["tests"][1], alterada],
+                  BASE_CERRADA["tests"] + [BASE_CERRADA["tests"][0]]):
+        r = guardar(srv, pid, extra=_variante(tests=tests))
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (tests, r.text)
+    assert _guardado(srv, pid) == antes
+    assert guardar(srv, pid, extra=BASE_CERRADA).status_code == 200            # el guardado identico sigue andando
