@@ -18,7 +18,7 @@
   const Docs = {};   // se completa al final (sessionExpired la usa _req)
 
   // Motivos por los que reintentar no sirve de nada hasta que cambie algo (el contenido, o el estado en Firmas).
-  const PERMANENTES = ["aprobado", "too_large", "type_mismatch", "invalid_code", "code_taken", "multi_disabled", "multi_firmas", "ambiguous", "bloqueos_de_coherencia"];
+  const PERMANENTES = ["aprobado", "too_large", "type_mismatch", "invalid_code", "code_taken", "multi_disabled", "multi_firmas", "ambiguous", "bloqueos_de_coherencia", "proyecto_cerrado"];
   const ESPERAS_MIN = [1, 2, 5, 10];   // espera entre reintentos de un fallo transitorio; el ultimo valor es el tope
   const _ahora = () => (typeof Docs.now === "function" ? Docs.now() : Date.now());
 

@@ -47,7 +47,7 @@ import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from agentes import mapeador_almacen as _mp_almacen, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
 from agentes import redactor_urs_almacen as _rur_almacen  # REDACTORES: almacen de los redactores (nombre historico)
-from agentes import redactor_base_rutas as _red_rutas  # REDACTORES: rutas genericas por tipo
+from agentes import redactor_base_rutas as _red_rutas, redactor_base_bloqueo as _red_bloqueo  # REDACTORES: rutas genericas por tipo y bloqueo por proyecto cerrado
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
@@ -3760,6 +3760,13 @@ def _doc_write(db, proj_id: str, doc_type: str, payload, *, code=None, expected_
     (guardado de documentos, Task 6). `source`: api | snapshot | import | folder | bridge (el puente desde
     Firmas se salta el bloqueo por aprobacion: es la unica via para corregir un documento aprobado)."""
     try:
+        # Proyecto cerrado (status, snapshot finalizado o VSR sellado en Omega): lo cerrado no se edita ni se reabre; una correccion
+        # posterior va por adenda (documento nuevo). Mismo estado que usan los redactores, en fresco; sin dato, falla cerrado.
+        cierre = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+        if cierre is not None:
+            return _doc_err(_red_bloqueo.ESTADO_HTTP[cierre], cierre,
+                            "El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo)."
+                            if cierre == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(cierre))
         return _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, username, ip, source,
                                 requested_status, action)
     except Exception as e:
