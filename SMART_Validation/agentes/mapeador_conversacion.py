@@ -11,8 +11,8 @@ from . import config, versiones
 from . import mapeador_modelo as mm
 
 AGENTE = "mapeador"
-VERSION_INSTRUCCIONES = "MAPI-INS-0.2"
-VERSION_VERIFICACION = "MAPI-VER-0.3"
+VERSION_INSTRUCCIONES = "MAPI-INS-0.3"
+VERSION_VERIFICACION = "MAPI-VER-0.4"
 NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
 CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
@@ -127,8 +127,30 @@ def _vista_mapa(mapa, tope_texto=VISTA_TEXTO_MAX) -> dict:
     return out
 
 
+def _vista_anterior(anterior) -> str:
+    """La pregunta que se le hizo a la persona en el turno anterior (la formulo el modelo, pero cada turno es una llamada
+    nueva: sin esto no sabe a que paso y campo responde una respuesta corta ni cuantas veces ya la hizo)."""
+    if not isinstance(anterior, dict) or not isinstance(anterior.get("texto"), str):
+        return "(ninguna)"
+    veces = anterior.get("veces")
+    return mm.neutralizar(json.dumps({"sobre_paso": anterior.get("sobre_paso"), "campo": anterior.get("campo"),
+                                      "texto": mm.limpiar(anterior["texto"], 300),
+                                      "veces": veces if isinstance(veces, int) and 1 <= veces <= 99 else 1},
+                                     ensure_ascii=False, separators=(",", ":")))
+
+
+def _con_veces(pregunta, anterior):
+    """Cuantas veces seguidas se hizo la misma pregunta (mismo paso y campo): la cuenta la lleva el codigo."""
+    if pregunta is None:
+        return None
+    igual = (isinstance(anterior, dict) and pregunta.get("sobre_paso") is not None and pregunta.get("campo") is not None
+             and anterior.get("sobre_paso") == pregunta["sobre_paso"] and anterior.get("campo") == pregunta["campo"])
+    prev = anterior.get("veces") if igual else 0
+    return {**pregunta, "veces": (prev if isinstance(prev, int) and 1 <= prev <= 98 else 1) + 1 if igual else 1}
+
+
 def mensaje_usuario(mapa, lista_huecos, respuesta: str, turno: int, funciones=None, ficha: str = "") -> str:
-    """Todo dato no confiable (mapa, respuesta, ficha, funciones) con los delimitadores neutralizados."""
+    """Todo dato no confiable (mapa, respuesta, ficha, funciones, pregunta anterior) con los delimitadores neutralizados."""
     for tope in (VISTA_TEXTO_MAX, 60, 40, 28):       # si el estado pasa de ~12.000 caracteres se acortan los textos (no ids ni conexiones)
         est = json.dumps(_vista_mapa(mapa, tope), ensure_ascii=False, separators=(",", ":"))
         if len(est) <= VISTA_ESTADO_MAX:
@@ -140,7 +162,7 @@ def mensaje_usuario(mapa, lista_huecos, respuesta: str, turno: int, funciones=No
                                     for x in (funciones or [])[:FUNCIONES_MAX]], ensure_ascii=False, separators=(",", ":")))
     fi = mm.neutralizar((ficha or "")[:FICHA_MAX])
     return (f"<estado>\n{est}\n</estado>\n<huecos>\n{hs}\n</huecos>\n<hueco_prioritario>{prio}</hueco_prioritario>\n"
-            f"<funciones>\n{fs}\n</funciones>\n<ficha>\n{fi}\n</ficha>\n<respuesta turno=\"{turno}\">\n{respuesta}\n</respuesta>")
+            f"<funciones>\n{fs}\n</funciones>\n<ficha>\n{fi}\n</ficha>\n<pregunta_anterior>\n{_vista_anterior(mapa.get('pregunta_abierta'))}\n</pregunta_anterior>\n<respuesta turno=\"{turno}\">\n{respuesta}\n</respuesta>")
 
 
 _OPCIONALES_OP = ("paso_b", "despues_de", "hasta", "cita", "funcion_id", "motivo")
@@ -268,5 +290,6 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
     if pregunta is None:
         bloq = [h for h in pendientes if h["bloqueante"]]
         pregunta = mm.pregunta_de_hueco(bloq[0] if bloq else None)
+    pregunta = _con_veces(pregunta, mapa.get("pregunta_abierta"))
     return {"resultado": "ok", "mapa": nuevo, "pregunta": pregunta, "resumen": v["resumen"], "aplicadas": res["aplicadas"],
             "descartadas": desc, "degradadas": res["degradadas"], "degradadas_por": res.get("degradadas_por", {}), "cambios": res["cambios"], "sugeridas": res.get("sugeridas", 0), "uso": cerrar(), "error": None}
