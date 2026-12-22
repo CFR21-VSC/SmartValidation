@@ -13,6 +13,7 @@ import re
 
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
 from . import mapeador_modelo as mm, mapeador_procesos as mp, redactor_base_bloqueo as bq
+from . import mapeador_citas as citas, mapeador_tramo as mt
 from . import bitacora, proveedor as prov_mod
 from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 
@@ -20,7 +21,19 @@ _S = None
 ETIQUETA_ERROR = "Error interno del mapeador de procesos."
 ACCIONES_GET = ("estado", "revisiones", "contrato", "contrato.csv", "tabla.csv")
 ACCIONES_POST = ("turno", "editar", "confirmar", "cerrar", "reabrir", "deshacer", "deshacer_cambio", "aceptar_sugerencia",
-                 "descartar_sugerencia", "restaurar")
+                 "descartar_sugerencia", "restaurar", "tramo_vista_previa", "tramo_quitar", "deshacer_tramo")
+ACCIONES_TRAMO = ("tramo_vista_previa", "tramo_quitar", "deshacer_tramo")      # solo bajo procesos/PRn y con la edicion avanzada
+MSG_TRAMO = {
+    "paso_inexistente": "Alguno de los pasos del tramo ya no existe en el mapa.",
+    "sin_camino": "No hay un camino entre esos dos pasos: elegí otros.",
+    "tramo_vacio": "El tramo no tiene ningún paso para quitar.",
+    "tramo_demasiado_grande": f"El tramo tiene más de {mt.MAX_TRAMO} pasos: quitalo en partes.",
+    "enganche_faltante": "Falta elegir a dónde sigue cada paso que entraba al tramo.",
+    "enganche_invalido": "Alguna de las elecciones no corresponde a este tramo.",
+    "inicio_requerido": "El tramo incluye el inicio del proceso: elegí con qué paso empieza ahora.",
+    "fin_requerido": "El tramo incluye el último final del proceso: elegí un paso que sea el nuevo final (o agregá uno antes).",
+    "mapa_incoherente": "Quitar el tramo dejaría el mapa inconsistente.",
+}
 MAX_OPS_EDICION = 20
 # Fuente de las «funciones conocidas» de Reedi: [{id, nombre, pagina}]. Hoy no hay tabla de levantamientos; otra linea
 # puede reemplazar esta funcion sin tocar el resto. Debe devolver una lista (vacia si no hay datos).
@@ -151,8 +164,13 @@ class MapeadorRutas:
             return self._mp_lista(proj_id, user)
         if partes == ["editar"] and metodo == "POST":
             return self._mp_procesos_editar(proj_id, user)
-        if len(partes) == 2 and partes[1] and mp.RE_CODIGO.fullmatch(partes[0]):
+        if len(partes) == 2 and partes[1] and mp.RE_CODIGO.fullmatch(partes[0]) and partes[1] not in ACCIONES_TRAMO:
             return self._api_mapeador(proj_id, partes[1], user, metodo, proceso=partes[0])
+        if metodo == "POST" and mp.RE_CODIGO.fullmatch(partes[0] if partes else ""):
+            if len(partes) == 3 and partes[1] == "tramo" and partes[2] in ("vista_previa", "quitar"):
+                return self._api_mapeador(proj_id, "tramo_" + partes[2], user, metodo, proceso=partes[0])
+            if len(partes) == 2 and partes[1] == "deshacer_tramo":
+                return self._api_mapeador(proj_id, "deshacer_tramo", user, metodo, proceso=partes[0])
         self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
     @staticmethod
@@ -424,6 +442,9 @@ class MapeadorRutas:
         if proceso is not None and not self._mp_procesos_activo():
             self._descartar_cuerpo()
             return self._mp_procesos_no_habilitados()
+        if accion in ACCIONES_TRAMO and (proceso is None or not self._mp_avanzada()):      # la ruta vieja y el interruptor apagado no las ofrecen
+            self._descartar_cuerpo()
+            return self._send_json(404, {"ok": False, "error": "Ruta no encontrada"})
         cierre = bq.del_proyecto(S, db, proj_id, fresh=True)     # proyecto cerrado (o sin saber): no se escribe ni se gasta; la lectura sigue abierta
         if cierre is not None:
             self._descartar_cuerpo()
@@ -449,13 +470,17 @@ class MapeadorRutas:
         claves = {"turno": ("rev", "turno_id", "texto", "opcion"), "editar": ("rev", "operaciones"),
                   "confirmar": ("rev", "paso", "accion"), "deshacer_cambio": ("rev", "cambio"),
                   "aceptar_sugerencia": ("rev", "sugerencia"), "descartar_sugerencia": ("rev", "sugerencia"),
-                  "restaurar": ("rev", "desde")}.get(accion, ("rev",))
+                  "restaurar": ("rev", "desde"),
+                  "tramo_vista_previa": ("rev", "desde", "hasta", "incluye_extremos", "enganches", "nuevo_inicio", "nuevo_fin"),
+                  "tramo_quitar": ("rev", "desde", "hasta", "incluye_extremos", "enganches", "nuevo_inicio", "nuevo_fin")}.get(accion, ("rev",))
         data = self._mp_cuerpo(claves)
         if data is None:
             return
         try:
             if accion == "turno":
                 return self._mp_turno(db, proj_id, user, usuario, ip, data, codigo)
+            if accion in ACCIONES_TRAMO:
+                return self._mp_tramo(db, proj_id, user, usuario, ip, accion, data, codigo)
             return self._mp_sin_modelo(db, proj_id, user, usuario, ip, accion, data, codigo)
         except Exception as e:
             S._db_rollback_quiet(db)
@@ -599,6 +624,107 @@ class MapeadorRutas:
                                          **({"reabierto": True, "error": "El mapa quedó reabierto pero tu cambio no se aplicó."} if reabre
                                             else {"error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})})
         return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, tipo, f"mapeador_{tipo}", detalle, extra, proceso)
+
+    # ── edicion por tramo (sin modelo, sin gasto) ───────────────────────────────────────────────────────────────
+    @staticmethod
+    def _mp_forma_tramo(data):
+        """Cuerpo de vista_previa/quitar ya validado, o None. Ids con la forma de paso; enganches acotados y de claves cerradas."""
+        def id_ok(x, nulo=False):
+            return (x is None and nulo) or (isinstance(x, str) and mm._RE_ID.fullmatch(x) is not None)
+        if not id_ok(data.get("desde")) or not id_ok(data.get("hasta")):
+            return None
+        ext = data.get("incluye_extremos", True)
+        if not isinstance(ext, bool) or not id_ok(data.get("nuevo_inicio"), True) or not id_ok(data.get("nuevo_fin"), True):
+            return None
+        eng = data.get("enganches", [])
+        if not isinstance(eng, list) or len(eng) > 60:
+            return None
+        for e in eng:
+            if (not isinstance(e, dict) or set(e) != {"desde", "etiqueta", "hacia"} or not id_ok(e["desde"]) or not id_ok(e["hacia"], True)
+                    or not (e["etiqueta"] is None or (isinstance(e["etiqueta"], str) and 1 <= len(e["etiqueta"]) <= mm.ETIQUETA_MAX))):
+                return None
+        return {"desde": data["desde"], "hasta": data["hasta"], "incluye_extremos": ext, "enganches": eng,
+                "nuevo_inicio": data.get("nuevo_inicio"), "nuevo_fin": data.get("nuevo_fin")}
+
+    def _mp_impacto(self, db, proj_id, proceso, pasos) -> dict:
+        """Items de documentos guardados que citan estos pasos. Nunca bloquea: si no se puede leer, lo dice."""
+        S = _S
+
+        def firmado(tipo):
+            r = bq.del_documento(S, db, proj_id, tipo)
+            return False if r is None else True if r == bq.DOCUMENTO_FIRMADO else None
+        try:
+            return citas.citas_de_pasos(db, proj_id, proceso, pasos, firmado=firmado)
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al leer las citas: {type(e).__name__}")
+            return {"por_paso": {}, "items": 0, "documentos": [], "sin_lectura": list(citas.TIPOS_QUE_CITAN)}
+
+    def _mp_tramo(self, db, proj_id, user, usuario, ip, accion, data, proceso):
+        S = _S
+        try:
+            rev, mapa = self._mp_cargar(db, proj_id, proceso)
+        except ValueError:
+            return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado no se pudo leer."})
+        if data["rev"] != rev:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": rev,
+                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+        if alm.en_curso(db, proj_id, proceso=proceso):
+            return self._send_json(409, {"ok": False, "reason": "turno_en_curso", "error": "Mapi está procesando una respuesta. Esperá a que termine."})
+        if accion == "deshacer_tramo":
+            return self._mp_deshacer_tramo(db, proj_id, user, usuario, ip, rev, mapa, proceso)
+        f = self._mp_forma_tramo(data)
+        if f is None:
+            return self._send_json(400, {"ok": False, "error": "El pedido del tramo no tiene el formato esperado."})
+        reabre = mapa["estado"] == "cerrado"
+        base = dict(mapa, estado="abierto") if reabre else mapa
+        try:
+            tramo = mt.calcular(base, f["desde"], f["hasta"], f["incluye_extremos"])
+            if accion == "tramo_vista_previa":
+                vp = mt.vista_previa(base, tramo, enganches=f["enganches"], nuevo_inicio=f["nuevo_inicio"], nuevo_fin=f["nuevo_fin"])
+                return self._send_json(200, {"ok": True, "rev": rev, "tramo": {"pasos": tramo["pasos"], "desde": f["desde"], "hasta": f["hasta"],
+                                                                                 "incluye_extremos": f["incluye_extremos"]},
+                                             "entradas": tramo["entradas"], "salidas": tramo["salidas"], "enganches": vp["enganches"],
+                                             "requiere": vp["requiere"], "antes": vp["antes"], "despues": vp["despues"],
+                                             "impacto": self._mp_impacto(db, proj_id, proceso, tramo["pasos"]), "reabre_mapa": reabre})
+            nuevo, info = mt.quitar(base, tramo, enganches=f["enganches"], nuevo_inicio=f["nuevo_inicio"], nuevo_fin=f["nuevo_fin"],
+                                    rev_base=rev, usuario=usuario, ahora=S.time.time())
+        except mt.ErrorTramo as e:
+            return self._send_json(422, {"ok": False, "reason": e.razon, "error": MSG_TRAMO.get(e.razon, "No se pudo quitar el tramo.")})
+        S._db_rollback_quiet(db)
+        extra = {"retirados": info["retirados"], "reabierto": reabre, "omitidos": info["omitidos"], "sin_enganche": info["sin_enganche"]}
+        rev_esp = rev
+        if reabre:
+            r_ab = alm.guardar(db, proj_id, rev, base, tipo="reapertura", turno=mapa.get("turnos"), autor=usuario, proceso=proceso)
+            if r_ab is None:
+                return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
+                                             "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+            self._mp_auditar(db, user, proj_id, "mapeador_reapertura", f"{_rotulo(proceso)} r{r_ab}: reapertura del mapa por un tramo", ip)
+            rev_esp = r_ab
+        nueva = alm.guardar(db, proj_id, rev_esp, nuevo, tipo="tramo", turno=nuevo.get("turnos"), autor=usuario, proceso=proceso)
+        if nueva is None:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
+                                         **({"reabierto": True, "error": "El mapa quedó reabierto pero el tramo no se quitó."} if reabre
+                                            else {"error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})})
+        quitados = info["retirados"]
+        detalle = f"se quitó el tramo {quitados[0]}–{quitados[-1]} ({len(quitados)} pasos), {info['sin_enganche']} sin enganche"
+        return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, "tramo", "mapeador_tramo", detalle, extra, proceso)
+
+    def _mp_deshacer_tramo(self, db, proj_id, user, usuario, ip, rev, mapa, proceso):
+        S = _S
+        ult = alm.leer_actual(db, proj_id, proceso=proceso) if rev else None
+        previa = alm.leer_anterior(db, proj_id, rev, proceso=proceso) if ult else None
+        if not ult or ult["tipo"] != "tramo" or previa is None:
+            return self._send_json(409, {"ok": False, "reason": "tramo_obsoleto",
+                                         "error": "Después hubo otros cambios; si querés volver igual, usá «Volver a esta revisión»."})
+        nuevo = mm.fusionar_retirados(mapa, dict(previa["mapa"], turnos=mapa["turnos"]))
+        S._db_rollback_quiet(db)
+        nueva = alm.guardar(db, proj_id, rev, nuevo, tipo="restauracion", turno=nuevo.get("turnos"), autor=usuario, proceso=proceso)
+        if nueva is None:
+            return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
+                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+        return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, "restauracion", "mapeador_restauracion",
+                                           f"se deshizo el tramo de la revisión {rev}", None, proceso)
 
     # ── turno con modelo ──────────────────────────────────────────────────────────────────────────────────────
     def _mp_turno(self, db, proj_id, user, usuario, ip, data, proceso=mp.PRIMERO):
