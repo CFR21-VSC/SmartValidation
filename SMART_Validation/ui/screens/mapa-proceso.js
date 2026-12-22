@@ -48,6 +48,10 @@ export async function renderMapaProceso(ctx) {
       if (!vivo()) return null;
       if (r.sin_cambios) avisar('No hubo nada para cambiar: el mapa ya estaba así.', 'atencion');
       if (r.mapa) { S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos; }
+      if (Array.isArray(r.funciones_asignadas_automaticamente) && r.funciones_asignadas_automaticamente.length && S.datos.funciones_asignadas !== undefined) {
+        S.datos.funciones_asignadas += r.funciones_asignadas_automaticamente.length;      // vincular una funcion a un paso la asigna al proceso
+        dibujarBarra(S.lista);
+      }
       if (r.reabierto) S.reabierto = true;          // editar un mapa cerrado lo reabrio: queda un aviso hasta que se vuelva a cerrar
       if (ruta === 'cerrar' || ruta === 'reabrir') S.reabierto = false;
       if (r.auditoria_pendiente) avisar('Se guardó, pero el registro de auditoría quedó pendiente. Avisale a quien administra el servidor.', 'atencion');
@@ -113,6 +117,7 @@ export async function renderMapaProceso(ctx) {
 
   // Nivel 2: «← Procesos · PRn · Nombre» y un selector de los procesos activos. El nombre entra como texto, nunca como marcado.
   function dibujarBarra(lista) {
+    S.lista = lista;
     if (!ctx.proceso || !S.datos || !S.datos.proceso) { barra.hidden = true; return; }
     const pr = S.datos.proceso;
     const hijos = [
@@ -123,6 +128,12 @@ export async function renderMapaProceso(ctx) {
       const sel = el('select', { class: 'sv-campo', 'aria-label': 'Cambiar de proceso', on: { change: (ev) => irAProceso(ev.target.value) } },
         activos.map((x) => el('option', { value: x.codigo, selected: x.codigo === pr.codigo }, x.codigo + ' · ' + x.nombre)));
       hijos.push(sel);
+    }
+    const d = S.datos;
+    if ((d.funciones_conocidas || 0) > 0 || (d.funciones_asignadas || 0) > 0) {
+      hijos.push(el('span', { class: 'sv-sub', dataset: { funcionesDelProceso: '' } }, 'Funciones del proceso: ' + (d.funciones_asignadas || 0)));
+      if (!d.funciones_asignadas && pr.estado === 'activo') hijos.push(el('span', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, 'Este proceso no tiene funciones asignadas. Se puede mapear igual. ',
+        el('a', { href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'mapa' }) }, 'Asignar funciones')));
     }
     if (pr.estado !== 'activo') hijos.push(el('span', { class: 'sv-aviso sv-aviso--atencion', role: 'status' },
       pr.estado === 'archivado' ? 'Este proceso está archivado: el mapa se puede ver pero no modificar.' : 'Este proceso no está activo: el mapa se puede ver pero no modificar.'));

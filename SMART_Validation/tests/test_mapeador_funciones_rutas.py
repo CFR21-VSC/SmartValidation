@@ -293,6 +293,15 @@ def test_proceso_sin_asignadas_conversa_sin_funciones_y_el_estado_lo_dice(srvg):
     assert pedir(srvg, "adm_a", "GET", BASE.format(p=pid) + "/procesos/PR2/estado").json()["funciones_asignadas"] == 1
 
 
+def test_con_un_proceso_asignadas_es_lo_real_y_para_turno_son_todas(srvg):
+    pid, v = armar(srvg, 1)
+    e = pedir(srvg, "adm_a", "GET", BASE.format(p=pid) + "/procesos/PR1/estado").json()
+    assert e["funciones_asignadas"] == 0 and e["funciones_para_turno"] == 3 and e["funciones_conocidas"] == 3
+    ed(srvg, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"})
+    e = pedir(srvg, "adm_a", "GET", BASE.format(p=pid) + "/procesos/PR1/estado").json()
+    assert e["funciones_asignadas"] == 1 and e["funciones_para_turno"] == 3
+
+
 def test_editar_a_mano_si_puede_vincular_cualquiera_y_asigna(srvg):
     pid, v = armar(srvg)
     r = postp(srvg, pid, "PR1", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Paso"},

@@ -339,6 +339,7 @@ export async function renderListaProcesos(ctx) {
     if (d.motor && !d.motor.habilitado) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El mapeador de procesos no está habilitado en este servidor.'));
     if (!d.puede_editar) sup.push(el('p', { class: 'sv-sub' }, 'Tu rol puede ver la lista de procesos pero no modificarla.'));
     if (d.avisos && d.avisos.length) sup.push(el('ul', { class: 'sv-procs__avisos', 'aria-label': 'Avisos' }, d.avisos.map((a) => el('li', { class: 'sv-aviso sv-aviso--atencion' }, textoAviso(a)))));
+    if (d.procesos.length) sup.push(el('p', null, el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/contrato.csv', download: '' }, 'Descargar contrato del proyecto (CSV)')));
     zonaSup.replaceChildren(...sup);
     // la seleccion solo vale para procesos que siguen en la lista
     const vigentes = new Set(d.procesos.map((p) => p.codigo));

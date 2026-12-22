@@ -182,6 +182,40 @@ const FUNCIONES = [{ id: 'F-01', nombre: 'Alta de muestra', pagina: 12 }, { id: 
     await p.locator('dialog[open]').waitFor({ state: 'detached', timeout: 20000 });
     await p.waitForFunction(() => !document.querySelector('.sv-procs__sin-proceso'), null, { timeout: 20000 });
     ok(!(await p.locator('.sv-procs__avisos').textContent()).includes('no está en ningún proceso'), 'asignarla hace desaparecer el aviso');
+    // ── T22: avisos de cobertura en la lista y en el mapa del proceso, y el contrato del proyecto ──────────────────────────────
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__avisos').waitFor({ timeout: 20000 });
+    let avisosTxt = await p.locator('.sv-procs__avisos').textContent();
+    ok(/todavía no tienen el mapa cerrado/.test(avisosTxt) && /procesos no tienen funciones asignadas/.test(avisosTxt), 'la lista avisa los procesos sin mapa cerrado y los procesos sin funciones');
+    fs.writeFileSync(path.join(carpetaFun, 'funciones.json'), JSON.stringify([FUNCIONES[0], { id: 'F-03', nombre: 'Baja de muestra', pagina: 40 }]));    // F-02 sale del manual
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__avisos').waitFor({ timeout: 20000 });
+    ok(/1 función asignada ya no figura entre las que se usan en el manual/.test(await p.locator('.sv-procs__avisos').textContent()), 'una funcion que sale del manual queda como huerfana');
+    ok((await p.locator('button[aria-label="Funciones de PR2"]').count()) === 1, 'la huerfana no borra nada: el proceso sigue con sus funciones');
+    await p.click('button[aria-label="Funciones de PR2"]');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    ok((await p.locator('dialog li[data-funcion="F-02"]').textContent()).includes('Ya no figura en el manual'), 'el dialogo marca la huerfana para poder quitarla');
+    await p.click('dialog button:has-text("Cancelar")');
+    // nivel 2: un proceso sin funciones se puede mapear y avisa; uno con funciones muestra la cantidad
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa/PR3', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__barra:not([hidden])').waitFor({ timeout: 20000 });
+    const barra3 = await p.locator('.sv-procs__barra').textContent();
+    ok(barra3.includes('Funciones del proceso: 0') && barra3.includes('Este proceso no tiene funciones asignadas'), 'el mapa de un proceso sin funciones lo avisa');
+    ok(await p.locator('.sv-mapa button:has-text("Agregar paso")').isEnabled(), 'sin funciones el proceso igual se puede mapear');
+    await p.click('.sv-procs__barra a:has-text("Asignar funciones")');
+    await p.locator('.sv-procs').waitFor({ timeout: 20000 });
+    ok(!/mapa\/PR/.test(await p.evaluate(() => location.hash)), 'el aviso lleva a la lista para asignarlas');
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa/PR2', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__barra:not([hidden])').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-procs__barra').textContent()).includes('Funciones del proceso: 3') && !(await p.locator('.sv-procs__barra').textContent()).includes('no tiene funciones'),
+      'un proceso con funciones muestra la cantidad y no avisa');
+    // contrato del proyecto: se descarga y trae solo lo esperado (sin pasos sin confirmar ni nombres de procesos sin filas)
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await p.locator('a:has-text("Descargar contrato del proyecto")').waitFor({ timeout: 20000 });
+    const [descarga] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('a:has-text("Descargar contrato del proyecto")')]);
+    const texto = fs.readFileSync(await descarga.path(), 'utf8').replace(/^\ufeff/, '');
+    ok(descarga.suggestedFilename() === 'mapa-proyecto-contrato.csv' && texto.startsWith('formato,proceso_codigo,proceso_nombre'), 'el contrato del proyecto se descarga con un nombre sin datos de la persona');
+    ok(!texto.includes('Paso con funcion') && !texto.includes('<img') && !texto.includes('Control'), 'el contrato no trae pasos sin confirmar ni nombres de procesos sin filas');
     // analista: ve la lista sin controles de edicion
     const ca = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await ca.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'ana'), url: s.base }]);

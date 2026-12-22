@@ -418,6 +418,7 @@ class MapeadorRutas:
             rev, mapa = self._mp_cargar(db, proj_id, codigo)
             funciones = _funciones(db, proj_id)
             de_turno = _funciones_de(db, proj_id, codigo, "turno")
+            propias = set(asig.activas_de(db, proj_id, codigo)) if asig.tabla_disponible() else set()
             if accion == "contrato":
                 return self._send_json(200, {"ok": True, "contrato": mct.para_agentes(mapa, rev, funciones or None)})
             if accion == "contrato.csv":
@@ -432,7 +433,8 @@ class MapeadorRutas:
             resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor, "bloqueo": bloqueo,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
                     "turno_en_curso": alm.en_curso(db, proj_id), "turno_en_curso_proceso": alm.en_curso(db, proj_id, proceso=codigo),
-                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones), "funciones_asignadas": len(de_turno),
+                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones), "funciones_asignadas": len(propias),
+                    "funciones_para_turno": len(de_turno),
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
