@@ -16,6 +16,7 @@ from agentes import redactor_afirmaciones as af, redactor_frs_documento as dfr, 
 import _autoverificar_helper as H  # noqa: E402
 import test_redactor_frs_documento as tfd  # noqa: E402
 from test_redactor_frs_modelo import PAQUETE, T01, T02, ver  # noqa: E402
+from test_redactor_urs_almacen import con, db  # noqa: E402,F401
 
 PUNTO = "Las fuentes difieren sobre el motivo que exige la baja de una muestra"
 
@@ -158,3 +159,21 @@ def test_una_contradiccion_no_declarada_no_entra_al_documento_cuenta_como_tratad
     assert b["documento"]["secciones"] == a["documento"]["secciones"]            # no se publica: el URS no la declaro
     cob = pf.cobertura(con, tfd.PAQUETE)
     assert cob["contradicciones_no_declaradas"] == 1 and pf.cobertura(items, tfd.PAQUETE)["contradicciones_no_declaradas"] == 0
+
+
+def test_una_contradiccion_no_declarada_nace_como_cualquier_item_y_la_persona_la_acepta_o_la_descarta(db):
+    """En todos los redactores un item nace propuesto y solo la persona lo decide (fuera de alcance tambien es una decision suya)."""
+    from agentes import redactor_base_almacen as ba
+    from test_redactor_base_almacen import KW
+    (c,) = solo_puntos(verificar(punto()))
+    tid = ba.crear(db, "P1", tipo="FRS", **KW)
+    assert ba.tomar_siguiente(db, "d")["id"] == tid
+    assert ba.agregar_items(db, tid, "P1", "T01", [c, {**c, "texto": c["texto"] + " otra"}], "d")
+    assert ba.finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    filas = ba.filas_de(db, tid)
+    assert [f["estado"] for f in filas] == ["propuesto", "propuesto"] and {f["clase"] for f in filas} == {af.CLASE_CONTRADICCION}
+    assert ba.decidir(db, pf.PERFIL, "P1", tid, [filas[0]["id"]], {"decision": "aceptar"}, "ana") == 1
+    assert ba.decidir(db, pf.PERFIL, "P1", tid, [filas[1]["id"]], {"decision": "descartar"}, "ana") == 1
+    f = {x["id"]: x for x in ba.filas_de(db, tid)}
+    assert f[filas[0]["id"]]["estado"] == "aceptado" and f[filas[0]["id"]]["decidido_por"] == "ana"
+    assert f[filas[1]["id"]]["estado"] == "descartado" and f[filas[1]["id"]]["decidido_por"] == "ana"
