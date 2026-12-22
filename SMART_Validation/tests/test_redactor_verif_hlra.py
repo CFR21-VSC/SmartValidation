@@ -126,3 +126,177 @@ def test_la_fila_publica_no_expone_las_claves_reservadas_en_confirmado():
     item = {"id": "a" * 32, "tanda": "T01", "orden": 0, "clase": "funcion", "grupo": "G", "texto": "Control de acceso", "origenes": [],
             "campos": {}, "estado": "propuesto", "confirmado": {"criticidad": "ALTO", "_verif": {"v": "parcial"}, "_pregunta": {"inf": True}}}
     assert redactor_perfil_hlra.fila_publica(item, None)["confirmado"] == {"criticidad": "ALTO"}
+
+
+# ── T4: brechas inferidas, preguntas y cascada ───────────────────────────────────────────────────────────────────────────
+
+import copy  # noqa: E402
+
+from agentes import redactor_afirmaciones as af, redactor_base_almacen as ba  # noqa: E402
+from test_redactor_hlra_documento import armar as armar_hlra, brecha as brecha_doc, items_base  # noqa: E402
+from test_redactor_hlra_modelo import _it  # noqa: E402
+
+R5 = "d1:i5"
+CAMPOS_BRECHA = {"titulo": "Respaldo sin evidencia", "control": "Definir un procedimiento que registre cada verificación del respaldo.",
+                 "impacto": "Posible pérdida de datos.", "severidad": "mayor", "tema": "respaldo_restauracion", "contradiccion": False}
+
+
+def paquete_con_ausencia():
+    p = copy.deepcopy(paquete())
+    p["documentos"][0]["items"].append(_it(R5, "Verificación del respaldo", "El manual no describe cómo se verifica el respaldo del sistema.", ["No se verifica el respaldo."]))
+    return p
+
+
+def brecha_fila(origenes, **campos):
+    return fila("b1", "brecha", "El manual no describe la verificación del respaldo.", origenes, campos={**CAMPOS_BRECHA, **campos})
+
+
+def test_brecha_con_contradiccion_es_declarada():
+    f = brecha_fila([o(R1), o(R4)], contradiccion=True)
+    assert vh.es_inferida(f, paquete()) is False and af.brecha_declarada(f["campos"], []) is True
+
+
+def test_brecha_con_ausencia_documentada_es_declarada():
+    f = brecha_fila([o(R5)])
+    assert vh.es_inferida(f, paquete_con_ausencia()) is False
+    assert af.brecha_declarada(CAMPOS_BRECHA, ["Respaldo. No hay verificación del respaldo en ningún procedimiento."]) is True
+    assert af.brecha_declarada(CAMPOS_BRECHA, ["Sin verificación del respaldo; carece de evidencia"]) is True
+
+
+def test_brecha_sin_ausencia_es_inferida():
+    p = paquete_con_ausencia()
+    assert vh.es_inferida(brecha_fila([o(R3)]), p) is True                  # la fuente dice lo que se hace, no lo que falta
+    # una ausencia documentada de OTRA cosa no declara esta brecha
+    assert af.brecha_declarada(CAMPOS_BRECHA, ["No tiene exportación de reportes en formato hoja de calculo."]) is False
+    assert vh.es_inferida(brecha_fila([o(R1)]), p) is True
+    assert vh.es_inferida(brecha_fila([o("zz:no")]), p) is True            # sin fuentes que la declaren: se pregunta
+    assert vh.es_inferida(brecha_fila([o(R3)]), None) is True              # sin paquete: se pregunta
+    assert vh.es_inferida(fila("a", "funcion", "Control de acceso", [o(R1)]), p) is False      # solo las brechas
+
+
+def test_la_marca_de_declarada_o_inferida_la_decide_el_codigo_no_el_modelo():
+    # el modelo no tiene un campo para declarar la brecha como declarada: solo `contradiccion`, que el codigo exige respaldada en dos documentos
+    assert "declarada" not in " ".join(CAMPOS_BRECHA) and af.brecha_declarada({"contradiccion": "si"}, []) is False
+
+
+def test_dependientes_son_las_viñetas_de_estrategia_que_nombran_el_item():
+    est = lambda i, t: {"id": i, "clase": "estrategia", "texto": t, "texto_original": t}      # noqa: E731
+    filas = [fila("f", "funcion", "Control de acceso", []), fila("b", "brecha", "d", [], campos=CAMPOS_BRECHA),
+             est("e1", "Verificar en la calificación la función: Control de acceso."), est("e2", "Cubrir la brecha: Respaldo sin evidencia."),
+             est("e3", "Verificar en la calificación la función: Otra función."), est("e4", "Revisar la evidencia del proveedor sobre: Control de acceso.")]
+    assert vh.dependientes(filas[0], filas) == ["e1", "e4"] and vh.dependientes(filas[1], filas) == ["e2"]
+    assert vh.dependientes(fila("x", "proceso", "P", []), filas) == [] and vh.VERIFICACION.dependientes is vh.dependientes
+    # editada por la persona: se sigue encontrando por el texto original
+    editada = {**filas[0], "texto": "Control de acceso editado", "texto_original": "Control de acceso"}
+    assert vh.dependientes(editada, filas) == ["e1", "e4"]
+
+
+def test_respuesta_no_marca_origen_persona():
+    item = {"id": "a" * 32, "tanda": "T01", "orden": 0, "clase": "brecha", "grupo": "G", "texto": "t", "origenes": [o(R3)],
+            "campos": CAMPOS_BRECHA, "estado": "propuesto", "confirmado": {"_pregunta": {"inf": True, "resp": "no", "por": "ana", "en": 1796000000.0}}}
+    p = paquete()
+    assert redactor_perfil_hlra.fila_publica(item, p)["fuente"].endswith(" | Confirmada por ana, 2026-11-30")
+    sin_resp = {**item, "confirmado": {"_pregunta": {"inf": True}}}
+    assert "Confirmada" not in redactor_perfil_hlra.fila_publica(sin_resp, p)["fuente"]
+    si = {**item, "confirmado": {"_pregunta": {"inf": True, "resp": "si", "por": "ana", "en": 1.0}}}
+    assert "Confirmada" not in redactor_perfil_hlra.fila_publica(si, p)["fuente"]
+
+
+# Las pruebas de almacen con el perfil real del HLRA: la pregunta, la cascada y el documento.
+
+def _sembrar_hlra(db):
+    from agentes.redactor_base_almacen import crear, tomar_siguiente, agregar_items, finalizar, filas_de
+    kw = dict(clave="k" * 64, huella_fuentes="h" * 64, modo="nuevo", base_rev=None, modelo="claude-sonnet-5-5", versiones={}, plan=[{"id": "T01"}],
+              estimado_usd=0.3, techo_usd=1.0, usuario="adm")
+    tid = crear(db, "P1", tipo="HLRA", **kw)
+    assert tomar_siguiente(db, "d")["id"] == tid
+    base = {"origenes": [o(R3)], "grupo": "G"}
+    items = [{**base, "clase": "funcion", "texto": "Control de acceso", "campos": {"impacto": "x", "criticidad_propuesta": "ALTO", "verif_oq": "Sí"}},
+             {**base, "clase": "brecha", "texto": "El manual no describe la verificación del respaldo.", "campos": CAMPOS_BRECHA,
+              "marcas": {"_pregunta": {"inf": True}}},
+             {**base, "clase": "estrategia", "texto": "Cubrir la brecha: Respaldo sin evidencia.", "campos": {}},
+             {**base, "clase": "estrategia", "texto": "Verificar en la calificación la función: Control de acceso.", "campos": {}}]
+    assert agregar_items(db, tid, "P1", "T01", items, "d")
+    assert finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    return tid, {(f["clase"], f["texto"][:6]): f["id"] for f in filas_de(db, tid)}
+
+
+@pytest.fixture
+def basedb(tmp_path):
+    import sqlite3
+    from agentes import bitacora, lector_documentos, lector_lecturas, mapeador_almacen
+    from test_agentes_filas_dict import DbDict
+    c = sqlite3.connect(str(tmp_path / "v.db"), isolation_level=None)
+    c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL)")
+    c.execute("INSERT INTO projects VALUES ('P1', 1.0)")
+    for m in (bitacora, mapeador_almacen, lector_documentos, lector_lecturas):
+        m.crear_tabla(c)
+    ba.crear_tablas(c)
+    yield DbDict(c)
+    c.close()
+
+
+def test_inferida_no_entra_sin_respuesta(basedb):
+    tid, por = _sembrar_hlra(basedb)
+    b = por[("brecha", "El man")]
+    P = redactor_perfil_hlra.PERFIL
+    assert ba.pendientes_de_confirmar(basedb, P, tid)["sin_decidir"] == 4           # el guardado responde 409 faltan_confirmaciones por esto
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.decidir(basedb, P, "P1", tid, [b], {"decision": "aceptar", "confirmar": {"severidad": "mayor"}}, "ana")
+    assert e.value.razon == "verif_pendiente"
+    with pytest.raises(ba.ErrorRedactor):
+        ba.decidir(basedb, P, "P1", tid, [b], {"decision": "editar", "texto": "El manual no describe la verificación del respaldo ni su frecuencia.",
+                                               "confirmar": {"severidad": "mayor"}}, "ana")
+    # la pregunta es solo de la brecha inferida: la funcion se decide como siempre
+    assert ba.decidir(basedb, P, "P1", tid, [por[("funcion", "Contro")]], {"decision": "aceptar", "confirmar": {"criticidad": "ALTO"}}, "ana") == 1
+
+
+def test_respuesta_si_descarta(basedb):
+    tid, por = _sembrar_hlra(basedb)
+    r = ba.responder_pregunta(basedb, redactor_perfil_hlra.PERFIL, "P1", tid, por[("brecha", "El man")], "si", "ana")
+    assert r["estado"] == "descartado"
+    est = {f["id"]: f for f in ba.filas_de(basedb, tid)}
+    assert est[por[("estrategia", "Cubrir")]]["estado"] == "descartado"          # la viñeta que la nombra se va con ella
+    assert est[por[("estrategia", "Verifi")]]["estado"] == "propuesto"
+
+
+def test_respuesta_no_se_no_entra(basedb):
+    tid, por = _sembrar_hlra(basedb)
+    P = redactor_perfil_hlra.PERFIL
+    ba.responder_pregunta(basedb, P, "P1", tid, por[("brecha", "El man")], "no_se", "ana")
+    filas = ba.filas_de(basedb, tid)
+    assert next(f for f in filas if f["id"] == por[("brecha", "El man")])["estado"] == "descartado"
+    assert ba.resumen_verificacion(filas)["sin_confirmar"] == 1 and ba.pendientes_de_confirmar(basedb, P, tid)["sin_decidir"] == 2   # no frena el guardado
+
+
+def test_cascada_descarta_estrategia_que_nombra_la_brecha(basedb):
+    tid, por = _sembrar_hlra(basedb)
+    P = redactor_perfil_hlra.PERFIL
+    b = por[("brecha", "El man")]
+    ba.responder_pregunta(basedb, P, "P1", tid, b, "no_se", "ana")
+    e = next(f for f in ba.filas_de(basedb, tid) if f["id"] == por[("estrategia", "Cubrir")])
+    assert e["estado"] == "descartado" and e["confirmado"]["_verif"]["cascada_de"] == b
+
+
+def test_recuperar_restaura_estrategia(basedb):
+    tid, por = _sembrar_hlra(basedb)
+    P = redactor_perfil_hlra.PERFIL
+    b, e = por[("brecha", "El man")], por[("estrategia", "Cubrir")]
+    ba.responder_pregunta(basedb, P, "P1", tid, b, "no_se", "ana")
+    assert ba.responder_pregunta(basedb, P, "P1", tid, b, "no", "ana")["estado"] == "propuesto"      # re-respondible: la viñeta vuelve
+    est = {f["id"]: f for f in ba.filas_de(basedb, tid)}
+    assert est[e]["estado"] == "propuesto" and est[e]["confirmado"] == {} and est[b]["confirmado"]["_pregunta"]["resp"] == "no"
+    # y una brecha descartada por la segunda lectura se recupera con su viñeta
+    ba.decidir(basedb, P, "P1", tid, [b], {"decision": "descartar"}, "ana")
+    assert ba.decidir(basedb, P, "P1", tid, [b], {"decision": "pendiente"}, "ana") == 1
+
+
+def test_con_el_interruptor_apagado_no_hay_marcas_y_el_documento_es_igual():
+    """Las claves reservadas no entran al documento: con o sin ellas, `armar` da lo mismo."""
+    its = items_base(1)
+    marcados = copy.deepcopy(its)
+    for it in marcados:
+        it["confirmado"] = {**it["confirmado"], "_verif": {"v": "parcial", "f": [[0, 3]], "d": {"salida": "guardar_igual"}},
+                            "_pregunta": {"inf": True, "resp": "no"}}
+    assert armar_hlra(its) == armar_hlra(marcados)

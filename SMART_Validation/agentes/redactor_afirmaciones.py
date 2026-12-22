@@ -185,6 +185,25 @@ def _troncos(toks) -> set:
     return {t[:5] for t in toks if _contenido(t)}
 
 
+def brecha_declarada(campos: dict, textos_origen) -> bool:
+    """¿La brecha esta declarada en las fuentes? Si, cuando el modelo marco una contradiccion entre documentos o cuando alguna fuente
+    que cita documenta una ausencia («no tiene…», «sin…», «carece de…») cuyo concepto comparte al menos dos raices de cinco letras con el
+    titulo o con el control de la brecha. En cualquier otro caso la dedujo el modelo (inferida) y la persona tiene que confirmarla. Falla
+    hacia preguntar: ante la duda es inferida."""
+    if not isinstance(campos, dict):
+        return False
+    if campos.get("contradiccion") is True:
+        return True
+    claves = [_troncos(tokens(norm(campos.get(k)))) for k in ("titulo", "control")]
+    for base in textos_origen or []:
+        for seg in re.split(r"[.;:,()\n]", norm(base)):
+            for m in _RE_AUSENCIA.finditer(seg):
+                concepto = _troncos(tokens(seg[m.end():])[:6])
+                if concepto and any(len(concepto & propios) >= 2 for propios in claves):
+                    return True
+    return False
+
+
 def carencia_sin_marcar(texto, base) -> bool:
     """¿La fuente documenta una ausencia («sin conservar…», «no tiene…», «carece de…») y el requisito, afirmativo, pide justo eso? El concepto
     de la ausencia son las palabras de contenido que siguen a la negacion (hasta el signo de puntuacion o seis palabras); coincide si el

@@ -8,7 +8,7 @@ Lo que se le muestra al verificador es lo mismo que midio el banco de medicion: 
 proceso, la descripcion de la brecha); de cada fuente que el item cita, el nombre del item del manual con su detalle y sus citas
 (o el valor de la ficha, o la descripcion del sistema). Solo las fuentes que el item cita, ninguna otra.
 """
-from . import redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
+from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
 from .redactor_base_perfil import Verificacion
 
 AGENTE = "HLRA"
@@ -62,4 +62,32 @@ def items(filas: list, paquete: dict) -> list:
             for f in filas if f.get("clase") in CLASES]
 
 
-VERIFICACION = Verificacion(agente=AGENTE, clases=CLASES, items=items, tipico=TIPICO, maximo=MAXIMO)
+def es_inferida(fila: dict, paquete: dict) -> bool:
+    """Una brecha es inferida cuando no esta declarada en las fuentes que cita (la decide el codigo, nunca el modelo). Las demas clases
+    no se preguntan. Sin paquete no se sabe: se pregunta."""
+    if fila.get("clase") != "brecha":
+        return False
+    campos = fila.get("campos") or {}
+    try:
+        return not af.brecha_declarada(campos, fuentes_de(fila, paquete) if paquete else [])
+    except Exception:
+        return True
+
+
+def dependientes(fila: dict, filas: list) -> list:
+    """Ids de las viñetas de estrategia que nombran a esta funcion o brecha (el texto lo arma el codigo con plantilla: se compara con
+    el texto original). Si el item se descarta, esas viñetas hablarian de algo que ya no esta en el documento."""
+    clase = fila.get("clase")
+    if clase == "funcion":
+        nombres = {fila.get("texto_original"), fila.get("texto")}
+        tipos = [t for t in mod.PLANTILLAS_ESTRATEGIA if t != "cubrir_brecha"]
+    elif clase == "brecha":
+        nombres, tipos = {(fila.get("campos") or {}).get("titulo")}, ["cubrir_brecha"]
+    else:
+        return []
+    esperados = {af.norm(mod.PLANTILLAS_ESTRATEGIA[t].format(n)) for t in tipos for n in nombres if isinstance(n, str) and n}
+    return [f["id"] for f in filas if f.get("clase") == "estrategia" and af.norm(f.get("texto_original") or f.get("texto")) in esperados]
+
+
+VERIFICACION = Verificacion(agente=AGENTE, clases=CLASES, items=items, dependientes=dependientes, es_inferida=es_inferida,
+                            tipico=TIPICO, maximo=MAXIMO)

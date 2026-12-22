@@ -364,6 +364,8 @@ class Trabajador:
                              "sin_aceptados": bool(ok and not res["items"] and sum(res["descartados"].values()) > 0)})   # devolvio items y se descartaron todos: no pasa en silencio
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
+                if quiere_verificar and self._verificacion_habilitada(tipo):     # la pregunta de una brecha inferida solo con la segunda lectura encendida
+                    items = [{**it, "marcas": self._marcas_de(perfil, it, paquete)} for it in items]
                 if not alm.agregar_items(db, tid, pid, tanda["id"], items, self._duenio):
                     return "perdido"        # la fila ya no es mia: no se sigue gastando ni escribiendo
                 if res.get("documento") and not alm.guardar_propuesta_documento(db, tid, res["documento"], self._duenio):
@@ -403,6 +405,15 @@ class Trabajador:
         return final
 
     # ── segunda lectura ───────────────────────────────────────────────────
+    @staticmethod
+    def _marcas_de(perfil, item, paquete) -> dict:
+        """La marca de pregunta (brecha inferida) de un item recien redactado. Ante un fallo del perfil, una brecha se pregunta."""
+        try:
+            inferida = bool(perfil.verificacion.es_inferida(item, paquete))
+        except Exception:
+            inferida = item.get("clase") == "brecha"
+        return {"_pregunta": {"inf": True}} if inferida else {}
+
     @staticmethod
     def _quiere_verificar(trabajo, perfil) -> bool:
         """El trabajo decide al crearse si verifica (`versiones.verificador`); sin eso o sin la declaracion del tipo, nada cambia."""

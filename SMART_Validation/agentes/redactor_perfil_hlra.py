@@ -9,6 +9,8 @@ Item canonico por clase (campos propuestos por el modelo; `confirmado` lo fija l
   alcance_incluido / alcance_excluido / estrategia (una vineta por item) / conclusion (un parrafo): campos {}
 La severidad de cada brecha y la criticidad de cada proceso y de cada funcion las fija la persona: sin ellas el guardado no sigue.
 """
+from datetime import datetime, timezone
+
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
 from . import redactor_hlra_autoverificar as autov, redactor_urs_documento as udoc, redactor_verif_hlra as vh
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
@@ -86,6 +88,18 @@ def _confirmado_publico(item: dict) -> dict:
     return {k: v for k, v in (item.get("confirmado") or {}).items() if not str(k).startswith("_")}
 
 
+def _confirmada_por(item: dict) -> str:
+    """«Confirmada por <usuario>, <fecha>» en la columna Fuente de una brecha inferida que la persona confirmo (respondio que no esta resuelta)."""
+    p = (item.get("confirmado") or {}).get("_pregunta")
+    if item.get("clase") != "brecha" or not isinstance(p, dict) or p.get("resp") != "no" or not isinstance(p.get("por"), str):
+        return ""
+    try:
+        fecha = datetime.fromtimestamp(float(p["en"]), timezone.utc).strftime("%Y-%m-%d")
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return ""
+    return f"Confirmada por {p['por']}, {fecha}"
+
+
 def fila_publica(item: dict, paquete) -> dict:
     fila = {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
             "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
@@ -96,6 +110,9 @@ def fila_publica(item: dict, paquete) -> dict:
             fila["fuente"] = columna_fuente(item["origenes"], paquete)
         except Exception:
             fila["fuente"] = ""
+    marca = _confirmada_por(item)
+    if marca and paquete is not None:
+        fila["fuente"] = (fila["fuente"] + " | " if fila["fuente"] else "") + marca
     return fila
 
 

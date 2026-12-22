@@ -397,3 +397,33 @@ def test_sin_texto_libre_en_la_segunda_lectura(tmp, capsys):
         assert all(MARCA not in " ".join(str(x) for x in tuple(r)) for r in m.con.execute(f"SELECT * FROM {tabla}").fetchall())
     v = verifs(m)
     assert MARCA not in str(list(v.values()))               # el veredicto guarda desplazamientos, no el fragmento
+
+
+def perfil_con_preguntas():
+    return dataclasses.replace(PERFIL_VERIF, verificacion=dataclasses.replace(PERFIL_VERIF.verificacion, es_inferida=lambda item, paquete: "numero uno" in item["texto"]))
+
+
+def test_con_la_segunda_lectura_encendida_la_brecha_inferida_nace_con_su_pregunta(tmp):
+    m = mundo_v(tmp, [salida(DOS), sostenido("i01", "i02")], perfil=perfil_con_preguntas())
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    por = {f["texto"]: f for f in ba.filas_de(m.db, m.tid)}
+    assert por[DOS[0]]["confirmado"]["_pregunta"] == {"inf": True} and "_pregunta" not in por[DOS[1]]["confirmado"]
+
+
+def test_apagada_o_sin_clave_no_se_escribe_ninguna_marca(tmp):
+    m = mundo_v(tmp, [salida(DOS)], perfil=perfil_con_preguntas(), habilitada=lambda tipo: False)
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    assert all("_pregunta" not in f["confirmado"] for f in ba.filas_de(m.db, m.tid))
+    m2 = mundo_v(str(tmp) + "2", [salida(DOS)], perfil=perfil_con_preguntas())
+    assert m2.t.ejecutar(m2.en_curso(verifica=False)) == "listo"
+    assert all(f["confirmado"] == {} for f in ba.filas_de(m2.db, m2.tid))
+
+
+def test_un_fallo_de_es_inferida_pregunta_por_las_brechas(tmp):
+    def roto(item, paquete):
+        raise RuntimeError("x")
+    from agentes.redactor_base_trabajo import Trabajador
+    assert Trabajador._marcas_de(dataclasses.replace(PERFIL_VERIF, verificacion=dataclasses.replace(PERFIL_VERIF.verificacion, es_inferida=roto)),
+                                 {"clase": "brecha"}, {}) == {"_pregunta": {"inf": True}}
+    assert Trabajador._marcas_de(dataclasses.replace(PERFIL_VERIF, verificacion=dataclasses.replace(PERFIL_VERIF.verificacion, es_inferida=roto)),
+                                 {"clase": "funcion"}, {}) == {}
