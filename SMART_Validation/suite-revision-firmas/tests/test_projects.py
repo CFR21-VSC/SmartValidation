@@ -110,14 +110,74 @@ def test_archive_hides_from_default_list_but_reappears_with_flag(drp_with_pin):
     assert proj["status"] == "archived"
 
 
-def test_reopen_project_allows_loads_again(drp_with_pin):
-    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    drp_with_pin.patch("/projects/proj-1/close")
-    reopened = drp_with_pin.patch("/projects/proj-1/reopen")
-    assert reopened.status_code == 200
+def _estado(pid="proj-1"):
+    from app.db import get_db
+    r = get_db().execute("SELECT status, closed_at, archived_at FROM rf_projects WHERE id=?", (pid,)).fetchone()
+    return dict(r)
 
+
+def _eventos(tipo):
+    from app.db import get_db
+    return [dict(r) for r in get_db().execute(
+        "SELECT description FROM rf_system_audit_log WHERE event_type=? ORDER BY id", (tipo,)).fetchall()]
+
+
+def test_un_proyecto_cerrado_no_se_reabre_y_el_intento_queda_auditado_con_codigo_fijo(drp_with_pin):
+    """Lo cerrado no se reabre ni se edita: la correccion se documenta por adenda, fuera del proyecto."""
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 200
+    antes = _estado()
+    r = drp_with_pin.patch("/projects/proj-1/reopen")
+    assert r.status_code == 409 and "adenda" in r.text and "cerrado" in r.text, r.text
+    assert _estado() == antes and antes["status"] == "closed" and antes["closed_at"] is not None
+    ev = _eventos("project_reopen_rejected")
+    assert len(ev) == 1 and ev[0]["description"] == "intento de reapertura de un proyecto cerrado"
+    blocked = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
+    assert blocked.status_code == 409
+
+
+def test_desarchivar_un_proyecto_que_nunca_se_cerro_lo_vuelve_a_activo(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 200
+    e = _estado()
+    assert e["status"] == "active" and e["closed_at"] is None and e["archived_at"] is None
     r = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
     assert r.status_code == 200
+
+
+def test_archivar_un_cerrado_conserva_la_marca_de_cierre_y_desarchivar_vuelve_a_cerrado(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.patch("/projects/proj-1/close")
+    cierre = _estado()["closed_at"]
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    e = _estado()
+    assert e["status"] == "archived" and e["closed_at"] == cierre and e["archived_at"] is not None
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 200          # desarchivar
+    e = _estado()
+    assert e["status"] == "closed" and e["closed_at"] == cierre and e["archived_at"] is None, e
+    blocked = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
+    assert blocked.status_code == 409
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 409          # y de cerrado ya no sale
+
+
+def test_cerrar_un_archivado_ya_cerrado_no_pisa_la_marca_de_cierre(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.patch("/projects/proj-1/close")
+    cierre = _estado()["closed_at"]
+    drp_with_pin.patch("/projects/proj-1/archive")
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 200
+    assert _estado()["closed_at"] == cierre
+
+
+def test_reabrir_un_documento_de_un_proyecto_cerrado_o_archivado_se_rechaza(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    for accion in ("close", "archive"):
+        drp_with_pin.patch(f"/projects/proj-1/{accion}")
+        r = drp_with_pin.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
+        assert r.status_code == 409 and "no admite cambios" in r.text, (accion, r.text)
+        if accion == "close":
+            drp_with_pin.patch("/projects/proj-1/archive")
 
 
 # ─── Nombre legible del proyecto (display_name) ────────────────────────────
