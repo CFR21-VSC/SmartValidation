@@ -212,7 +212,19 @@ import threading  # noqa: E402
 from agentes.redactor_base_perfil import Verificacion  # noqa: E402
 from test_agentes_filas_dict import DbDict  # noqa: E402
 
-TH = "0123456789abcdef"
+TH = "0123456789abcdef"      # marcador: al guardar un veredicto de prueba se cambia por la huella real del texto de la fila (si no, nace vencido)
+
+
+@pytest.fixture(autouse=True)
+def _huella_real_del_texto(monkeypatch):
+    original = ba.guardar_veredictos
+
+    def con_huella(db, perfil, tid, pid, resultados, duenio=None):
+        filas = {f["id"]: f for f in ba.filas_de(db, tid)}
+        real = {i: ({**r, "th": ba.huella_texto_visto(ba.vi._san(filas[i]["texto"]))} if isinstance(r, dict) and r.get("th") == TH and i in filas else r)
+                for i, r in resultados.items()} if isinstance(resultados, dict) else resultados
+        return original(db, perfil, tid, pid, real, duenio)
+    monkeypatch.setattr(ba, "guardar_veredictos", con_huella)
 
 
 def _dependientes(fila, filas):

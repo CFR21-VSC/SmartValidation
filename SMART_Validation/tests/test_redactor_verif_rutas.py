@@ -516,3 +516,28 @@ def test_i2_detener_la_verificacion_en_cola_o_con_error_del_proveedor_no_degrada
     assert r.status_code == 200 and r.json()["resultado"] == "detenido" and r.json()["trabajo"]["estado"] == "listo", r.text
     assert _estados(srv_v, pid, tid) == antes
     assert any(a["action"] == "redactor_hlra_cancelar" for a in auditoria(srv_v, pid))
+
+
+def test_m1_un_veredicto_sobre_un_texto_que_cambio_no_vale_y_se_vuelve_a_verificar(srv_v):
+    pid, tid = hecho(srv_v)
+    filas_ = _aceptar_y_confirmar(srv_v, pid, tid)
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    r = decidir(srv_v, pid, tid, [inc["id"]], "editar", texto=inc["texto"] + " del servicio")
+    assert r.status_code == 200, r.text
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    assert inc["verif"]["v"] == "sostenido" and inc["verif"]["desactualizado"] is True and "d" not in json.loads(
+        estado_de(srv_v, tid, inc["id"])["confirmado_json"])["_verif"]          # editar un sostenido no anota decision
+    assert propuesta(srv_v, pid, tid)["verificacion"]["por_verificar"] == 1 and propuesta(srv_v, pid, tid)["verificacion"]["puede_verificar"] is True
+    g = _guardar(srv_v, pid, tid, len(filas_))
+    assert g.status_code == 422 and g.json()["reason"] == "autoverificacion", g.text
+    assert [(h["codigo"], h["donde"]) for h in g.json()["hallazgos"] if h["codigo"].startswith("verif_")] == [("verif_sin_verificar", inc["id"])]
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
+    # la salida natural: verificar lo pendiente (un solo item, el editado)
+    srv_v.ruta_guion.write_text(json.dumps([salida_verificador(1)]), encoding="utf-8")
+    maximo = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={}).json()
+    assert maximo["items"] == 1
+    assert pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": maximo["maximo_usd"]}).status_code == 202
+    assert esperar(srv_v, pid, tid)["estado"] == "listo"
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    assert inc["verif"]["desactualizado"] is False and inc["estado"] == "editado"
+    assert _guardar(srv_v, pid, tid, len(filas_)).status_code == 200

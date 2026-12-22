@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from . import redactor_hlra_documento as _hd
+from . import redactor_base_almacen as alm, redactor_hlra_documento as _hd
 
 MAX_HALLAZGOS = 200
 CLAVE_ACEPTADOS = "autoverificacion_aceptada"     # hallazgos que la persona decidio guardar igual (se ven despues en el analisis del motor)
@@ -138,6 +138,9 @@ def hallazgos_de_verificacion(items, clases=()) -> list:
             continue
         v = (f.get("confirmado") or {}).get("_verif")
         if not isinstance(v, dict) and f.get("clase") in clases:
+            out.append(_h("verif_sin_verificar", f["id"]))
+            continue
+        if isinstance(v, dict) and alm.texto_cambio(f):      # el veredicto es de otro texto: ya no vale (se vuelve a verificar o se decide)
             out.append(_h("verif_sin_verificar", f["id"]))
             continue
         if not isinstance(v, dict) or v.get("d"):

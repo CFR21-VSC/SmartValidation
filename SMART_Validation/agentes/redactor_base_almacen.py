@@ -720,6 +720,18 @@ def _verif_de(c) -> dict:
     return v if isinstance(v, dict) else {}
 
 
+def texto_cambio(fila) -> bool:
+    """El item tiene un veredicto de la segunda lectura sobre un texto que despues cambio (la persona lo edito) y nadie decidio sobre el
+    texto nuevo: ese veredicto ya no vale. La unica decision que lo cubre es la de corregir el item (`corregido`), que se anota al editar
+    un item con hallazgo; editar un `sostenido` no anota nada."""
+    v = _verif_de(fila.get("confirmado") if isinstance(fila, dict) else None)
+    th, texto = v.get("th"), fila.get("texto") if isinstance(fila, dict) else None
+    if not v or not isinstance(th, str) or not isinstance(texto, str) or th == huella_texto_visto(vi._san(texto)):
+        return False
+    d = v.get("d")
+    return not (isinstance(d, dict) and d.get("salida") == "corregido")
+
+
 def _pregunta_de(c) -> dict:
     p = c.get("_pregunta") if isinstance(c, dict) else None
     return p if isinstance(p, dict) else {}
@@ -795,7 +807,7 @@ def filas_por_verificar(filas: list, clases: tuple) -> list:
         if f["estado"] not in ESTADOS_VERIFICABLES or f["clase"] not in clases:
             continue
         v = _verif_de(f["confirmado"])
-        if not v or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in CAUSAS_REINTENTABLES):
+        if not v or texto_cambio(f) or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in CAUSAS_REINTENTABLES):
             out.append(f)
     return out
 
@@ -862,7 +874,7 @@ def guardar_veredictos(db, perfil, trabajo_id, project_id, resultados: dict, due
     t = _ahora()
     for fila_id, verif in limpios.items():
         fila = por_id.get(fila_id)
-        if fila is None or fila["estado"] not in ESTADOS_VERIFICABLES or _verif_de(fila["confirmado"]).get("d"):
+        if fila is None or fila["estado"] not in ESTADOS_VERIFICABLES or (_verif_de(fila["confirmado"]).get("d") and not texto_cambio(fila)):
             continue
         verif = {**verif, "en": t}
         previo = fila["estado"]
