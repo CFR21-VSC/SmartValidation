@@ -29,3 +29,14 @@ def test_procesos_max_invalido_vuelve_a_60(monkeypatch):
         monkeypatch.setenv("MAPEADOR_PROCESOS_MAX", v)
         assert config.mapeador_procesos_max() == esperado
     assert config.AREAS_MAX == 20
+
+
+def test_edicion_avanzada_apagada_en_produccion_por_defecto(monkeypatch):
+    monkeypatch.delenv("MAPEADOR_EDICION_AVANZADA_HABILITADA", raising=False)
+    assert config.mapeador_edicion_avanzada_habilitada(True) is False
+    assert config.mapeador_edicion_avanzada_habilitada(False) is True
+    monkeypatch.setenv("MAPEADOR_EDICION_AVANZADA_HABILITADA", "1")
+    assert config.mapeador_edicion_avanzada_habilitada(True) is True
+    for v in ("0", "no", "talvez"):
+        monkeypatch.setenv("MAPEADOR_EDICION_AVANZADA_HABILITADA", v)
+        assert config.mapeador_edicion_avanzada_habilitada(False) is False

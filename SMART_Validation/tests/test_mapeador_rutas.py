@@ -92,6 +92,12 @@ def srv_apagado():
 
 
 @pytest.fixture(scope="module")
+def srv_avanzada_off():
+    """Edicion avanzada apagada (como en produccion): un mapa cerrado no se edita, `mover_paso` no existe."""
+    yield from _fix([RESP], MAPEADOR_EDICION_AVANZADA_HABILITADA="0")
+
+
+@pytest.fixture(scope="module")
 def srv_procesos_apagado():
     yield from _fix([RESP], MAPEADOR_PROCESOS_HABILITADO="0")
 
@@ -263,7 +269,8 @@ def test_dos_turnos_a_la_vez_gana_uno_solo(srv):
 
 
 # ── edicion directa, confirmacion, cierre, deshacer ───────────────────────────────────────────────────────
-def test_edicion_confirmacion_cierre_y_reapertura(srv):
+def test_edicion_confirmacion_cierre_y_reapertura(srv_avanzada_off):
+    srv = srv_avanzada_off
     pid = nuevo(srv)
     assert turno(srv, pid, 0).status_code == 200
     r = post(srv, pid, "cerrar", {"rev": 1})

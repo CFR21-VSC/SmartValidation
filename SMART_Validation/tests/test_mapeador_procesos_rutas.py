@@ -15,7 +15,7 @@ from agentes import mapeador_modelo as mm
 from _permisos_helper import dar_acceso, sembrar_usuario
 from test_lector_rutas import pedir, sql
 from test_mapeador_rutas import (BASE, CUERPOS_ESCRITURA, CANARIO, RESP, _fix, auditoria, estado, nuevo, post, srv,  # noqa: F401  (srv: fixture)
-                                 turno, _huella, _fix)
+                                 turno, _huella, _fix, srv_avanzada_off)
 
 MAPA_VACIO = json.dumps(mm.mapa_vacio(), sort_keys=True)
 
@@ -487,7 +487,7 @@ def test_archivar_con_turno_en_curso_http_409(srv):
     pid = nuevo(srv)
     editar_lista(srv, pid, 0, {"op": "agregar", "nombre": "Uno"}, {"op": "agregar", "nombre": "Dos"})
     w(srv, "INSERT INTO mapeador_turnos (id, project_id, clave, estado, reserva_usd, creado_por, creado_en, proceso) "
-           "VALUES ('t9', ?, ?, 'en_curso', 0.1, 'adm_a', ?, 'PR1')", (pid, uuid.uuid4().hex, time.time()))
+           "VALUES (?, ?, ?, 'en_curso', 0.1, 'adm_a', ?, 'PR1')", (uuid.uuid4().hex, pid, uuid.uuid4().hex, time.time()))
     r = editar_lista(srv, pid, 1, {"op": "archivar", "codigo": "PR1"})
     assert r.status_code == 409 and r.json()["reason"] == "turno_en_curso"
     assert lista(srv, pid).json()["procesos"][0]["turno_en_curso"] is True
@@ -528,3 +528,137 @@ def test_restaurar_y_deshacer_por_http_fusionan_retirados(srv):
     assert a.status_code == 200 and a.json()["mapa"]["retirados"][0]["id"] == "P3"
     r2 = post(srv, pid, "editar", {"rev": a.json()["rev"], "operaciones": [{"op": "agregar_paso", "valor": "nuevo"}]})
     assert r2.json()["mapa"]["pasos"][-1]["id"] == "P4"
+
+
+# ── E1b / B8: editar un mapa cerrado lo reabre solo; interruptor de la edicion avanzada ────────────────────────
+def mapa_cerrado_json(n=3, estado="cerrado"):
+    """P1->...->Pn, todos confirmados con quien/donde/dato, Pn final."""
+    m = mm.mapa_vacio()
+    o = mm.origen("persona", confirmado=True)
+    for i in range(1, n + 1):
+        p = mm.paso_nuevo(f"P{i}", f"Paso {i}", o)
+        p["quien"] = {"v": "Calidad", "o": o}
+        p["donde"] = {"v": "LIMS", "o": o, "fuera": False}
+        p["dato"] = {"v": "Dato", "o": o, "accion": "crea"}
+        p["estado"], p["confirmado_por"], p["confirmado_en"] = "confirmado", "ana", 1.0
+        p["fin"] = i == n
+        m["pasos"].append(p)
+    m["sig_id"], m["inicio"], m["estado"] = n + 1, "P1", estado
+    m["conexiones"] = [{"desde": f"P{i}", "hasta": f"P{i + 1}", "o": o} for i in range(1, n)]
+    return json.dumps(m, sort_keys=True)
+
+
+def sembrar_cerrado(s, n=3):
+    pid = nuevo(s)
+    sembrar_procesos(s, pid, ("PR1", "activo"))
+    sembrar_rev(s, pid, 1, "PR1", "cierre", mapa_cerrado_json(n))
+    return pid
+
+
+def tipos_rev(s, pid):
+    return [f["tipo"] for f in sql(s, "SELECT tipo FROM mapeador_revisiones WHERE project_id = ? ORDER BY rev", (pid,))]
+
+
+def test_editar_cerrado_lo_reabre_y_conserva_lo_confirmado(srv):
+    pid = sembrar_cerrado(srv)
+    antes = _huella(srv, pid)
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "modificar_paso", "paso": "P2", "campo": "quien", "valor": "Planta"}]})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["reabierto"] is True and j["rev"] == 3 and j["mapa"]["estado"] == "abierto"
+    assert tipos_rev(srv, pid) == ["cierre", "reapertura", "edicion"]
+    est = {p["id"]: p["estado"] for p in j["mapa"]["pasos"]}
+    assert est == {"P1": "confirmado", "P2": "borrador", "P3": "confirmado"}
+    d = _huella(srv, pid)
+    assert d[1] == antes[1] and d[2] == antes[2]                     # ningun turno reservado ni llamada al proveedor
+    a = auditoria(srv, pid)
+    assert any("mapeador_reapertura" in str(x) for x in a) and any("mapeador_edicion" in str(x) for x in a)
+
+
+def test_editar_cerrado_sin_efecto_no_reabre_ni_escribe(srv):
+    pid = sembrar_cerrado(srv)
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "quitar_decision", "paso": "P2"}]})      # P2 no tiene decision
+    assert r.status_code == 422 and r.json()["reason"] == "sin_cambios"
+    assert tipos_rev(srv, pid) == ["cierre"] and estado(srv, pid).json()["mapa"]["estado"] == "cerrado"
+
+
+def test_apagado_todo_como_hoy(srv_avanzada_off):
+    pid = sembrar_cerrado(srv_avanzada_off)
+    r = post(srv_avanzada_off, pid, "editar", {"rev": 1, "operaciones": [{"op": "modificar_paso", "paso": "P2", "campo": "quien", "valor": "X"}]})
+    assert r.status_code == 409 and r.json()["reason"] == "mapa_cerrado" and tipos_rev(srv_avanzada_off, pid) == ["cierre"]
+    assert estado(srv_avanzada_off, pid).json()["motor"]["edicion_avanzada"] is False
+    pid2 = nuevo(srv_avanzada_off)
+    sembrar_procesos(srv_avanzada_off, pid2, ("PR1", "activo"))
+    sembrar_rev(srv_avanzada_off, pid2, 1, "PR1", "edicion", mapa_cerrado_json(4, "abierto"))
+    r = post(srv_avanzada_off, pid2, "editar", {"rev": 1, "operaciones": [{"op": "mover_paso", "paso": "P2", "despues_de": "P3"}]})
+    assert r.status_code == 422 and r.json()["descartadas"] == {"operacion": 1}        # «mover_paso» no existe con el interruptor apagado
+
+
+def test_proyecto_cerrado_bloquea_editar_un_mapa_cerrado(srv):
+    pid = sembrar_cerrado(srv)
+    w(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "modificar_paso", "paso": "P2", "campo": "quien", "valor": "X"}]})
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado" and tipos_rev(srv, pid) == ["cierre"]
+
+
+def test_mover_paso_desde_la_ruta_editar(srv):
+    pid = nuevo(srv)
+    sembrar_procesos(srv, pid, ("PR1", "activo"))
+    sembrar_rev(srv, pid, 1, "PR1", "edicion", mapa_cerrado_json(4, "abierto"))
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "mover_paso", "paso": "P2", "despues_de": "P3"}]})
+    assert r.status_code == 200 and r.json()["aplicadas"] == 1
+    assert [p["id"] for p in r.json()["mapa"]["pasos"]] == ["P1", "P3", "P2", "P4"]
+    assert estado(srv, pid).json()["motor"]["edicion_avanzada"] is True
+
+
+def test_editar_cerrado_con_turno_en_curso_es_409(srv):
+    pid = sembrar_cerrado(srv)
+    w(srv, "INSERT INTO mapeador_turnos (id, project_id, clave, estado, reserva_usd, creado_por, creado_en, proceso) "
+           "VALUES ('t9', ?, ?, 'en_curso', 0.1, 'adm_a', ?, 'PR1')", (pid, uuid.uuid4().hex, time.time()))
+    r = post(srv, pid, "editar", {"rev": 1, "operaciones": [{"op": "modificar_paso", "paso": "P2", "campo": "quien", "valor": "X"}]})
+    assert r.status_code == 409 and r.json()["reason"] == "turno_en_curso" and tipos_rev(srv, pid) == ["cierre"]
+
+
+def test_editar_cerrado_con_conflicto_deja_reabierto_sin_cambios_y_lo_dice(monkeypatch):
+    """Foco 6: el segundo guardado choca (otro escribio entre las dos revisiones). Se arma el manejador sin servidor para forzarlo."""
+    import sqlite3
+    from agentes import bitacora, lector_lecturas, mapeador_almacen as alm, mapeador_procesos as mpr, mapeador_rutas as rutas
+
+    con = sqlite3.connect(":memory:", isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, updated_at REAL)")
+    con.execute("INSERT INTO projects VALUES ('p1', 0)")
+    bitacora.crear_tabla(con)
+    alm.crear_tabla(con)
+    lector_lecturas.crear_tabla(con)
+    mpr.asegurar_primero(con, "p1", "ana")
+    assert alm.guardar(con, "p1", 0, json.loads(mapa_cerrado_json()), tipo="cierre", turno=0, autor="ana") == 1
+
+    class S:
+        time = time
+        config = type("C", (), {"_IS_PROD": False})
+        _db_rollback_quiet = staticmethod(lambda db: None)
+        _auditar = staticmethod(lambda *a, **k: True)
+    monkeypatch.setattr(rutas, "_S", S)
+    monkeypatch.setattr(rutas, "_funciones", lambda db, pid: [])
+    envio = {}
+
+    class H(rutas.MapeadorRutas):
+        def _send_json(self, estado, cuerpo):
+            envio.update(estado=estado, cuerpo=cuerpo)
+
+    original = alm.guardar
+    llamadas = []
+
+    def guardar(db, pid, rev_esperada, mapa, **kw):
+        llamadas.append(kw["tipo"])
+        if kw["tipo"] == "edicion":                       # entre las dos revisiones se cuela otra escritura
+            original(db, pid, rev_esperada, alm.leer_actual(db, pid)["mapa"], tipo="confirmacion", turno=0, autor="otra")
+        return original(db, pid, rev_esperada, mapa, **kw)
+    monkeypatch.setattr(alm, "guardar", guardar)
+    H()._mp_sin_modelo(con, "p1", {"u": "ana"}, "ana", "1.1.1.1", "editar",
+                       {"rev": 1, "operaciones": [{"op": "modificar_paso", "paso": "P2", "campo": "quien", "valor": "Planta"}]}, "PR1")
+    assert envio["estado"] == 409 and envio["cuerpo"]["reason"] == "conflicto_rev" and envio["cuerpo"]["reabierto"] is True
+    assert "quedó reabierto" in envio["cuerpo"]["error"] and llamadas == ["reapertura", "edicion"]
+    actual = alm.leer_actual(con, "p1")
+    assert actual["mapa"]["estado"] == "abierto" and mm.buscar(actual["mapa"], "P2")["quien"]["v"] == "Calidad"      # sin el cambio

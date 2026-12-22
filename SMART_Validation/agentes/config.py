@@ -85,6 +85,15 @@ def mapeador_procesos_habilitado(es_produccion: bool) -> bool:
     return valor in ("1", "true", "yes", "si", "on")
 
 
+def mapeador_edicion_avanzada_habilitada(es_produccion: bool) -> bool:
+    """Interruptor MAPEADOR_EDICION_AVANZADA_HABILITADA: editar un mapa cerrado (lo reabre solo), mover pasos y quitar tramos.
+    Misma regla que mapeador_habilitado: sin valor, encendido fuera de produccion y apagado en produccion."""
+    valor = os.environ.get("MAPEADOR_EDICION_AVANZADA_HABILITADA", "").strip().lower()
+    if not valor:
+        return not es_produccion
+    return valor in ("1", "true", "yes", "si", "on")
+
+
 PROCESOS_MAX_DEFECTO, PROCESOS_MAX_RANGO = 60, (1, 200)
 AREAS_MAX = 20
 

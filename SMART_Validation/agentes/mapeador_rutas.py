@@ -294,6 +294,11 @@ class MapeadorRutas:
         a = alm.leer_actual(db, proj_id, proceso=proceso)
         return (0, mm.mapa_vacio()) if a is None else (a["rev"], a["mapa"])
 
+    @staticmethod
+    def _mp_avanzada() -> bool:
+        """Interruptor de la edicion avanzada (editar en cerrado, mover pasos, tramos)."""
+        return bool(config.mapeador_edicion_avanzada_habilitada(_S.config._IS_PROD))
+
     def _mp_motor(self, db, proj_id) -> dict:
         S = _S
         encendido = bool(S._agentes_encendidos())
@@ -312,7 +317,7 @@ class MapeadorRutas:
             motivo = "sin_clave"
         else:
             motivo = None
-        return {"encendido": encendido, "habilitado": habilitado, "modelo": modelo, "tope_usd": tope,
+        return {"encendido": encendido, "habilitado": habilitado, "edicion_avanzada": self._mp_avanzada(), "modelo": modelo, "tope_usd": tope,
                 "gastado_usd": g["gastado_usd"], "reservado_usd": g["reservado_usd"], "saldo_usd": saldo, "motivo_no": motivo,
                 "nombre_agente": conv.NOMBRE_AGENTE}
 
@@ -487,14 +492,23 @@ class MapeadorRutas:
                                          "error": "Mapi está procesando una respuesta. Esperá a que termine."})
         ahora = S.time.time()
         tipo, nuevo, detalle, extra = None, None, "", None
-        if accion not in ("reabrir", "deshacer", "restaurar") and mapa["estado"] == "cerrado":
+        avanzada = self._mp_avanzada()
+        reabre = accion == "editar" and mapa["estado"] == "cerrado" and avanzada      # editar un mapa cerrado lo reabre en el mismo pedido
+        if accion not in ("reabrir", "deshacer", "restaurar") and mapa["estado"] == "cerrado" and not reabre:
             return self._send_json(409, {"ok": False, "reason": "mapa_cerrado", "error": "El mapa está cerrado. Reabrilo para editarlo."})
         if accion == "editar":
             ops = data.get("operaciones")
             if not isinstance(ops, list) or not ops or len(ops) > MAX_OPS_EDICION:
                 return self._send_json(400, {"ok": False, "campo": "operaciones", "error": "Las operaciones no tienen el formato esperado."})
             funciones = _funciones(db, proj_id)
-            nuevo, res = mm.aplicar_operaciones(mapa, ops, autoridad="persona", funciones=funciones, rev_base=rev)
+            sin_permiso = 0
+            if not avanzada:      # con el interruptor apagado «mover_paso» no existe: se descarta como cualquier operacion desconocida
+                sin_permiso = sum(1 for o in ops if isinstance(o, dict) and o.get("op") == "mover_paso")
+                ops = [o for o in ops if not (isinstance(o, dict) and o.get("op") == "mover_paso")]
+            base = dict(mapa, estado="abierto") if reabre else mapa
+            nuevo, res = mm.aplicar_operaciones(base, ops, autoridad="persona", funciones=funciones, rev_base=rev) if ops else (base, {"aplicadas": 0, "descartadas": {}})
+            if sin_permiso:
+                res["descartadas"]["operacion"] = res["descartadas"].get("operacion", 0) + sin_permiso
             if res["aplicadas"] == 0:
                 return self._send_json(422, {"ok": False, "reason": "sin_cambios", "descartadas": res["descartadas"],
                                              "error": "No se pudo aplicar ningún cambio."})
@@ -566,14 +580,24 @@ class MapeadorRutas:
             tipo, detalle = "deshacer", f"se deshizo el turno {ult['turno']}"
         if nuevo is None:
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
-        if nuevo == mapa and accion not in ("deshacer", "restaurar"):
+        if nuevo == (dict(mapa, estado="abierto") if reabre else mapa) and accion not in ("deshacer", "restaurar"):
             # la operacion no cambio nada: no se agrega una revision vacia
             return self._send_json(200, {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "sin_cambios": True})
         S._db_rollback_quiet(db)
+        if reabre:
+            # reapertura implicita: dos revisiones (no atomicas). Si la segunda choca, el mapa queda reabierto y la respuesta lo dice.
+            r_ab = alm.guardar(db, proj_id, rev, dict(mapa, estado="abierto"), tipo="reapertura", turno=mapa.get("turnos"), autor=usuario, proceso=proceso)
+            if r_ab is None:
+                return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
+                                             "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+            self._mp_auditar(db, user, proj_id, "mapeador_reapertura", f"{_rotulo(proceso)} r{r_ab}: reapertura del mapa por una edición", ip)
+            rev = r_ab
+            extra = {**(extra or {}), "reabierto": True}
         nueva = alm.guardar(db, proj_id, rev, nuevo, tipo=tipo, turno=nuevo.get("turnos"), autor=usuario, proceso=proceso)
         if nueva is None:
             return self._send_json(409, {"ok": False, "reason": "conflicto_rev", "rev": alm.rev_actual(db, proj_id, proceso=proceso),
-                                         "error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})
+                                         **({"reabierto": True, "error": "El mapa quedó reabierto pero tu cambio no se aplicó."} if reabre
+                                            else {"error": "El mapa cambió desde que lo abriste. Se muestra la versión actual."})})
         return self._mp_responder_guardado(db, proj_id, user, ip, nueva, nuevo, tipo, f"mapeador_{tipo}", detalle, extra, proceso)
 
     # ── turno con modelo ──────────────────────────────────────────────────────────────────────────────────────
