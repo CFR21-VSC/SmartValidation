@@ -151,3 +151,83 @@ def test_un_paso_perdido_se_detecta():
         x["pasos"] = [q for q in x["pasos"] if q != "P2"]
     with pytest.raises(ValueError, match="paso_perdido"):
         ta.verificar_particion(t, p)
+
+
+# ── varios procesos (E4 / T1) ────────────────────────────────────────────────────────────────────
+
+def calificado(items, procesos, pasos, **kw):
+    p = paquete(items, pasos=pasos, **kw)
+    p["calificado"] = True
+    p["procesos"] = [{"codigo": c, "nombre": n, "area": a, "orden": int(c[2:]), "rev": 1, "funciones": list(f)} for c, n, a, f in procesos]
+    p["procesos_no_incluidos"] = []
+    return p
+
+
+def paso_q(proceso, n, funciones=(), fuera=False):
+    return {**paso(f"{proceso}.P{n}", funciones, fuera), "proceso_codigo": proceso}
+
+
+def dos_procesos():
+    items = [it("d1:aaaa"), it("d1:bbbb"), it("d1:cccc"), it("d1:dddd", modulo="Accesos")]
+    return calificado(
+        items, [("PR1", "Recepción", "Calidad", ["d1:aaaa", "d1:bbbb"]), ("PR2", "Despacho", None, ["d1:bbbb", "d1:cccc"])],
+        [paso_q("PR1", 1, ["d1:aaaa"]), paso_q("PR1", 2), paso_q("PR1", 3, ["d1:bbbb"]), paso_q("PR2", 1, ["d1:cccc"]), paso_q("PR2", 2, ["d1:bbbb"]),
+         paso_q("PR2", 3, fuera=True)])
+
+
+def test_un_proceso_tandas_identicas():
+    p = PAQUETE_CON_DECLARACION_Y_MODULO
+    assert ta.particionar(p) == ta.particionar({**p, "procesos": []})          # sin `calificado`, lo demas no cuenta
+
+
+def test_dos_procesos_tandas_separadas_por_proceso():
+    t = ta.particionar(dos_procesos())
+    ta.verificar_particion(t, dos_procesos())
+    pr1 = [x for x in t if x.get("proceso") == "PR1"]
+    pr2 = [x for x in t if x.get("proceso") == "PR2"]
+    assert {x["grupo"] for x in pr1} == {"Calidad — Recepción"} and {x["grupo"] for x in pr2} == {"Despacho"}
+    assert [r for x in pr1 for r in x["items"]] == ["d1:aaaa"] and [r for x in pr2 for r in x["items"]] == ["d1:cccc"]
+
+
+def test_funcion_en_dos_procesos_va_a_transversales_una_vez():
+    t = ta.particionar(dos_procesos())
+    trans = [x for x in t if x["grupo"] == "Funciones transversales"]
+    assert len(trans) == 1 and trans[0]["items"] == ["d1:bbbb"] and trans[0]["procesos"] == ["PR1", "PR2"] and trans[0]["proceso"] is None
+    assert sum(x["items"].count("d1:bbbb") for x in t) == 1
+
+
+def test_ningun_paso_perdido_ni_repetido_con_dos_procesos():
+    p = dos_procesos()
+    t = ta.particionar(p)
+    pasos = [x for tanda in t for x in tanda["pasos"]]
+    assert sorted(pasos) == ["PR1.P1", "PR1.P2", "PR1.P3", "PR2.P1", "PR2.P2"] and len(pasos) == len(set(pasos))   # PR2.P3 es fuera del sistema
+    # un paso con una funcion compartida viaja en la tanda de transversales; uno sin funcion, en el mapa de su proceso
+    assert "PR1.P3" in next(x for x in t if x["grupo"] == "Funciones transversales")["pasos"]
+    assert "PR1.P2" in next(x for x in t if x["clase"] == "mapa" and x["proceso"] == "PR1")["pasos"]
+
+
+def test_funcion_sin_proceso_va_a_su_modulo_y_nada_se_pierde():
+    p = dos_procesos()
+    t = ta.particionar(p)
+    assert "d1:dddd" in next(x for x in t if x["grupo"] == "Accesos" and x["proceso"] is None)["items"]
+    assert {r for x in t for r in x["items"]} == {"d1:aaaa", "d1:bbbb", "d1:cccc", "d1:dddd"}
+
+
+def test_verificar_funcion_repetida_entre_procesos():
+    p = dos_procesos()
+    t = ta.particionar(p)
+    mala = [dict(x) for x in t]
+    pr1 = next(x for x in mala if x.get("proceso") == "PR1" and x["clase"] == "funcional")
+    pr1["items"] = pr1["items"] + ["d1:bbbb"]
+    trans = next(x for x in mala if x["grupo"] == "Funciones transversales")
+    trans["items"] = []
+    with pytest.raises(ValueError, match="funcion_repetida_entre_procesos"):
+        ta.verificar_particion(mala, p)
+
+
+def test_tanda_se_parte_en_20000_caracteres_por_proceso():
+    grande = "x" * 9000
+    items = [it(f"d1:{c}", detalle=grande) for c in ("aaaa", "bbbb", "cccc")]
+    p = calificado(items, [("PR1", "Uno", None, ["d1:aaaa", "d1:bbbb", "d1:cccc"]), ("PR2", "Dos", None, [])], [paso_q("PR1", 1, ["d1:aaaa"])])
+    t = [x for x in ta.particionar(p) if x.get("proceso") == "PR1" and x["clase"] == "funcional"]
+    assert len(t) == 2 and [len(x["items"]) for x in t] == [2, 1]
