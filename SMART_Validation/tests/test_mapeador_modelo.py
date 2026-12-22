@@ -746,7 +746,8 @@ def test_tope_de_ids_999_descarta_con_tope_ids_y_el_mapa_sigue_legible():
 # ── E1b / B3: restaurar y deshacer fusionan los retirados ──────────────────────────────────────────────────────
 def _linea(n):
     m = mm.mapa_vacio()
-    m, _ = mm.aplicar_operaciones(m, [{"op": "agregar_paso", "valor": f"Paso {i}"} for i in range(1, n + 1)], autoridad="persona")
+    m, _ = mm.aplicar_operaciones(m, [{"op": "agregar_paso", "valor": f"Paso {i}", **({"despues_de": f"P{i - 1}"} if i > 1 else {})}
+                                      for i in range(1, n + 1)], autoridad="persona")
     return m
 
 
@@ -796,3 +797,74 @@ def test_nunca_hay_id_presente_y_retirado_a_la_vez():
         assert not ({p["id"] for p in m["pasos"]} & {r["id"] for r in m.get("retirados", [])}), (paso, a)
         assert mm.valido(m) and "id_reutilizado" not in mm.incoherencias(m)
         assert m["sig_id"] >= mm.sig_id_seguro(m)
+
+
+# ── E1b / B6: mover un paso a mano (caso lineal) ───────────────────────────────────────────────────────────────
+def _lineal(n=5, confirmados=True):
+    m = _linea(n)
+    m, _ = mm.aplicar_operaciones(m, [{"op": "marcar_fin", "paso": f"P{n}"}], autoridad="persona")
+    if confirmados:
+        for p in m["pasos"]:
+            p["estado"] = "confirmado"
+    return m
+
+
+def _orden_flujo(m):
+    sig = {c["desde"]: c["hasta"] for c in m["conexiones"]}
+    out, x = [], m["inicio"]
+    while x and x not in out:
+        out.append(x)
+        x = sig.get(x)
+    return out
+
+
+def _mover(m, paso, despues):
+    return mm.aplicar_operaciones(m, [{"op": "mover_paso", "paso": paso, "despues_de": despues}], autoridad="persona")
+
+
+def test_mover_en_medio_al_principio_y_al_final():
+    m = _lineal(5)
+    n, r = _mover(m, "P4", "P1")
+    assert r["aplicadas"] == 1 and _orden_flujo(n) == ["P1", "P4", "P2", "P3", "P5"]
+    assert [p["id"] for p in n["pasos"]] == ["P1", "P4", "P2", "P3", "P5"]
+    n2, _ = _mover(m, "P2", "P4")
+    assert _orden_flujo(n2) == ["P1", "P3", "P4", "P2", "P5"]
+    n3, r3 = _mover(m, "P1", "P3")                                   # el inicio: pasa a serlo su sucesor
+    assert r3["aplicadas"] == 1 and n3["inicio"] == "P2" and _orden_flujo(n3) == ["P2", "P3", "P1", "P4", "P5"]
+    n4, r4 = _mover(_lineal(5), "P2", "P4")
+    assert not set(mm.incoherencias(n4)) and mm.valido(n4)
+
+
+def test_mover_rechazos_por_cada_motivo():
+    m = _lineal(5)
+    assert _mover(m, "P2", "P2")[1]["descartadas"] == {"mismo_paso": 1}
+    assert _mover(m, "P2", "P1")[1]["descartadas"] == {"sin_cambios": 1}        # ya viene despues de P1
+    assert _mover(m, "P5", "P2")[1]["descartadas"] == {"paso_final": 1}
+    assert _mover(m, "P2", "P5")[1]["descartadas"] == {"paso_final": 1}
+    d = copy.deepcopy(m)
+    mm.buscar(d, "P3")["decision"] = {"pregunta": {"v": "¿?", "o": None}, "salidas": []}
+    assert _mover(d, "P3", "P1")[1]["descartadas"] == {"es_decision": 1} and _mover(d, "P1", "P3")[1]["descartadas"] == {"es_decision": 1}
+    r = copy.deepcopy(m)
+    r["conexiones"].append({"desde": "P2", "hasta": "P4", "o": None})            # P2 con dos salidas
+    assert _mover(r, "P2", "P5")[1]["descartadas"] in ({"mover_complejo": 1}, {"paso_final": 1})
+    assert _mover(r, "P2", "P4")[1]["descartadas"] == {"mover_complejo": 1}
+    sin = copy.deepcopy(m)
+    sin["conexiones"] = [c for c in sin["conexiones"] if c["desde"] != "P1"]
+    assert _mover(sin, "P1", "P3")[1]["descartadas"] == {"paso_inicio_sin_sucesor": 1}
+    assert _mover(m, "P2", "P9")[1]["descartadas"] == {"paso_inexistente": 1}
+
+
+def test_mover_nunca_agrega_incoherencias_y_reabre_solo_los_cuatro_tocados():
+    m = _lineal(6)
+    antes = set(mm.incoherencias(m))
+    n, _ = _mover(m, "P2", "P4")                                     # P1->P3, P4->P2->P5
+    assert set(mm.incoherencias(n)) <= antes
+    estados = {p["id"]: p["estado"] for p in n["pasos"]}
+    assert {i for i, e in estados.items() if e == "borrador"} == {"P1", "P2", "P3", "P4"}
+    assert estados["P5"] == estados["P6"] == "confirmado"
+
+
+def test_el_modelo_no_puede_mover():
+    m = _lineal(4)
+    n, r = aplicar(m, [op(op="mover_paso", paso="P2", despues_de="P3")], respuesta="x")
+    assert r["aplicadas"] == 0 and r["descartadas"] == {"operacion": 1} and n == m

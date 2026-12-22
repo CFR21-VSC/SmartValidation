@@ -15,7 +15,7 @@ FUENTES_MODELO = ("persona", "ficha", "manual", "propuesto")
 ORIGENES = ("persona", "ficha", "manual", "propuesto", "pendiente")
 OPS_MODELO = ("agregar_paso", "modificar_paso", "unir_pasos", "conectar", "marcar_decision", "marcar_inicio",
               "marcar_fin", "marcar_pendiente", "vincular_funcion", "copiar_paso")
-OPS_PERSONA = OPS_MODELO + ("quitar_paso", "desconectar", "quitar_decision", "desvincular_funcion")
+OPS_PERSONA = OPS_MODELO + ("quitar_paso", "desconectar", "quitar_decision", "desvincular_funcion", "mover_paso")
 CLAVES_OP = ("op", "paso", "paso_b", "campo", "valor", "accion_dato", "fuera_sistema", "despues_de", "hasta", "salidas",
              "fuente", "cita", "funcion_id", "motivo")
 MAX_PASOS, MAX_SALIDAS, MAX_SALIDAS_SIMPLES, MAX_TURNOS, MAX_OPS_TURNO = 60, 8, 3, 300, 20
@@ -472,6 +472,8 @@ def _aplicar_inner(mapa, op, ctx, alias):
         paso["funciones"].append({"id": fid, "o": o})
         return False
     # solo la persona (edicion directa)
+    if nombre == "mover_paso":
+        return _mover_paso(mapa, pid, _resolver(mapa, alias, op.get("despues_de")))
     if nombre == "quitar_paso":
         retirar(mapa, paso, motivo="quitado", rev_base=ctx.get("rev_base", 0))
         mapa["pasos"] = [p for p in mapa["pasos"] if p["id"] != pid]
@@ -502,6 +504,51 @@ def _aplicar_inner(mapa, op, ctx, alias):
             raise _Descarte("no_existe")
         return False
     raise _Descarte("operacion")
+
+
+def _mover_paso(mapa, pid, destino) -> bool:
+    """Mover `pid` para que vaya justo despues de `destino`: solo el caso lineal (sin decisiones, sin finales, un antecesor y un
+    sucesor). Lo demas se descarta con un motivo cerrado: para ramas se usa conectar y desconectar."""
+    if destino == pid:
+        raise _Descarte("mismo_paso")
+    paso, dest = buscar(mapa, pid), buscar(mapa, destino)
+    if paso["decision"] or dest["decision"]:
+        raise _Descarte("es_decision")
+    if paso["fin"] or dest["fin"]:
+        raise _Descarte("paso_final")
+    ar = aristas(mapa)
+    ants = [d for d, h, _ in ar if h == pid]
+    sucs = [h for d, h, _ in ar if d == pid]
+    sig_dest = [h for d, h, _ in ar if d == destino]
+    if len(ants) > 1 or len(sucs) > 1 or len(sig_dest) > 1:
+        raise _Descarte("mover_complejo")
+    if sig_dest == [pid]:
+        raise _Descarte("sin_cambios")
+    ant, suc = (ants or [None])[0], (sucs or [None])[0]
+    if ant is None and mapa["inicio"] == pid and suc is None:
+        raise _Descarte("paso_inicio_sin_sucesor")
+    ds = (sig_dest or [None])[0]
+    # 1) sacar el paso de donde esta y unir su antecesor con su sucesor
+    mapa["conexiones"] = [c for c in mapa["conexiones"] if pid not in (c["desde"], c["hasta"])]
+    pant = buscar(mapa, ant) if ant else None
+    if pant is not None and pant["decision"]:
+        for s_ in pant["decision"]["salidas"]:
+            if s_["destino"] == pid:
+                s_["destino"] = suc
+    elif pant is not None and suc is not None:
+        mapa["conexiones"].append({"desde": ant, "hasta": suc, "o": origen("persona", None, "edición directa")})
+    if ant is None and mapa["inicio"] == pid:
+        mapa["inicio"] = suc
+    # 2) ponerlo despues del destino (que seguia a `ds`)
+    mapa["conexiones"] = [c for c in mapa["conexiones"] if not (c["desde"] == destino and c["hasta"] == ds)]
+    mapa["conexiones"].append({"desde": destino, "hasta": pid, "o": origen("persona", None, "edición directa")})
+    if ds is not None:
+        mapa["conexiones"].append({"desde": pid, "hasta": ds, "o": origen("persona", None, "edición directa")})
+    mapa["pasos"] = [p for p in mapa["pasos"] if p["id"] != pid]
+    i = next(k for k, p in enumerate(mapa["pasos"]) if p["id"] == destino)
+    mapa["pasos"].insert(i + 1, paso)
+    _reabrir(mapa, [x for x in (ant, suc, pid, destino) if x])
+    return False
 
 
 def _referentes(mapa, pid) -> list:
