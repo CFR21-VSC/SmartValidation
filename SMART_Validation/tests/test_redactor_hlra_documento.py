@@ -505,3 +505,13 @@ def test_el_juicio_del_ppq_solo_se_pide_en_gamp_3():
     from agentes import redactor_perfil_hlra as pf
     nombres = lambda g: {c.nombre for c in pf.campos_documento({"gamp": g})}      # noqa: E731
     assert "juicio_ppq" not in nombres("4") and "juicio_ppq" not in nombres("5") and "juicio_ppq" in nombres("3") and "juicio_ds" in nombres("4")
+
+
+def test_una_confirmacion_baja_guardada_antes_del_piso_vuelve_a_pedirse_con_el_motivo():
+    from agentes import redactor_base_almacen as alm, redactor_perfil_hlra as pf
+    campo = {c.nombre: c for c in pf.campos_documento({"gamp": "5"})}["ctx_proveedor"]
+    assert "mínimo Media" in campo.rotulo and "GAMP 5" in campo.rotulo and "Media" in campo.mensaje and "regulator" in campo.mensaje
+    assert "mínimo" not in {c.nombre: c for c in pf.campos_documento({"gamp": "4"})}["ctx_proveedor"].rotulo
+    pend = alm._pendientes(pf.PERFIL, [], {"ctx_proveedor": "Baja"}, {"gamp": "5"})
+    assert pend["sin_doc_ctx_proveedor"] == 1                       # una Baja vieja cuenta como no confirmada: la pantalla la pide de nuevo
+    assert alm._pendientes(pf.PERFIL, [], {"ctx_proveedor": "Media"}, {"gamp": "5"})["sin_doc_ctx_proveedor"] == 0

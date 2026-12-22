@@ -101,8 +101,13 @@ def campos_documento(paquete=None) -> tuple:
     campos = [CampoConfirmar("S", "Severidad (S)", "entero", minimo=1, maximo=5), CampoConfirmar("P", "Probabilidad (P)", "entero", minimo=1, maximo=3),
               CampoConfirmar("D", "Detectabilidad (D)", "entero", minimo=1, maximo=3)]
     piso = mod.PISO_PROVEEDOR_GAMP.get(gamp)           # el piso de un nivel lo fija el codigo: la lista que ve y valida el servidor ya no trae los de abajo
-    campos += [CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion",
-                              mod.NIVELES[mod.NIVELES.index(piso):] if factor == "Proveedor" and piso else mod.NIVELES) for factor, nombre in doc.CAMPO_CONTEXTO.items()]
+    for factor, nombre in doc.CAMPO_CONTEXTO.items():
+        if factor == "Proveedor" and piso:       # una confirmacion Baja guardada antes del piso vuelve a pedirse, y la pantalla dice por que
+            campos.append(CampoConfirmar(nombre, f"Factor de contexto: Proveedor (en GAMP {gamp}, a medida: mínimo {piso})", "opcion",
+                                         mod.NIVELES[mod.NIVELES.index(piso):],
+                                         mensaje=f"El proveedor de un desarrollo a medida en GAMP {gamp} es {piso} o Alta como mínimo (piso regulatorio): elegí uno de esos niveles."))
+        else:
+            campos.append(CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion", mod.NIVELES))
     if gamp == "3":          # en 4 y 5 el PPQ (con IPQ y RPQ) es obligatorio sin pregunta: lo fija la matriz
         campos.append(CampoConfirmar("juicio_ppq", "Protocolo, informe y reporte de PQ", "opcion", doc.ESTADOS_JUICIO))
     if gamp == "4":
