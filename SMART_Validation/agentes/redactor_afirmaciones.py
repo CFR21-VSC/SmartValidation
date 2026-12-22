@@ -272,6 +272,18 @@ def claves_de_origen(origenes) -> set:
     return {(o.get("tipo"), o.get("ref")) for o in origenes or [] if isinstance(o, dict)}
 
 
+def deduplicar_puntos(puntos: list) -> list:
+    """El mismo conjunto de origenes es el mismo punto abierto (aunque vengan de otra tanda o con otras palabras): se conserva el primero."""
+    vistos, out = set(), []
+    for p in puntos:
+        clave = frozenset(claves_de_origen(p.get("origenes")))
+        if clave and clave in vistos:
+            continue
+        vistos.add(clave)
+        out.append(p)
+    return out
+
+
 def hallazgos_de_puntos(ctx) -> list:
     """[(origen_en_punto_abierto, donde)]: un item que no es punto abierto y cita un origen que un punto abierto da por contradictorio
     toma partido por una de las fuentes; el punto ya dice que no hay una sola respuesta."""

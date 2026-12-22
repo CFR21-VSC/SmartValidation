@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.12"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.19"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.20"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 

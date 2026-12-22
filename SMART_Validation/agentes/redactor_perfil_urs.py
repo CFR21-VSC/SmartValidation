@@ -101,7 +101,7 @@ def fila_publica(item: dict, paquete) -> dict:
 
 
 def armar(items: list, paquete: dict, *, inventario: dict, base, meta: dict, confirmaciones=None) -> dict:
-    puntos = [{"texto": f["texto"], "origenes": f["origenes"]} for f in items if f["clase"] == af.CLASE_PUNTO and f["estado"] != "fuera_alcance"]
+    puntos = af.deduplicar_puntos([{"texto": f["texto"], "origenes": f["origenes"]} for f in items if f["clase"] == af.CLASE_PUNTO and f["estado"] != "fuera_alcance"])
     items = [f for f in items if f["clase"] != af.CLASE_PUNTO]
     reqs = [{"req_id": f["id"], "clase": f["clase"], "grupo": f["grupo"], "texto": f["texto"], "origenes": f["origenes"],
              "tipo": (f.get("confirmado") or {}).get("tipo"), "criticidad": (f.get("confirmado") or {}).get("criticidad"),

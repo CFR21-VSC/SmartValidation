@@ -361,8 +361,20 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
         for u in (i.get("campos") or {}).get("urs_origen") or []:
             usadas |= _piezas((por_id.get(u) or {}).get("fuente"))
     propios = [" ".join(p["texto"].split()) for p in puntos]
-    return [{"texto": p["texto"], "origenes": [], "fuente": p["fuente"]} for p in del_urs
-            if _piezas(p.get("fuente")) & usadas and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios)]
+    conjuntos = set()          # el mismo conjunto de fuentes es el mismo punto: el de este FRS y los del URS entre si
+    for p in puntos:
+        try:
+            conjuntos.add(frozenset(_piezas(perfil.columna_fuente(p.get("origenes") or [], paquete))))
+        except Exception:      # noqa: BLE001
+            pass
+    out = []
+    for p in del_urs:
+        piezas = frozenset(_piezas(p.get("fuente")))
+        if (piezas & usadas and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios)
+                and not (piezas and piezas in conjuntos)):
+            conjuntos.add(piezas)
+            out.append({"texto": p["texto"], "origenes": [], "fuente": p["fuente"]})
+    return out
 
 
 def _documentos_citados(items: list, paquete: dict) -> list:

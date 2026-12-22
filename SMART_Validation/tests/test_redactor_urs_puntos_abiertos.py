@@ -212,3 +212,16 @@ def test_la_autoverificacion_aplica_las_reglas_de_terminos_al_texto_del_punto():
     c["items"][1]["texto"] = PUNTO_M + " (módulo SERIE-X)"
     assert ("termino_sin_fuente", "p1") not in _codigos(c)       # sin id de documento: «clase:orden»
     assert any(x == "termino_sin_fuente" for x, _ in _codigos(c))
+
+
+def test_el_urs_arma_un_solo_punto_por_par_de_fuentes_aunque_vengan_de_varias_tandas():
+    from agentes import redactor_perfil_urs as pu
+    r = H.caso_urs([tu.rq("r1", origenes=[{"tipo": "manual", "ref": "d1:b"}])])
+    items = [{"id": "r1", "clase": "funcional", "estado": "aceptado", "orden": 1, "texto": r["reqs"][0]["texto"], "origenes": r["reqs"][0]["origenes"],
+              "confirmado": {"tipo": "M", "criticidad": "ALTO"}, "grupo": "Muestras", "campos": {}}]
+    for k, (txt, refs) in enumerate([(PUNTO_M, ("d1:a", "d2:c")), (PUNTO_M + " segun las dos fuentes", ("d2:c", "d1:a")), (PUNTO_M + " en otra tanda", ("d1:a", "d2:c"))]):
+        items.append({"id": f"p{k}", "clase": af.CLASE_PUNTO, "estado": "aceptado", "orden": 2 + k, "texto": txt,
+                      "origenes": [{"tipo": "manual", "ref": x} for x in refs], "campos": {}})
+    d = pu.armar(items, r["paquete"], inventario=tu.inv(), base=None, meta=tu.META)["documento"]
+    tabla = next(s for s in d["secciones"] if s.get("titulo") == "PUNTOS ABIERTOS")
+    assert len(tabla["filas"]) == 1

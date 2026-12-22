@@ -98,7 +98,7 @@ def cobertura(items: list, paquete: dict) -> dict:
 
 
 def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None) -> dict:
-    puntos = [{"texto": i["texto"], "origenes": i["origenes"]} for i in items if i.get("clase") == af.CLASE_PUNTO]
+    puntos = af.deduplicar_puntos([{"texto": i["texto"], "origenes": i["origenes"]} for i in items if i.get("clase") == af.CLASE_PUNTO])
     items = [i for i in items if i.get("clase") != af.CLASE_PUNTO]
     return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, puntos=puntos)
 

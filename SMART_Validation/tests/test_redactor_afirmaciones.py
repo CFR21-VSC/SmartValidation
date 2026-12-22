@@ -163,3 +163,12 @@ def test_punto_sin_tema_comun(texto, bases, esperado):
 ])
 def test_control_sin_fuente_en_permisos_diferenciados_por_rol(texto, fuente, esperado):
     assert af.control_sin_fuente(texto, fuente) is esperado
+
+
+# ── el mismo par de fuentes es el mismo punto abierto ───────────────────────────────────────────────────────────────
+def test_deduplicar_puntos_por_el_conjunto_de_origenes_conserva_el_primero():
+    a = {"texto": "Las fuentes difieren sobre la frecuencia del respaldo", "origenes": [{"tipo": "manual", "ref": "d1:a"}, {"tipo": "manual", "ref": "d2:b"}]}
+    b = {"texto": "Las fuentes difieren sobre cada cuanto se hace el respaldo", "origenes": [{"tipo": "manual", "ref": "d2:b"}, {"tipo": "manual", "ref": "d1:a"}]}
+    c = {"texto": "Las fuentes difieren sobre otra cosa distinta del sistema", "origenes": [{"tipo": "manual", "ref": "d1:a"}, {"tipo": "manual", "ref": "d3:c"}]}
+    assert af.deduplicar_puntos([a, b, c, dict(a)]) == [a, c]
+    assert af.deduplicar_puntos([]) == []
