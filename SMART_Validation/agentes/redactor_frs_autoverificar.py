@@ -13,7 +13,10 @@ COLS_ORIGEN = ("urs origen", "justificacion / origen")
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion"))
-CAMPOS_NO_TEXTO = frozenset(("urs_origen",))
+# `cita` es texto copiado de la fuente (cita_no_literal lo verifica contra ella) y `hecho` es el dato en disputa en pocas palabras: ninguno de los
+# dos llega a un item ni al documento, solo sirven para aceptar o descartar la contradiccion (el hecho debe figurar en todas las citas literales);
+# lo que si se publica de la contradiccion, su `texto`, ya pasa por el control de terminos como el de cualquier item.
+CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho"))
 CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
                                       "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
