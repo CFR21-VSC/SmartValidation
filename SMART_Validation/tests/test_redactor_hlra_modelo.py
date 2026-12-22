@@ -108,7 +108,7 @@ def test_el_origen_se_define_una_vez_y_el_esquema_no_crece():
     definicion referenciada, y el tamano del esquema queda acotado para que un campo nuevo no lo vuelva a pasar sin una llamada real."""
     esq = mod.esquema_salida()
     texto = json.dumps(esq)
-    assert set(esq["$defs"]) == {"origen"} and texto.count('"#/$defs/origen"') == 7
+    assert set(esq["$defs"]) == {"origen"} and texto.count('"#/$defs/origen"') == 6
     cuerpo = json.dumps({k: v for k, v in esq.items() if k != "$defs"})
     assert '"ref": {"type": "string"}' not in cuerpo           # ningun origen en linea
     assert len(texto) <= 4300, len(texto)      # 4200 hasta agregar el tipo y la referencia de la estrategia (2026-12-22): confirmar con llamada real
@@ -120,8 +120,8 @@ def test_salida_valida_se_acepta_y_arma_items_canonicos():
     por_clase = {}
     for it in v["items"]:
         por_clase.setdefault(it["clase"], []).append(it)
-    assert set(por_clase) == {"alcance_incluido", "proceso", "funcion", "brecha"} and len(por_clase["funcion"]) == 2
-    llenos = ver(salida(estrategia=estrategia(), conclusion=conclusion()))
+    assert set(por_clase) == {"alcance_incluido", "proceso", "funcion", "brecha", "conclusion"} and len(por_clase["funcion"]) == 2
+    llenos = ver(salida(estrategia=estrategia()))
     assert llenos["descartados"] == {} and [i["clase"] for i in llenos["items"]].count("estrategia") == 3
     assert [i["clase"] for i in llenos["items"]][-1] == "conclusion" and all(ph.campos_de_item(i) == {} for i in llenos["items"]
                                                                           if i["clase"] in ("estrategia", "conclusion"))
@@ -312,13 +312,10 @@ def test_sin_texto_libre_en_logs(capsys):
     assert "CANARIO-HLRA-77" not in sal.out + sal.err
 
 
-def test_el_esquema_pide_estrategia_y_conclusion_sin_pasar_el_limite_de_uniones():
+def test_el_esquema_pide_estrategia_sin_pasar_el_limite_de_uniones():
     esq = mod.esquema_salida()
-    assert {"estrategia", "conclusion"} <= set(esq["properties"]) and _uniones(esq) == 0
+    assert "estrategia" in set(esq["properties"]) and _uniones(esq) == 0
     assert ver(salida(estrategia=None))["forma_ok"] is False        # sin la clave o sin lista: forma invalida (reintento)
-    sin = salida()
-    del sin["conclusion"]
-    assert ver(sin)["forma_ok"] is False
 
 
 def test_estrategia_con_menos_de_tres_vinietas_queda_la_plantilla():
@@ -332,32 +329,26 @@ def test_estrategia_con_menos_de_tres_vinietas_queda_la_plantilla():
     assert len([i for i in siete["items"] if i["clase"] == "estrategia"]) == 6 and siete["descartados"] == {"largo": 1}
 
 
-def test_estrategia_y_conclusion_pasan_las_mismas_verificaciones():
-    mala_cifra = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 9 intentos fallidos y se valida con un "
-                                                  "enfoque proporcional al riesgo.")))
-    assert mala_cifra["descartados"] == {"cifra_sin_origen": 1} and not any(i["clase"] == "conclusion" for i in mala_cifra["items"])
-    buena = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 5 intentos fallidos y se valida con un "
-                                             "enfoque proporcional al riesgo.")))
-    assert buena["descartados"] == {}
-    assert ver(salida(conclusion=conclusion("corto")))["descartados"] == {"largo": 1}
-    assert ver(salida(conclusion=conclusion("x" * 601)))["descartados"] == {"largo": 1}
-    dos = ver(salida(conclusion=conclusion(CONCLUSION) + conclusion(CONCLUSION.replace("aplica", "adopta").replace("brecha", "falla"))))
-    assert sum(1 for i in dos["items"] if i["clase"] == "conclusion") == 1
+def test_la_conclusion_editada_pasa_las_verificaciones_de_siempre():
+    it = {"clase": "conclusion", "origenes": [o(R1)]}
+    assert mod.verificar_texto_editado("El sistema bloquea la cuenta tras 9 intentos fallidos y se valida con un enfoque proporcional al riesgo.", it, TANDA, paquete()) == "cifra_sin_origen"
+    assert mod.verificar_texto_editado("El sistema bloquea la cuenta tras 5 intentos fallidos y se valida con un enfoque proporcional al riesgo.", it, TANDA, paquete()) is None
+    assert mod.verificar_texto_editado("corto", it, TANDA, paquete()) == "largo"
+    assert mod.verificar_texto_editado("x" * 601, it, TANDA, paquete()) == "largo"
 
 
 def test_documentos_que_no_aplican_no_se_nombran():
     p3 = paquete()
     p3["gamp"] = "3"
     texto = "Se verifica el control de acceso y se redacta el FRS del sistema con detalle"
-    v = ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")), p3)
-    assert v["descartados"] == {"documento_no_aplica": 1}                                   # en GAMP 3 el FRS no aplica
+    it = {"clase": "conclusion", "origenes": [o(R1)]}
+    assert mod.verificar_texto_editado(texto + " segun lo relevado por las fuentes citadas", it, TANDA, p3) == "documento_no_aplica"   # en GAMP 3 el FRS no aplica
     assert "FRS" in mod.no_aplican("3") and {"DS", "PPQ", "IPQ", "RPQ", "PQ"} <= mod.no_aplican("3")
     assert mod.no_aplican("4") == {"DS", "PPQ", "IPQ", "RPQ", "PQ"} and mod.no_aplican("5") == frozenset()      # 4: el juicio es de la persona
-    assert ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")))["descartados"] == {}   # GAMP 4: FRS es obligatorio
+    assert mod.verificar_texto_editado(texto + " segun lo relevado por las fuentes citadas", it, TANDA, paquete()) is None   # GAMP 4: FRS es obligatorio
     p5 = paquete()
     p5["gamp"] = "5"
-    assert ver(salida(conclusion=conclusion("Se verifica el protocolo PPQ del sistema y se valida con enfoque de riesgo.")), p5
-               )["descartados"] == {}
+    assert mod.verificar_texto_editado("Se verifica el protocolo PPQ del sistema y se valida con enfoque de riesgo.", it, TANDA, p5) is None
     assert "<sin_documentos>" in mod.mensaje_usuario(TANDA, p3) and "FRS" in mod.mensaje_usuario(TANDA, p3).split("<sin_documentos>")[1]
 
 
@@ -435,8 +426,6 @@ def test_documentos_que_no_aplican_se_detectan_tambien_por_su_nombre_completo():
     for texto in ("Se redacta la especificación de requerimientos funcionales del sistema", "Se redacta la Especificación de Diseño del sistema",
                   "Se ejecuta el protocolo de calificación de desempeño del sistema", "Se redacta el frs del sistema con detalle"):
         assert mod.verificar_texto_editado(texto, item, TANDA, p3) == "documento_no_aplica", texto
-        v = ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")), p3)
-        assert v["descartados"] == {"documento_no_aplica": 1}, texto
     assert mod.verificar_texto_editado("Se redacta la especificación de diseño del sistema", item, TANDA, paquete()) == "documento_no_aplica"   # GAMP 4
     p5 = paquete()
     p5["gamp"] = "5"
@@ -587,9 +576,6 @@ def test_columna_fuente_proceso():
 
 # ── 2.1: ningun juicio de viabilidad, aptitud ni recomendacion sale del modelo ──────────────────────────────────
 def test_una_conclusion_o_estrategia_con_juicio_se_descarta_con_codigo_cerrado():
-    con = ver(salida(conclusion=conclusion("El sistema es viable de validar porque sus funciones críticas están descriptas y son verificables.")))
-    assert con["descartados"] == {"juicio_de_aptitud": 1} and not any(i["clase"] == "conclusion" for i in con["items"])
-    assert ver(salida(conclusion=conclusion()))["descartados"] == {}
     assert mod.verificar_texto_editado("El sistema es viable de validar con un enfoque proporcional.", {"clase": "conclusion", "origenes": [{"tipo": "manual", "ref": R1}]},
                                        TANDA, paquete()) == "juicio_de_aptitud"
 
@@ -628,4 +614,26 @@ def test_la_estrategia_propuesta_se_presenta_a_confirmar_y_la_plantilla_no():
 
 def test_las_instrucciones_prohiben_el_juicio_y_piden_resumir_lo_relevado():
     t = mod.texto_sistema()
-    assert "no emitas juicios de viabilidad" in t.lower() and "viabilidad de validar" not in t
+    assert "viabilidad de validar" not in t and "- conclusion:" not in t
+
+
+# ── la conclusion ya no la escribe el modelo ──────────────────────────────────────────────────────────────────────────
+def test_el_esquema_no_pide_conclusion_y_la_que_llegue_se_ignora():
+    esq = mod.esquema_salida()
+    assert "conclusion" not in esq["properties"] and "conclusion" not in esq["required"]
+    sin = salida()
+    del sin["conclusion"]
+    v = ver(sin)
+    assert v["forma_ok"] is True and v["descartados"] == {}
+    con = ver(salida(conclusion=conclusion("El sistema es viable y seguro de validar con un enfoque proporcional al riesgo.")))
+    assert con["descartados"] == {} and not any("viable" in i["texto"] for i in con["items"])
+
+
+def test_el_codigo_agrega_la_conclusion_con_los_nombres_y_la_union_de_los_origenes():
+    sin = salida()
+    del sin["conclusion"]
+    v = ver(sin)
+    (c,) = [i for i in v["items"] if i["clase"] == "conclusion"]
+    assert c["texto"] == "Las fuentes relevadas describen 2 funciones críticas: Control de acceso, Registro de muestras; 1 brecha: Respaldo con frecuencia distinta."
+    refs = {(x["tipo"], x["ref"]) for x in c["origenes"]}
+    assert {("manual", R1), ("manual", R2), ("manual", R3), ("manual", R4)} <= refs and c["campos"] == {} and c["tanda"] == "T01"

@@ -344,7 +344,7 @@ def test_estrategia_y_conclusion_aceptadas_reemplazan_la_plantilla():
     assert est["bullets"] == ["Se verifica cada función crítica con casos de prueba", "Se compensa el respaldo con un procedimiento",
                               "Se apoya en el testing del proveedor para lo estándar"] and est["bullets"] != est0
     con = next(s for s in secs if s["titulo"] == "CONCLUSIÓN")["parrafos"]
-    assert con[1] == "El sistema es viable de validar con un enfoque proporcional al riesgo." and len(con) == len(con0) + 1
+    assert con[1].startswith("Las fuentes relevadas describen 2 funciones críticas") and len(con) == len(con0) + 1
     assert con[0] == con0[0] and con[2:] == con0[1:]                 # la categoria, el IRO y las brechas siguen siendo del codigo
     # una estrategia con menos de tres viñetas aceptadas no es una estrategia: sale la plantilla (como al proponer)
     for n in (1, 2):
@@ -419,3 +419,36 @@ def test_arbol_concluyente_sigue_igual_que_antes():
     doc = armar()["documento"]
     arbol = next(s for s in doc["secciones"] if s["tipo"] == "arbol-decision-gamp")
     assert "cuya categoría quedó decidida" in arbol["intro"] and all(p["pregunta"] != "Justificación de la categoría" for p in arbol["preguntas"])
+
+
+# ── la conclusion la arma el codigo con lo que el documento ya tiene aceptado ───────────────────────────────────────
+def _parrafo_conclusion(its):
+    return next(s for s in armar(its)["documento"]["secciones"] if s["titulo"] == "CONCLUSIÓN")["parrafos"]
+
+
+def test_la_conclusion_se_arma_por_codigo_con_las_funciones_y_brechas_aceptadas_y_ignora_el_texto_guardado():
+    its = items_base() + [item(23, "conclusion", "Texto viejo que habla de algo que ya no esta aceptado")]
+    con = _parrafo_conclusion(its)
+    assert con[1] == ("Las fuentes relevadas describen 2 funciones críticas: Control de acceso, Registro de muestras; 1 brecha: Respaldo con frecuencia distinta.")
+    # si la persona descarta una funcion, la conclusion deja de nombrarla
+    its2 = [i for i in its if i["texto"] != "Registro de muestras"]
+    assert "1 función crítica: Control de acceso" in _parrafo_conclusion(its2)[1] and "Registro de muestras" not in _parrafo_conclusion(its2)[1]
+
+
+def test_la_conclusion_editada_por_la_persona_se_respeta():
+    its = items_base() + [{**item(23, "conclusion", "Texto escrito por la persona sobre el sistema"), "estado": "editado"}]
+    assert _parrafo_conclusion(its)[1] == "Texto escrito por la persona sobre el sistema"
+
+
+def test_armar_conclusion_pluraliza_nombra_interfaces_y_une_los_origenes():
+    its = items_base()
+    for i in its:
+        if i["clase"] == "funcion":
+            i["origenes"] = [{"tipo": "manual", "ref": "d1:i1" if i["texto"] == "Control de acceso" else "d1:i2"}]
+    p = paquete()
+    p["ficha"] = {"interfaces": [{"ref": "interfaces.1", "nombre": "Sistema de planta"}, {"ref": "interfaces.2", "nombre": "Correo"}]}
+    r = do.armar_conclusion(its, p)
+    assert r["texto"].endswith("; 2 interfaces: Sistema de planta, Correo.") and "2 funciones críticas" in r["texto"]
+    refs = [(o["tipo"], o["ref"]) for o in r["origenes"]]
+    assert ("manual", "d1:i1") in refs and ("manual", "d1:i2") in refs and ("ficha", "interfaces.1") in refs and len(refs) == len(set(refs))
+    assert len(r["texto"]) <= 600 and not __import__("agentes.redactor_afirmaciones", fromlist=["x"]).tiene_juicio(r["texto"])

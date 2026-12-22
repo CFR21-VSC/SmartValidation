@@ -650,7 +650,7 @@ def test_los_hallazgos_aceptados_se_ven_despues_como_aviso_del_analisis_sin_pena
 # ── 2.1: la conclusion del HLRA no afirma viabilidad ni aptitud ────────────────────────────────────────────────
 def test_conclusion_con_juicio_de_viabilidad_es_hallazgo_con_correccion_propuesta():
     import test_redactor_hlra_documento as th
-    items = th.items_base(1) + [th.item(23, "conclusion", "El sistema es viable de validar porque sus funciones críticas son verificables.")]
+    items = th.items_base(1) + [th.item(23, "conclusion", "El sistema es viable de validar porque sus funciones críticas son verificables.", estado="editado")]
     c = H.caso_hlra(items)
     kw = {k: v for k, v in c.items() if k not in ("tipo", "documento", "reqs")}
     hallazgos_, fixes = av.verificar(H.PERFILES["HLRA"], c["documento"], **kw)
@@ -750,7 +750,7 @@ def _hlra_con_mencion(texto_conclusion, ref_conclusion, clase="conclusion"):
             it["origenes"] = [{"tipo": "manual", "ref": "d1:i1"}]
         if it["clase"] == "alcance_incluido":
             it["origenes"] = [{"tipo": "manual", "ref": "d1:i1"}]
-    c = th.item(30, clase, texto_conclusion)
+    c = th.item(30, clase, texto_conclusion, estado="editado")           # la conclusion sin editar la rearma el codigo
     c["origenes"] = [{"tipo": "manual", "ref": ref_conclusion}]
     return H.caso_hlra(its + [c])
 

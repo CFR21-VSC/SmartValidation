@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.8", "R-HLRA-VER-0.20"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.9", "R-HLRA-VER-0.22"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -54,8 +54,9 @@ ORIGENES_MIN, ORIGENES_MAX = 1, 3
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.sistema.txt")
 _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(descripcion|gamp|arbol|sistema|pregunta|sin_documentos)\b", re.IGNORECASE)
-_CLAVES_SALIDA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia",
-                            "conclusion"))
+_CLAVES_SALIDA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia"))
+# La conclusion la arma el codigo (hdo.armar_conclusion) con lo aceptado; si una respuesta antigua la trae, se ignora.
+_CLAVES_SALIDA_CON_CONCLUSION = _CLAVES_SALIDA | {"conclusion"}
 _CLAVES = {"alcance": frozenset(("texto", "origenes")), "estrategia": frozenset(("tipo", "referencia", "origenes")), "proceso": frozenset(("proceso", "funcion_sistema", "criticidad", "origenes")),
            "funcion": frozenset(("funcion", "impacto", "criticidad", "verif_oq", "origenes")),
            "brecha": frozenset(("titulo", "descripcion", "control", "impacto", "severidad", "tema", "contradiccion", "origenes")),
@@ -141,7 +142,6 @@ def esquema_salida(calificado: bool = False) -> dict:
                            "nivel": {"type": "string", "enum": list(NIVELES)}, "descripcion": cad}),
         "indice": _obj({"S": valor(5), "P": valor(3), "D": valor(3)}),
         "estrategia": lista({"tipo": {"type": "string", "enum": list(TIPOS_ESTRATEGIA)}, "referencia": cad, "origenes": origenes}),
-        "conclusion": lista({"texto": cad, "origenes": origenes}),
     }
     esquema = _obj(props)
     esquema["$defs"] = {"origen": origen}
@@ -380,10 +380,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
         return vacio
-    if not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA:
+    if not isinstance(crudo, dict) or set(crudo) not in (_CLAVES_SALIDA, _CLAVES_SALIDA_CON_CONCLUSION):
         return vacio
     if any(not isinstance(crudo[k], list) for k in ("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto",
-                                                     "estrategia", "conclusion")):
+                                                     "estrategia")):
         return vacio
     descartados: dict = {}
     tipos = TIPOS_ORIGEN_Q if paquete.get("calificado") else TIPOS_ORIGEN
@@ -433,7 +433,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         return False
 
     if en_procesos:
-        for k in ("alcance_incluido", "alcance_excluido", "funciones", "brechas", "estrategia", "conclusion"):
+        for k in ("alcance_incluido", "alcance_excluido", "funciones", "brechas", "estrategia"):
             if crudo[k]:
                 descartar("ref_fuera_de_tanda", len(crudo[k]))      # lo que no es de esta tanda no se usa, pero se cuenta
     elif con_tandas_de_procesos and crudo["procesos"]:
@@ -517,7 +517,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         donde = "brecha" if r["tipo"] == "cubrir_brecha" else "funcion"
         return None if af.norm(limpio(r["referencia"])) in nombres[donde] else "estrategia_sin_referencia"
 
-    for clase, largo in (("estrategia", LARGO_TEXTO), ("conclusion", LARGO_CONCLUSION)):
+    for clase, largo in (("estrategia", LARGO_TEXTO),):
         aceptados, vistos = [], []
         for r in crudo[clase]:
             if clase == "estrategia":
@@ -536,6 +536,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             descartar("estrategia_corta", len(aceptados))        # menos de tres vinietas no son una estrategia: queda la plantilla
             aceptados = []
         items += aceptados
+    if not en_procesos and any(i["clase"] == "funcion" for i in items):
+        c = doc.armar_conclusion(items, paquete)
+        items.append({"clase": "conclusion", "grupo": GRUPOS["conclusion"], "texto": c["texto"], "campos": {}, "origenes": c["origenes"]})
     for it in items:
         it["tanda"] = tanda["id"]
 

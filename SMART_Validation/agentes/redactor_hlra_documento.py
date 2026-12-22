@@ -26,6 +26,7 @@ _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agost
 CAMPO_CONTEXTO = {"Proceso": "ctx_proceso", "Dato GxP": "ctx_dato", "Impacto": "ctx_impacto", "Proveedor": "ctx_proveedor",
                   "Servicio": "ctx_servicio"}
 ESTADOS_JUICIO = ("No aplica", "Opcional")
+LARGO_MAX_CONCLUSION = 600
 TEXTO_ESTRATEGIA_PROPUESTA = "Estrategia propuesta, a confirmar por el responsable de la validación."
 MIN_ESTRATEGIA = 3     # menos viñetas aceptadas no son una estrategia: sale la plantilla de la categoria (igual que al proponer)
 CRITICIDAD_ROTULO = {"CRITICO": "Crítica", "ALTO": "Alta", "MEDIO": "Media"}
@@ -321,6 +322,45 @@ def _entero(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _plural(n: int, uno: str, varios: str) -> str:
+    return f"{n} {uno if n == 1 else varios}"
+
+
+def armar_conclusion(items: list, paquete: dict) -> dict:
+    """{"texto", "origenes"}: la conclusion con plantilla fija a partir de lo que el documento ya tiene aceptado (cantidad y nombres de las
+    funciones criticas, de las brechas y de las interfaces de la ficha). Sin juicio; los origenes son la union de los de lo que nombra."""
+    vivos = [i for i in items if i.get("estado") not in ("descartado", "fuera_alcance")]
+    funciones = [i for i in vivos if i.get("clase") == "funcion"]
+    brechas = [i for i in vivos if i.get("clase") == "brecha"]
+    interfaces = [f for f in (paquete.get("ficha") or {}).get("interfaces") or [] if isinstance(f, dict) and isinstance(f.get("nombre"), str) and f["nombre"].strip()]
+    nombres = {"f": [i["texto"] for i in funciones], "b": [(i.get("campos") or {}).get("titulo") or i["texto"] for i in brechas],
+               "i": [f["nombre"].strip() for f in interfaces]}
+
+    def texto(tope):
+        def parte(clave, uno, varios):
+            n = nombres[clave]
+            if not n:
+                return None
+            lista = ", ".join(n[:tope]) + (" y otras" if len(n) > tope else "")
+            return f"{_plural(len(n), uno, varios)}: {lista}"
+        partes = [p for p in (parte("f", "función crítica", "funciones críticas"), parte("b", "brecha", "brechas"), parte("i", "interfaz", "interfaces")) if p]
+        if not partes:
+            return af.FRASE_NEUTRA
+        return "Las fuentes relevadas describen " + "; ".join(partes) + "."
+    t = texto(6)
+    if len(t) > LARGO_MAX_CONCLUSION:
+        t = texto(2)
+    origenes, vistos = [], set()
+    fuentes = [i.get("origenes") or [] for i in funciones + brechas] + [[{"tipo": "ficha", "ref": f["ref"]}] for f in interfaces if f.get("ref")]
+    for og in fuentes:
+        for o in og:
+            k = (o.get("tipo"), o.get("ref"))
+            if k not in vistos:
+                vistos.add(k)
+                origenes.append({"tipo": o["tipo"], "ref": o["ref"]})
+    return {"texto": t, "origenes": origenes}
+
+
 def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, meta: dict = None, confirmaciones: dict = None,
           propuesta: dict = None) -> dict:
     """{"documento", "ids": {item_id: "FC-01"|"GAP-001"}}. `items`: los items canonicos que entran (aceptados o editados) con su
@@ -409,7 +449,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         _sec_documentos(estados, codigo[len("HLRA-"):]),
         {"tipo": "caja-conclusion", "titulo": "CONCLUSIÓN", "parrafos": [
             f"El sistema {nombre} queda categorizado como GAMP {gamp} — {cat['nombre']}.",
-            *[x["texto"] for x in por_clase.get("conclusion", [])[:1]],
+            *[x["texto"] if x.get("estado") == "editado" else armar_conclusion(items, paquete)["texto"] for x in por_clase.get("conclusion", [])[:1]],
             f"El IRO calculado es {s} × {p} × {d} = {indice}, con nivel de riesgo {nivel}.",
             (f"Se identificaron {len(brechas)} brecha(s), cada una con su control compensatorio." if brechas
              else "No se identificaron brechas en las fuentes del análisis.")]},
