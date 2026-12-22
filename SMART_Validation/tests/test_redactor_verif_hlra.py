@@ -300,3 +300,94 @@ def test_con_el_interruptor_apagado_no_hay_marcas_y_el_documento_es_igual():
         it["confirmado"] = {**it["confirmado"], "_verif": {"v": "parcial", "f": [[0, 3]], "d": {"salida": "guardar_igual"}},
                             "_pregunta": {"inf": True, "resp": "no"}}
     assert armar_hlra(its) == armar_hlra(marcados)
+
+
+# ── T7: la correccion que propone el codigo (fuente candidata) ──────────────────────────────────────────────────────────
+
+R6 = "d2:i6"
+TEXTO_F = "Control de acceso con firmas electrónicas obligatorias"
+
+
+def paquete_con_firmas(repetir=0):
+    p = copy.deepcopy(paquete())
+    p["documentos"][1]["items"].append(_it(R6, "Firmas del sistema", "Firmas electrónicas con doble factor para aprobar.", ["Firmas electrónicas con doble factor."]))
+    for k in range(repetir):          # el termino pasa a ser de uso corriente: esta en muchas fuentes
+        p["documentos"][0]["items"].append(_it(f"d1:x{k}", f"Otra {k}", "Usa firmas electrónicas.", ["Firmas electrónicas."]))
+    return p
+
+
+def parcial(texto, frag, origenes, clase="funcion", **kw):
+    visto = vi._san(texto)
+    i = visto.index(frag)
+    v = {"v": "parcial", "m": "termino_de_otra_fuente", "f": [[i, i + len(frag)]], "th": vh.hash_texto(visto), "vv": "x"}
+    return fila("f1", clase, texto, origenes, confirmado={"_verif": v}, **kw)
+
+
+def test_candidata_unica_se_propone():
+    f = parcial(TEXTO_F, "firmas electrónicas", [o(R2)])
+    c = vh.candidatas(f, paquete_con_firmas())
+    assert c == [{"tipo": "manual", "ref": R6, "rotulo": "SOP-USO-001: Firmas del sistema"}]
+    assert vh.VERIFICACION.candidatas is vh.candidatas
+
+
+def test_sin_candidata_solo_corregir_quitar_guardar():
+    p = paquete_con_firmas()
+    assert vh.candidatas(parcial("Control de acceso con biometría facial", "biometría facial", [o(R2)]), p) == []      # no esta en ninguna fuente
+    assert vh.candidatas(parcial(TEXTO_F, "firmas electrónicas", [o(R2)]), paquete_con_firmas(repetir=3)) == []       # uso corriente: en muchas fuentes
+    assert vh.candidatas(parcial(TEXTO_F, "firmas electrónicas", [o(R6)]), p) == []                                    # ya la cita
+    sin_marca = fila("f1", "funcion", TEXTO_F, [o(R2)])
+    assert vh.candidatas(sin_marca, p) == []
+    sin_ver = fila("f1", "funcion", TEXTO_F, [o(R2)], confirmado={"_verif": {"v": "sin_verificar", "c": "tope", "m": "ninguno", "f": [], "th": "0" * 16}})
+    assert vh.candidatas(sin_ver, p) == []
+    # el texto cambio despues de verificarlo: los desplazamientos ya no valen
+    editado = {**parcial(TEXTO_F, "firmas electrónicas", [o(R2)]), "texto": "Otro texto distinto " + TEXTO_F}
+    assert vh.candidatas(editado, p) == []
+
+
+def test_una_brecha_solo_cita_items_de_manual():
+    p = paquete_con_firmas()
+    p["ficha"] = {**p["ficha"], "roles_usuarios": {"detalle": "Firmas electrónicas con doble factor"}}
+    p["documentos"][1]["items"].pop()                       # el item de manual ya no esta: solo queda la ficha como fuente
+    f = parcial(TEXTO_F, "firmas electrónicas", [o(R2)], clase="brecha", campos=CAMPOS_BRECHA)
+    assert vh.candidatas(f, p) == []
+    g = {**f, "clase": "funcion"}
+    assert [c["tipo"] for c in vh.candidatas(g, p)] == ["ficha"] and vh.candidatas(g, p)[0]["rotulo"] == "Ficha: roles"
+
+
+def test_agregar_origen_pasa_los_mismos_controles():
+    p = paquete_con_firmas()
+    f = parcial(TEXTO_F, "firmas electrónicas", [o(R2)])
+    bueno = {"tipo": "manual", "ref": R6}
+    assert vh.agregar_origen(f, bueno, p) == [o(R2), o(R6)] and f["origenes"] == [o(R2)]      # no muta la fila
+    for malo in (None, "x", {"tipo": "manual"}, {"tipo": "manual", "ref": R6, "x": 1}, {"tipo": "otro", "ref": R6},
+                 {"tipo": "proceso", "ref": "PR1"}, {"tipo": "manual", "ref": 3}, {"tipo": "manual", "ref": "d9:no"},
+                 {"tipo": "manual", "ref": R3},          # existe, pero no es una candidata: no vale lo que mande el cliente
+                 {"tipo": "descripcion", "ref": "D"}, {"tipo": "ficha", "ref": "ia"}):
+        assert vh.agregar_origen(f, malo, p) is None
+    lleno = parcial(TEXTO_F, "firmas electrónicas", [o(R2), o(R1), o(R3)])
+    assert vh.agregar_origen(lleno, bueno, p) is None                                          # ORIGENES_MAX = 3: no entra, la salida es corregir
+    assert len(lleno["origenes"]) == 3
+
+
+def test_el_almacen_agrega_el_origen_con_la_funcion_del_perfil(basedb):
+    from agentes.redactor_base_almacen import agregar_items, crear, filas_de, finalizar, tomar_siguiente
+    kw = dict(clave="k" * 64, huella_fuentes="h" * 64, modo="nuevo", base_rev=None, modelo="m", versiones={}, plan=[{"id": "T01"}], estimado_usd=0.1,
+              techo_usd=1.0, usuario="adm")
+    tid = crear(basedb, "P1", tipo="HLRA", **kw)
+    tomar_siguiente(basedb, "d")
+    agregar_items(basedb, tid, "P1", "T01", [{"clase": "funcion", "grupo": "G", "texto": TEXTO_F, "origenes": [o(R2)],
+                                              "campos": {"impacto": "x", "criticidad_propuesta": "ALTO", "verif_oq": "Sí"}}], "d")
+    (fid,) = [x["id"] for x in filas_de(basedb, tid)]
+    p = paquete_con_firmas()
+    visto = vi._san(TEXTO_F)
+    i = visto.index("firmas electrónicas")
+    assert ba.guardar_veredictos(basedb, redactor_perfil_hlra.PERFIL, tid, "P1",
+                                 {fid: {"v": "parcial", "m": "termino_de_otra_fuente", "f": [[i, i + 19]], "c": None, "th": vh.hash_texto(visto), "vv": "x"}}, "d")
+    finalizar(basedb, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    P = redactor_perfil_hlra.PERFIL
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.decidir_verificacion(basedb, P, "P1", tid, fid, "confirmar_fuente", "ana", origen={"tipo": "manual", "ref": R3}, paquete=p)
+    assert e.value.razon == "origen"
+    ba.decidir_verificacion(basedb, P, "P1", tid, fid, "confirmar_fuente", "ana", origen={"tipo": "manual", "ref": R6}, paquete=p)
+    f = filas_de(basedb, tid)[0]
+    assert f["origenes"] == [o(R2), o(R6)] and f["confirmado"]["_verif"]["d"]["salida"] == "confirmar_fuente"

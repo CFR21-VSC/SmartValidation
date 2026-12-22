@@ -62,6 +62,76 @@ def items(filas: list, paquete: dict) -> list:
             for f in filas if f.get("clase") in CLASES]
 
 
+# ── Correccion propuesta por el codigo: la fuente candidata ──────────────────────────────────────────────────────────────
+
+CANDIDATAS_MAX = 3
+_FICHA_ROTULO = {"identificacion": "identificación", "proveedor": "proveedor", "instalacion": "instalación", "ia": "IA",
+                 "mantenimiento": "estado de validación", "roles_usuarios": "roles", "interfaces": "interfaces", "procesos": "procesos"}
+
+
+def _fragmentos(fila: dict) -> list:
+    """Los fragmentos que el verificador marco, leidos del texto tal como lo vio (solo si el texto no cambio desde entonces)."""
+    v = (fila.get("confirmado") or {}).get("_verif")
+    if not isinstance(v, dict) or v.get("v") not in ("parcial", "no_sostenido") or not v.get("f"):
+        return []
+    visto = texto_visto(fila)
+    if v.get("th") != hash_texto(visto):
+        return []
+    return [visto[i:f] for i, f in v["f"] if isinstance(i, int) and isinstance(f, int) and 0 <= i < f <= len(visto)]
+
+
+def _rotulo(origen: dict, paquete: dict) -> str:
+    if origen["tipo"] == "manual":
+        d, i = um._por_ref(paquete)[origen["ref"]]
+        return f"{d['codigo']}: {i.get('nombre') or origen['ref']}"
+    if origen["tipo"] == "ficha":
+        grupo = origen["ref"].partition(".")[0]
+        return "Ficha: " + _FICHA_ROTULO.get(grupo, grupo)
+    return "Descripción del sistema"
+
+
+def _existe(origen: dict, paquete: dict) -> bool:
+    """El origen existe en el paquete (mismo criterio que la verificacion de lo que escribe el modelo)."""
+    if origen["tipo"] == "manual":
+        return origen["ref"] in um._por_ref(paquete)
+    if origen["tipo"] == "ficha":
+        return um._valor_ficha(paquete.get("ficha") or {}, origen["ref"]) is not None
+    return origen["tipo"] == "descripcion" and origen["ref"] == "D"
+
+
+def candidatas(fila: dict, paquete: dict) -> list:
+    """Hasta tres fuentes del paquete a las que pertenece el termino que el verificador marco (el termino de un item que otra fuente
+    trae y ninguna de las que cita): [{"tipo", "ref", "rotulo"}]. Solo propone si el termino esta en una o dos fuentes; si esta en
+    muchas es de uso corriente y no se propone nada. Una brecha solo cita items de manual. Sin fragmento marcado, o si el texto cambio
+    desde la verificacion, no hay candidatas (la salida es corregir o quitar)."""
+    try:
+        origenes = [o_ for o_ in fila.get("origenes") or [] if isinstance(o_, dict)]
+        vistos = {(o_.get("tipo"), o_.get("ref")) for o_ in origenes}
+        out = []
+        for frag in _fragmentos(fila):
+            sumar, _ambiguo = mod.elementos_de_otra_fuente(frag, origenes, paquete)
+            for tipo, ref in sumar:
+                o_ = {"tipo": tipo, "ref": "D" if tipo == "descripcion" else ref}
+                if (o_["tipo"], o_["ref"]) in vistos or (fila.get("clase") == "brecha" and tipo != "manual") or not _existe(o_, paquete):
+                    continue
+                vistos.add((o_["tipo"], o_["ref"]))
+                out.append({**o_, "rotulo": _rotulo(o_, paquete)})
+        return out[:CANDIDATAS_MAX]
+    except Exception:
+        return []
+
+
+def agregar_origen(fila: dict, origen, paquete: dict):
+    """Los origenes del item con la fuente elegida sumada, o None si no vale: tiene que ser una de las candidatas que calcula el codigo
+    (no lo que mande el cliente), existir en el paquete, ser de un tipo valido y no pasar de ORIGENES_MAX."""
+    if not isinstance(origen, dict) or set(origen) != {"tipo", "ref"} or origen["tipo"] not in mod.TIPOS_ORIGEN or not isinstance(origen["ref"], str):
+        return None
+    if not _existe(origen, paquete) or not any(c["tipo"] == origen["tipo"] and c["ref"] == origen["ref"] for c in candidatas(fila, paquete)):
+        return None
+    nuevos = [dict(x) for x in fila.get("origenes") or []] + [{"tipo": origen["tipo"], "ref": origen["ref"]}]
+    return nuevos if mod._forma_origenes(nuevos) else None
+
+
 def es_inferida(fila: dict, paquete: dict) -> bool:
     """Una brecha es inferida cuando no esta declarada en las fuentes que cita (la decide el codigo, nunca el modelo). Las demas clases
     no se preguntan. Sin paquete no se sabe: se pregunta."""
@@ -90,4 +160,5 @@ def dependientes(fila: dict, filas: list) -> list:
 
 
 VERIFICACION = Verificacion(agente=AGENTE, clases=CLASES, items=items, dependientes=dependientes, es_inferida=es_inferida,
+                            candidatas=candidatas, agregar_origen=agregar_origen,
                             tipico=TIPICO, maximo=MAXIMO)
