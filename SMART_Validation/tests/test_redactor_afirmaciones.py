@@ -68,3 +68,26 @@ def test_las_instrucciones_de_los_tres_redactores_traen_la_regla_de_terminos_con
     for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
         t = m.texto_sistema()
         assert "tiene que estar en la fuente que citás" in t and "siglas, palabras en mayúsculas, números con unidad" in t
+
+
+# ── 2.4: «no debe» no es un control del sistema ──────────────────────────────────────────────────────────────────
+def test_un_control_del_sistema_que_la_fuente_no_dice_es_hallazgo():
+    fuente = "El analista no debe modificar los resultados una vez firmados."
+    assert af.control_sin_fuente("Impedir que el analista modifique los resultados firmados", fuente)
+    assert af.control_sin_fuente("Bloquear la edición de resultados firmados", fuente)
+    assert af.control_sin_fuente("Restringir la modificación de resultados a los supervisores", fuente)
+    assert not af.control_sin_fuente("Registrar la firma de los resultados", fuente)
+    assert not af.control_sin_fuente("Impedir la modificación de resultados firmados", "El sistema impide modificar resultados firmados.")
+    assert not af.control_sin_fuente("Bloquear la cuenta tras 5 intentos", "La cuenta se bloquea tras 5 intentos fallidos.")
+
+
+def test_hallazgos_de_controles_por_item_con_su_id_y_sin_texto():
+    ctx = {"paquete": {}, "ids": {"a": "URS-011"}, "items": [{"id": "a", "texto": "Impedir la edición de resultados firmados", "estado": "aceptado"},
+                                                               {"id": "b", "texto": "Registrar la firma", "estado": "aceptado"}]}
+    assert af.hallazgos_de_controles(ctx, lambda it, p: "El analista no debe editar resultados.") == [("control_sin_fuente", "URS-011")]
+
+
+def test_las_instrucciones_de_los_tres_redactores_separan_la_regla_para_la_persona_del_control_del_sistema():
+    from agentes import redactor_frs_modelo, redactor_hlra_modelo, redactor_urs_modelo
+    for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
+        assert "«no debe»" in m.texto_sistema() and "lo impide, lo bloquea o lo restringe" in m.texto_sistema()

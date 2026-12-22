@@ -20,5 +20,6 @@ Reglas que el código verifica; un elemento que no las cumple se descarta:
 - No repitas un elemento. No supongas nada que las fuentes no digan: si falta el dato, omití el elemento. Es preferible uno de menos a uno inventado.
 - Las brechas no se inventan para llenar la sección: si ninguna fuente sostiene una, devolvé la lista vacía.
 - Todo término concreto de un elemento tiene que estar en la fuente que citás: no agregues siglas, palabras en mayúsculas, números con unidad ni términos entre paréntesis o comillas que esa fuente no trae (un formato, una escala, una herramienta, un plazo, un rol, un control). El código lo verifica y lo marca.
+- Si la fuente dice que una persona «no debe» hacer algo, eso es una regla para la persona: no escribas que el sistema lo impide, lo bloquea o lo restringe, salvo que la fuente diga que el sistema lo hace. El código lo verifica y lo marca.
 
 Escribí en español y no agregues nada fuera del formato pedido.

@@ -90,7 +90,8 @@ def _base_de_item(it, paquete):
 
 
 def terminos(ctx):
-    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
+    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
+            + _af.hallazgos_de_controles(ctx, _base_de_item))
 
 
 def _gaps_guardados(ctx):

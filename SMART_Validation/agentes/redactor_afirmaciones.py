@@ -111,3 +111,28 @@ def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: ()) -> lis
             donde = (ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}"
             out.append((CODIGO_TERMINO, str(donde)))
     return out
+
+
+# ── «No debe» (regla para la persona) no es un control del sistema ────────────────────────────────────────────────────────────
+CODIGO_CONTROL = "control_sin_fuente"
+_RE_CONTROL = re.compile(r"\b(?:impid\w*|imped\w*|bloque\w*|restring\w*|restrinj\w*|restric\w*|prohib\w*|inhabilit\w*)")
+
+
+def control_sin_fuente(texto, base) -> bool:
+    """¿El texto dice que el sistema impide, bloquea, restringe o prohibe algo y ninguna de esas ideas figura en la fuente? (Si la fuente
+    solo dice que una persona «no debe» hacerlo, convertirlo en un control del sistema es agregar algo que la fuente no trae)."""
+    return bool(_RE_CONTROL.search(norm(texto))) and not _RE_CONTROL.search(norm(base))
+
+
+def hallazgos_de_controles(ctx, base_de) -> list:
+    out = []
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        try:
+            base = base_de(it, ctx["paquete"])
+        except Exception:          # noqa: BLE001
+            continue
+        if control_sin_fuente(it["texto"], base):
+            out.append((CODIGO_CONTROL, str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}")))
+    return out

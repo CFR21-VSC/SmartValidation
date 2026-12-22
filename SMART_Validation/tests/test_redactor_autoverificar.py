@@ -692,3 +692,11 @@ def test_la_base_de_cada_tipo_se_arma_con_el_texto_de_las_fuentes_que_cita():
     it = {"origenes": [{"tipo": "manual", "ref": ref}], "campos": {"urs_origen": []}}
     assert isinstance(ua._base_de_item(it, pq), str) and ua._base_de_item(it, pq).strip()
     assert isinstance(ua._base_de_item({"origenes": [{"tipo": "manual", "ref": "no-existe"}]}, pq), str)     # un origen ilegible no rompe
+
+
+def test_control_sin_fuente_en_un_item_del_hlra_es_hallazgo_cerrado():
+    import test_redactor_hlra_documento as th
+    it = th.funcion(31, "Edición de resultados")
+    it.update(texto="El sistema impide que el analista edite resultados firmados", origenes=[{"tipo": "descripcion", "ref": "D"}])
+    hs = [h for h in H.verificar(H.caso_hlra(th.items_base(1) + [it])) if h["codigo"] == "control_sin_fuente"]
+    assert len(hs) == 1 and re.fullmatch(r"FC-\d{2}", hs[0]["donde"])
