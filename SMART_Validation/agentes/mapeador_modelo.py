@@ -399,6 +399,7 @@ def _aplicar_inner(mapa, op, ctx, alias):
         for f in otro["funciones"]:
             if all(f["id"] != g["id"] for g in paso["funciones"]):
                 paso["funciones"].append(f)
+        retirar(mapa, otro, motivo="reemplazado", rev_base=ctx.get("rev_base", 0), reemplazado_por=[pid])
         mapa["pasos"] = [p for p in mapa["pasos"] if p["id"] != otro_id]
         _redirigir(mapa, otro_id, pid)
         for k, v in alias.items():
@@ -1093,6 +1094,12 @@ def deshacer_cambio(mapa, cambio_id) -> dict:
             pasos.insert(min(snap[i]["indice"], len(pasos)), copy.deepcopy(snap[i]["paso"]))
         nuevo["pasos"] = pasos
         nuevo["conexiones"] = conex + copy.deepcopy(r["conexiones"])
+        if nuevo.get("retirados"):                  # deshacer una union devuelve el paso: deja de estar retirado (un id no esta presente y retirado)
+            quedan = [x for x in nuevo["retirados"] if x["id"] not in ids]
+            if quedan:
+                nuevo["retirados"] = quedan
+            else:
+                nuevo.pop("retirados")
         if r.get("con_inicio"):
             nuevo["inicio"] = r["inicio"]
         _validar_o_error(mapa, nuevo)

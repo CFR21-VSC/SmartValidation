@@ -868,3 +868,15 @@ def test_el_modelo_no_puede_mover():
     m = _lineal(4)
     n, r = aplicar(m, [op(op="mover_paso", paso="P2", despues_de="P3")], respuesta="x")
     assert r["aplicadas"] == 0 and r["descartadas"] == {"operacion": 1} and n == m
+
+
+# ── Unir dos pasos deja el eliminado en «retirados» ────────────────────────────────────────────────────────────
+def test_unir_pasos_registra_el_paso_eliminado_como_retirado_sin_texto():
+    m = _linea(3)
+    n, r = mm.aplicar_operaciones(m, [{"op": "unir_pasos", "paso": "P1", "paso_b": "P2"}], autoridad="persona", rev_base=4)
+    assert r["aplicadas"] == 1 and [p["id"] for p in n["pasos"]] == ["P1", "P3"]
+    (ret,) = n["retirados"]
+    assert ret["id"] == "P2" and ret["rev_base"] == 4 and ret["motivo"] == "reemplazado" and ret["reemplazado_por"] == ["P1"]
+    assert len(ret["huella"]) == 64 and mm.valido(n)
+    assert "Paso 2" not in str(n["retirados"])                       # nunca el texto
+    assert "P2" in mm.ids_usados(n) and mm.sig_id_seguro(n) >= 4     # el id no se vuelve a asignar

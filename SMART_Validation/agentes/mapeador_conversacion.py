@@ -12,7 +12,7 @@ from . import mapeador_modelo as mm
 
 AGENTE = "mapeador"
 VERSION_INSTRUCCIONES = "MAPI-INS-0.1"
-VERSION_VERIFICACION = "MAPI-VER-0.1"
+VERSION_VERIFICACION = "MAPI-VER-0.2"
 NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
 CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
