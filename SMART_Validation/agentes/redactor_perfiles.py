@@ -3,7 +3,7 @@ traducen a `tipo_no_disponible`)."""
 import threading
 
 from . import config
-from .redactor_base_perfil import (DECISIONES_CONOCIDAS, RE_NOMBRE_CAMPO, TEXTO_MAX_TOPE, TIPOS, CampoConfirmar, Perfil)
+from .redactor_base_perfil import (DECISIONES_CONOCIDAS, RE_NOMBRE_CAMPO, TEXTO_MAX_TOPE, TIPOS, CampoConfirmar, Perfil, Verificacion)
 
 _PERFILES: dict = {}
 _cerrojo = threading.Lock()
@@ -28,6 +28,10 @@ def _validar(perfil) -> None:
                 not isinstance(c, str) or not isinstance(r, tuple) or len(r) != 2 or any(isinstance(n, bool) or not isinstance(n, int) for n in r)
                 or not 1 <= r[0] <= r[1] <= TEXTO_MAX_TOPE for c, r in perfil.largos.items()):
             raise ValueError("largos")
+    v = perfil.verificacion
+    if v is not None and (not isinstance(v, Verificacion) or v.agente not in config.AGENTES_VERIFICABLES
+                          or not isinstance(v.clases, tuple) or not v.clases):
+        raise ValueError("verificacion")
     campos = list(perfil.campos_item)
     try:
         campos += list(perfil.campos_documento({}))

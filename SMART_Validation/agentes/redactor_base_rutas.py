@@ -220,6 +220,19 @@ def habilitado(S, tipo="URS") -> bool:
     return bool(config.redactor_habilitado(S.config._IS_PROD, tipo) and alm.tabla_disponible())
 
 
+def habilitada_verificacion(S, perfil) -> bool:
+    """Segunda lectura de los items: el tipo tiene que declararla (perfil.verificacion), estar habilitado y el interruptor del verificador
+    tiene que estar encendido para su agente (VERIFICADOR_HABILITADO + VERIFICADOR_AGENTES; apagado en produccion por defecto).
+    Falla cerrada: cualquier duda apaga."""
+    v = getattr(perfil, "verificacion", None)
+    if v is None:
+        return False
+    try:
+        return bool(habilitado(S, perfil.tipo) and config.verificador_agente_habilitado(S.config._IS_PROD, v.agente))
+    except Exception:
+        return False
+
+
 def activo(S, tipo="URS") -> bool:
     """Lo que ve la interfaz: agentes encendidos + interruptor + tablas."""
     return bool(S._agentes_encendidos() and habilitado(S, tipo))

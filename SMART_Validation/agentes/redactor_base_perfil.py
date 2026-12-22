@@ -82,6 +82,27 @@ class CampoConfirmar:
                 "minimo": self.minimo, "maximo": self.maximo, "clases": list(self.clases), "multiple": self.multiple}
 
 
+@dataclass(frozen=True)
+class Verificacion:
+    """Lo que un tipo de documento aporta a la segunda lectura de sus items (el verificador interno). Funciones puras, sin base ni red.
+    `agente`: nombre del interruptor (config.AGENTES_VERIFICABLES). `clases`: las clases de item que se verifican (el resto lo arma el
+    codigo con plantilla). `items(filas, paquete) -> [{"fila_id", "texto", "fuentes": [str]}]`: solo filas de `clases`; la fila que no
+    se puede armar (sin fuentes) sale con `fuentes` vacio y la base la deja sin verificar. `dependientes(fila, filas) -> [fila_id]`:
+    filas que dependen de esta y se descartan con ella. `es_inferida(fila, paquete) -> bool`: la brecha la dedujo el modelo y no
+    esta declarada en las fuentes (se pregunta). `candidatas(fila, paquete) -> [{"tipo","ref","rotulo"}]` y
+    `agregar_origen(fila, origen, paquete) -> [origenes]|None`: la correccion que propone el codigo. `tipico`/`maximo`: items por
+    documento para el estimado y para el techo."""
+    agente: str
+    clases: tuple
+    items: Callable
+    dependientes: Callable = lambda fila, filas: []
+    es_inferida: Callable = lambda fila, paquete: False
+    candidatas: Callable = lambda fila, paquete: []
+    agregar_origen: Callable = lambda fila, origen, paquete: None
+    tipico: int = 20
+    maximo: int = 60
+
+
 _TODAS = {"3": "si", "4": "si", "5": "si"}
 MATRIZ_APLICA = {"URS": dict(_TODAS), "HLRA": dict(_TODAS), "RA": dict(_TODAS), "IRA": dict(_TODAS),
                  "FRS": {"3": "no", "4": "si", "5": "si"}, "DS": {"3": "no", "4": "opcional", "5": "si"}}
@@ -172,4 +193,5 @@ class Perfil:
     versiones_vigentes: Callable = _ninguno    # () -> {"instrucciones": {...}, "verificacion": {...}}
     avisos_cruzados: object = None         # callable(meta {tipo: {rev,estado,actualizado_en}|None|{ambiguo}}) -> [codigos]; mira documento + vecinos
     autoverificacion: object = None        # Declaracion de redactor_base_autoverificar: lo que este tipo aporta a la autoverificacion (None = solo las genericas)
+    verificacion: object = None            # Verificacion: lo que este tipo aporta a la segunda lectura de items (None = no se verifica)
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

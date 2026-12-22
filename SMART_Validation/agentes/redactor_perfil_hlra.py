@@ -10,7 +10,7 @@ Item canonico por clase (campos propuestos por el modelo; `confirmado` lo fija l
 La severidad de cada brecha y la criticidad de cada proceso y de cada funcion las fija la persona: sin ellas el guardado no sigue.
 """
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
-from . import redactor_hlra_autoverificar as autov, redactor_urs_documento as udoc
+from . import redactor_hlra_autoverificar as autov, redactor_urs_documento as udoc, redactor_verif_hlra as vh
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "HLRA"
@@ -165,4 +165,4 @@ PERFIL = Perfil(
     esquema_calificado=lambda: mod.esquema_salida(True), mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, autoverificacion=autov.DECLARACION, meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, autoverificacion=autov.DECLARACION, verificacion=vh.VERIFICACION, meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
