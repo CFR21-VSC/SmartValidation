@@ -1080,11 +1080,13 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
                     or _fuera_por_decision(f["confirmado"])):
                 raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
     t_ahora, n = _ahora(), 0
+    todas = filas_de(db, trabajo_id) if decision == "pendiente" else []
     for f in filas:
         if decision == "pendiente":
             cur = db.execute("UPDATE redactor_items SET estado = 'propuesto', texto_editado = NULL, confirmado_json = ?, "
                              "decidido_por = NULL, decidido_en = NULL WHERE id = ? AND trabajo_id = ?",
                              (_json(_conservar_marcas(f["confirmado"])), f["id"], trabajo_id))
+            _restaurar(db, trabajo_id, f["id"], todas)      # lo que se descarto por arrastre de este item vuelve con el
         elif decision == "descartar":
             cur = db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
                              "WHERE id = ? AND trabajo_id = ?",

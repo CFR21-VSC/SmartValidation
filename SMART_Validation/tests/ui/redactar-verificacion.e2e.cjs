@@ -132,6 +132,12 @@ async function elegirYAceptar(art) {
     await brecha2.locator('button[aria-label^="Sí"]').click();
     await p.waitForFunction(() => !document.querySelector('.sv-redactor-req[data-req] .sv-verif-pregunta[data-pregunta="no"]'), null, { timeout: 15000 });
     ok((await filaDe(p, 'Respaldo sin evidencia').locator('.sv-pildora:text-is("Descartado")').count()) === 1, '1. responder «Sí» (ya está resuelto) descarta la brecha');
+    // lo que se arrastró con la brecha dice de qué depende y no queda sin explicación (M2)
+    const arrastradas = p.locator('details[data-panel="descartados-2l"]');
+    await arrastradas.waitFor({ timeout: 15000 });
+    const txtArr = await arrastradas.textContent();
+    ok(/Se descartó junto con «El manual no describe/.test(txtArr) && (await arrastradas.locator('button:text-is("Recuperar")').count()) === 0,
+      '1. la viñeta arrastrada dice de qué ítem depende y no ofrece un botón que no corresponde: ' + txtArr.replace(/\s+/g, ' ').slice(0, 160));
     // la confirmación con una fuente que el servidor no calculó se rechaza con un mensaje claro y el ítem queda igual
     const otro = filaDe(p, 'Registro de muestras y control de acceso');
     ok((await otro.locator('[data-verif-decision]').count()) === 1, '1. el ítem decidido sigue mostrando su decisión');

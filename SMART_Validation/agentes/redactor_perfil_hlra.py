@@ -118,6 +118,9 @@ def fila_publica(item: dict, paquete) -> dict:
         fila["verif"] = verif
     if pregunta is not None:
         fila["pregunta"] = pregunta
+    cascada = ((item.get("confirmado") or {}).get("_verif") or {}).get("cascada_de")
+    if isinstance(cascada, str) and item.get("estado") == "descartado":
+        fila["cascada_de"] = cascada      # se descarto junto con otro item: la pantalla dice de cual y su salida es la de ese item
     return fila
 
 

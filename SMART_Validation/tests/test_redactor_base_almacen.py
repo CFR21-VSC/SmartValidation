@@ -548,3 +548,14 @@ def test_la_tabla_no_cambia_y_la_huella_ve_la_decision(db, con):
     h = ba.huella_revision(db, PERFIL_V, tid)
     ba.decidir_verificacion(db, PERFIL_V, "P1", tid, por["funcion"], "guardar_igual", "ana")
     assert ba.huella_revision(db, PERFIL_V, tid) != h
+
+
+def test_m2_volver_a_pendiente_el_origen_quitado_restaura_lo_que_se_arrastro(db):
+    tid, por = sembrar_en_curso(db)
+    ba.guardar_veredictos(db, PERFIL_V, tid, "P1", {por["funcion"]: veredicto("parcial", "valor_distinto", [(0, 8)])}, "d")
+    terminar(db, tid)
+    assert ba.decidir_verificacion(db, PERFIL_V, "P1", tid, por["funcion"], "quitar", "ana")["estado"] == "descartado"
+    assert fila_de(db, tid, por["estrategia"])["estado"] == "descartado"
+    assert ba.decidir(db, PERFIL_V, "P1", tid, [por["funcion"]], {"decision": "pendiente"}, "ana") == 1
+    assert fila_de(db, tid, por["funcion"])["estado"] == "propuesto" and fila_de(db, tid, por["estrategia"])["estado"] == "propuesto"
+    assert "cascada_de" not in fila_de(db, tid, por["estrategia"])["confirmado"].get("_verif", {})

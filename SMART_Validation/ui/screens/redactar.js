@@ -908,7 +908,8 @@ export async function renderRedactar(ctx) {
   // Lo que la segunda lectura dejó fuera (con su motivo y «Recuperar») y las brechas que quedaron en «no sé» (con la pregunta, para volver a responderla).
   function panelesAparte() {
     const f = F(), lista = f.prop.descartados2l || [];
-    const fuera = lista.filter((x) => x.verif && x.verif.fuera === true);
+    const dependeDe = (x) => (typeof x.cascada_de === 'string' ? x.cascada_de : (x.verif && typeof x.verif.cascada_de === 'string' ? x.verif.cascada_de : null));
+    const fuera = lista.filter((x) => (x.verif && x.verif.fuera === true) || dependeDe(x));
     const sinConfirmar = lista.filter((x) => x.pregunta && x.pregunta.resp === 'no_se' && !(x.verif && x.verif.fuera));
     const out = [];
     const bt = (fl, texto, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'), disabled: S.ocupado, 'aria-label': texto + ': ' + fl.texto,
@@ -917,12 +918,13 @@ export async function renderRedactar(ctx) {
       out.push(el('details', { class: 'sv-redactor-detalles sv-verif-aparte', dataset: { panel: 'descartados-2l' }, open: f.abrirAparte === 'fuera' },
         el('summary', null, 'Descartados por la segunda lectura (' + fuera.length + ')'),
         el('ul', { class: 'sv-redactor-lista' }, fuera.map((fl) => {
-          const ev = estadoVerif(fl);
+          const dep = dependeDe(fl);
+          const origen = dep ? [...(f.prop.filas || []), ...lista].find((o) => o.id === dep) : null;
           return el('li', { dataset: { req: fl.id } },
             el('p', { class: 'sv-redactor-req__texto' }, fl.texto),
-            el('p', { class: 'sv-sub' }, fl.verif.cascada_de ? 'Se descartó junto con el ítem del que depende.' : ev.motivo),
+            el('p', { class: 'sv-sub' }, dep ? 'Se descartó junto con ' + (origen ? '«' + origen.texto + '»' : 'el ítem del que depende') + '. Vuelve cuando ese ítem vuelve a pendiente o se recupera.' : estadoVerif(fl).motivo),
             f.errorFila && f.errorFila.id === fl.id ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto) : null,
-            fl.verif.cascada_de ? null : bt(fl, 'Recuperar', () => { f.abrirAparte = 'fuera'; decidirVerif(fl, 'recuperar', null, 'aparte-' + fl.id + '-Recuperar'); }));
+            dep ? null : bt(fl, 'Recuperar', () => { f.abrirAparte = 'fuera'; decidirVerif(fl, 'recuperar', null, 'aparte-' + fl.id + '-Recuperar'); }));
         }))));
     }
     if (sinConfirmar.length) {

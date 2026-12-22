@@ -541,3 +541,18 @@ def test_m1_un_veredicto_sobre_un_texto_que_cambio_no_vale_y_se_vuelve_a_verific
     inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
     assert inc["verif"]["desactualizado"] is False and inc["estado"] == "editado"
     assert _guardar(srv_v, pid, tid, len(filas_)).status_code == 200
+
+
+def test_m2_las_vinetas_arrastradas_dicen_de_que_dependen_y_vuelven_cuando_su_origen_vuelve_a_pendiente(srv_v):
+    pid, tid = hecho(srv_v)
+    br = por_clase(srv_v, pid, tid, "brecha")[0]
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_si").status_code == 200
+    vinetas = [f for f in propuesta(srv_v, pid, tid)["filas"] if f["clase"] == "estrategia" and f["estado"] == "descartado"]
+    assert len(vinetas) == 1 and vinetas[0]["cascada_de"] == br["id"]            # la pantalla sabe de que item depende
+    assert vinetas[0]["id"] in [f["id"] for f in propuesta(srv_v, pid, tid)["descartados_2l"]]
+    # el origen vuelve a pendiente (no responde «no»): lo que se arrastro con el vuelve tambien
+    r = decidir(srv_v, pid, tid, [br["id"]], "pendiente")
+    assert r.status_code == 200, r.text
+    estados = {f["id"]: f["estado"] for f in propuesta(srv_v, pid, tid)["filas"]}
+    assert estados[br["id"]] == "propuesto" and estados[vinetas[0]["id"]] == "propuesto"
+    assert "cascada_de" not in next(f for f in propuesta(srv_v, pid, tid)["filas"] if f["id"] == vinetas[0]["id"])
