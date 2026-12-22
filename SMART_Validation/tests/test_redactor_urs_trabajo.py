@@ -345,3 +345,16 @@ def test_repetido_de_una_fila_viva_sigue_siendo_duplicado(tmp):
     m.reencolar()
     assert m.t.procesar_cola() == 1
     assert [f["tanda"] for f in al.filas_de(m.db, m.tid)] == ["T01"]
+
+
+def test_una_tanda_con_todo_descartado_no_queda_como_redactada_en_silencio(tmp):
+    """La tanda 2 devolvio un item y la pasada global lo descarto (repetido): el progreso lo marca y el resumen lo expone."""
+    from agentes import redactor_base_rutas as rr
+    repetido = salida_ok("T01")
+    t2 = salida_ok("T02")
+    t2["requisitos"][0]["texto"] = repetido["requisitos"][0]["texto"]
+    m = Mundo(tmp, [repetido, t2, salida_ok("T03")], plan=tandas())
+    assert m.t.ejecutar(m.crear_en_curso()) == "listo"
+    t = al.obtener(m.db, P, m.tid)
+    assert [bool(p.get("sin_aceptados")) for p in t["progreso"]] == [False, True, False]
+    assert [bool(p["sin_aceptados"]) for p in rr.resumen(t)["progreso"]] == [False, True, False]

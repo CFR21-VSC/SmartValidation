@@ -249,7 +249,8 @@ def resumen(t: dict) -> dict:
     activo_ = t["estado"] in alm.ACTIVOS
     guardado = t["guardado_en"] is not None
     prog = [{"tanda": p.get("tanda"), "resultado": p.get("resultado"), "requisitos": p.get("requisitos", 0),
-             "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error")}
+             "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
+             "sin_aceptados": bool(p.get("sin_aceptados"))}
             for p in t["progreso"]]
     return {"id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
             "cancelando": bool(t["cancelar"]) and t["estado"] == "en_curso",

@@ -302,7 +302,8 @@ class Trabajador:
                 descartados[motivo] = descartados.get(motivo, 0) + k
             progreso.append({"tanda": tanda["id"], "resultado": res["resultado"], "requisitos": len(res["items"]),
                              "descartados": dict(res["descartados"]), "costo_usd": round(costo, 6),
-                             "intentos": res["uso"].get("intentos", 0), "error": None if ok else cod})
+                             "intentos": res["uso"].get("intentos", 0), "error": None if ok else cod,
+                             "sin_aceptados": bool(ok and not res["items"] and sum(res["descartados"].values()) > 0)})   # devolvio items y se descartaron todos: no pasa en silencio
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if not alm.agregar_items(db, tid, pid, tanda["id"], items, self._duenio):

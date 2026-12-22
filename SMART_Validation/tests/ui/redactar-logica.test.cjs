@@ -355,6 +355,10 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(L.descartesPorMotivo({ punto_sin_dos_fuentes: 1 }).map((x) => x.texto), ['punto abierto con menos de dos fuentes distintas']);
     assert.deepStrictEqual(L.descartesPorMotivo({ juicio_de_aptitud: 1 }).map((x) => x.texto), ['afirmaba viabilidad o aptitud, o recomendaba']);
   });
+  caso('una tanda con todo descartado se muestra como tal y no como redactada', () => {
+    assert.strictEqual(L.resumenTanda({ tanda: 'T09', resultado: 'redactado', requisitos: 0, sin_aceptados: true, descartados: { tema: 2, cifra_sin_origen: 1 } }), 'T09: sin elementos aceptados (3 descartados)');
+    assert.strictEqual(L.resumenTanda({ tanda: 'T09', resultado: 'redactado', requisitos: 0, sin_aceptados: false, descartados: {} }), 'T09: redactada (0 requisitos)');
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

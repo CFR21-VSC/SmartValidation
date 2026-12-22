@@ -161,7 +161,12 @@ export function resumenTanda(p) {
   const r = p && p.resultado;
   const t = r === 'redactado' ? 'redactada' : r === 'error' ? 'con error' : r === 'tope' ? 'frenada por el tope' : r ? 'sin redactar' : 'pendiente';
   const n = Number.isInteger(p && p.requisitos) ? p.requisitos : 0;
-  return (typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda') + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
+  const nombre = typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda';
+  if (r === 'redactado' && p.sin_aceptados === true) {         // el modelo devolvió elementos y el verificador los descartó a todos
+    const d = p.descartados && typeof p.descartados === 'object' ? Object.values(p.descartados).reduce((a, k) => a + (Number.isInteger(k) ? k : 0), 0) : 0;
+    return nombre + ': sin elementos aceptados (' + d + (d === 1 ? ' descartado)' : ' descartados)');
+  }
+  return nombre + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
 }
 
 export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA' };
