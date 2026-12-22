@@ -19,7 +19,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from . import gasto_proyecto
+from . import gasto_proyecto, verificador_items as vi
 from .lector_lecturas import ErrorLectura, _es_violacion_unica, tope_usd  # noqa: F401  (tope_usd: mismo tope del proyecto)
 from .redactor_base_perfil import TIPOS
 
@@ -28,6 +28,8 @@ ESTADOS = ("en_cola", "en_curso", "listo", "parcial", "tope", "error", "cancelad
 ACTIVOS = ("en_cola", "en_curso")
 CONTINUABLES = ("parcial", "tope", "error")
 ESTADOS_ITEM = ("propuesto", "aceptado", "editado", "descartado", "fuera_alcance")
+CLAVES_RESERVADAS = ("_verif", "_pregunta")      # dentro de confirmado_json: la segunda lectura y la pregunta de una brecha inferida
+DECIDE_SEGUNDA_LECTURA = "segunda_lectura"       # `decidido_por` de lo que descarta la segunda lectura
 MODOS = ("nuevo", "agregar")
 VENCE_EN_CURSO_S = 3600            # un trabajo en_curso sin latido en una hora se da por colgado
 VENCE_RESERVA_S = 900              # una reserva abierta sin renovarse en 15 minutos se cierra cobrando la reserva
@@ -393,14 +395,18 @@ def buscar_por_clave(db, project_id, tipo: str, clave: str, estados: tuple):
     return None if f is None else _fila(f)
 
 
-def reencolar(db, project_id, trabajo_id, usuario=None, techo_usd=None) -> bool:
-    """parcial/tope/error -> en_cola (reanudar). False si ya no estaba en ese estado; violacion de unicidad si hay otro activo."""
+def reencolar(db, project_id, trabajo_id, usuario=None, techo_usd=None, desde=("parcial", "tope", "error")) -> bool:
+    """Estados continuables (por defecto parcial/tope/error) -> en_cola (reanudar). `desde` puede sumar 'listo' (verificar lo pendiente
+    de un trabajo que ya termino). False si ya no estaba en uno de esos estados; violacion de unicidad si hay otro activo."""
+    if not isinstance(desde, tuple) or not desde or any(e not in ("parcial", "tope", "error", "listo") for e in desde):
+        raise ValueError("desde")
+    marcas = ", ".join("?" for _ in desde)
     try:
         cur = db.execute(
             "UPDATE redactor_trabajos SET estado = 'en_cola', cancelar = 0, error_codigo = NULL, terminado_en = NULL, "
             "duenio = NULL, reanudado_por = COALESCE(?, reanudado_por), techo_usd = COALESCE(?, techo_usd), actualizado_en = ? "
-            "WHERE id = ? AND project_id = ? AND estado IN ('parcial', 'tope', 'error') AND guardado_en IS NULL",
-            (usuario, None if techo_usd is None else float(techo_usd), _ahora(), trabajo_id, project_id))
+            f"WHERE id = ? AND project_id = ? AND estado IN ({marcas}) AND guardado_en IS NULL",
+            (usuario, None if techo_usd is None else float(techo_usd), _ahora(), trabajo_id, project_id) + desde)
     except Exception as exc:
         if not _es_violacion_unica(exc):
             raise
@@ -525,9 +531,18 @@ def guardar_propuesta_documento(db, trabajo_id, datos: dict, duenio=None) -> boo
 
 # ── Items ───────────────────────────────────────────────────────────────────
 
+def _marcas_validas(marcas) -> dict:
+    """Las marcas que un item puede traer al insertarse: solo claves reservadas (con guion bajo inicial; nunca chocan con un campo
+    confirmable) y de objeto cerrado. Lo demas se ignora."""
+    if not isinstance(marcas, dict):
+        return {}
+    return {k: v for k, v in marcas.items() if isinstance(k, str) and k.startswith("_") and k in CLAVES_RESERVADAS and isinstance(v, dict)}
+
+
 def agregar_items(db, trabajo_id, project_id, tanda_id: str, items: list, duenio=None) -> bool:
     """Guarda los items verificados de una tanda, solo si el trabajo sigue en_curso, es de este trabajador y es de este
-    proyecto. Reemplaza lo que esa tanda hubiera dejado a medias antes (nunca hay decisiones sobre un trabajo en curso)."""
+    proyecto. Reemplaza lo que esa tanda hubiera dejado a medias antes (los items ya decididos o descartados no se tocan: solo los
+    propuestos de esa tanda). Un item puede traer `marcas` (claves reservadas de la segunda lectura, p. ej. `_pregunta`)."""
     f = db.execute("SELECT estado, duenio, project_id, tipo FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
     if f is None or f["estado"] != "en_curso" or f["project_id"] != project_id or (duenio is not None and f["duenio"] != duenio):
         return False
@@ -535,9 +550,9 @@ def agregar_items(db, trabajo_id, project_id, tanda_id: str, items: list, duenio
     for orden, it in enumerate(items):
         db.execute(
             "INSERT INTO redactor_items (id, trabajo_id, project_id, tipo, tanda, orden, clase, grupo, texto, origenes_json, "
-            "campos_json, estado, confirmado_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'propuesto', '{}')",
+            "campos_json, estado, confirmado_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'propuesto', ?)",
             (uuid.uuid4().hex, trabajo_id, project_id, f["tipo"], tanda_id, orden, it["clase"], it["grupo"], it["texto"],
-             _json(it["origenes"]), _json(it.get("campos") or {})))
+             _json(it["origenes"]), _json(it.get("campos") or {}), _json(_marcas_validas(it.get("marcas")))))
     return True
 
 
@@ -670,6 +685,305 @@ def _verificar_campos_editados(perfil, campos):
     return {k: " ".join(v.split()) for k, v in campos.items()}
 
 
+# ── Segunda lectura: veredictos y decisiones en confirmado_json (`_verif` y `_pregunta`; sin cambio de esquema) ──────────────────────
+# `_verif`: {"v": veredicto, "m": motivo, "f": [[inicio, fin]], "c": causa|None, "th": huella del texto visto, "vv": versiones, "en": t,
+#            "fuera": True (lo descarto la segunda lectura), "cascada_de": id (descartado por arrastre), "d": {"salida", "por", "en", "origen"?}}
+# `_pregunta`: {"inf": True (brecha inferida), "resp": si|no|no_se, "por", "en"}. Nada de esto lleva texto de items ni de fuentes.
+RESPUESTAS = ("si", "no", "no_se")
+SALIDAS_VERIFICACION = ("confirmar_fuente", "guardar_igual", "quitar")
+CAUSAS_SIN_VERIFICAR = tuple(vi.CAUSAS) + ("lote_invalido", "apagado")
+_RE_HUELLA = re.compile(r"[0-9a-f]{16}", re.ASCII)
+
+
+def _verif_de(c) -> dict:
+    v = c.get("_verif") if isinstance(c, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
+def _pregunta_de(c) -> dict:
+    p = c.get("_pregunta") if isinstance(c, dict) else None
+    return p if isinstance(p, dict) else {}
+
+
+def _verif_abierta(c) -> bool:
+    """Un veredicto que pide decision (parcial o no sostenido) y todavia no la tiene. `sin_verificar` no frena: lo avisa el guardado."""
+    v = _verif_de(c)
+    return v.get("v") in ("parcial", "no_sostenido") and not v.get("d")
+
+
+def _pregunta_abierta(c) -> bool:
+    p = _pregunta_de(c)
+    return bool(p.get("inf")) and not p.get("resp")
+
+
+def verificacion_abierta(c) -> bool:
+    return _verif_abierta(c) or _pregunta_abierta(c)
+
+
+def _anotar_decision(confirmado: dict, salida: str, usuario: str, t: float, **extra) -> dict:
+    """Anota `_verif.d` (una sola vez) en un item con un veredicto que no sea 'sostenido'."""
+    v = _verif_de(confirmado)
+    if not v or v.get("v") == "sostenido" or v.get("d"):
+        return confirmado
+    return {**confirmado, "_verif": {**v, "d": {"salida": salida, "por": usuario, "en": t, **extra}}}
+
+
+def _conservar_marcas(confirmado: dict) -> dict:
+    """Lo que sobrevive a «volver a pendiente»: el veredicto y la pregunta, sin la decision ni la respuesta (se vuelve a decidir)."""
+    out = {}
+    v = {k: x for k, x in _verif_de(confirmado).items() if k not in ("d", "fuera", "cascada_de")}
+    if v.get("v"):
+        out["_verif"] = v
+    p = {k: x for k, x in _pregunta_de(confirmado).items() if k in ("inf",)}
+    if p:
+        out["_pregunta"] = p
+    return out
+
+
+def _veredicto_limpio(r) -> dict:
+    """El `_verif` de un resultado del verificador, validado (ValueError sin texto si no cumple: falla cerrada)."""
+    if not isinstance(r, dict):
+        raise ValueError("veredicto")
+    v, m, f, c, th, vv = r.get("v"), r.get("m", "ninguno"), r.get("f") or [], r.get("c"), r.get("th"), r.get("vv", "")
+    if (v not in vi.VEREDICTOS or m not in vi.MOTIVOS or not isinstance(f, list) or len(f) > vi.FRAGMENTOS_MAX
+            or any(not isinstance(x, (list, tuple)) or len(x) != 2 or any(isinstance(n, bool) or not isinstance(n, int) for n in x)
+                   or not 0 <= x[0] < x[1] for x in f)
+            or (c is not None and c not in CAUSAS_SIN_VERIFICAR) or (v == "sin_verificar") != (c is not None)
+            or not isinstance(th, str) or _RE_HUELLA.fullmatch(th) is None or not isinstance(vv, str) or len(vv) > 80):
+        raise ValueError("veredicto")
+    out = {"v": v, "m": m, "f": [[int(x[0]), int(x[1])] for x in f], "th": th, "vv": vv}
+    if c is not None:
+        out["c"] = c
+    return out
+
+
+def filas_por_verificar(filas: list, clases: tuple) -> list:
+    """Las filas que la segunda lectura todavia tiene que mirar: propuestas, de una clase verificable y sin veredicto (o con uno
+    `sin_verificar` por una causa que vale la pena reintentar y sin decision)."""
+    reintentables = ("tope", "error_proveedor", "respuesta_invalida", "apagado")
+    out = []
+    for f in filas:
+        if f["estado"] != "propuesto" or f["clase"] not in clases:
+            continue
+        v = _verif_de(f["confirmado"])
+        if not v or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in reintentables):
+            out.append(f)
+    return out
+
+
+def _dependientes(perfil, fila, filas) -> list:
+    """Ids de las filas del trabajo que dependen de `fila` (p. ej. las viñetas de estrategia que la nombran). Un perfil sin
+    verificacion no tiene dependientes; un fallo del perfil no descarta nada."""
+    ver = getattr(perfil, "verificacion", None)
+    if ver is None:
+        return []
+    try:
+        ids = ver.dependientes(fila, filas)
+    except Exception:
+        return []
+    validos = {f["id"] for f in filas}
+    return [i for i in ids if isinstance(i, str) and i in validos and i != fila["id"]]
+
+
+def _arrastrar(db, trabajo_id, perfil, fila, filas, quien: str, t: float) -> int:
+    """Descarta lo que depende de una fila que acaba de descartarse (con `cascada_de`, para poder restaurarlo)."""
+    por_id = {f["id"]: f for f in filas}
+    n = 0
+    for i in _dependientes(perfil, fila, filas):
+        d = por_id[i]
+        if d["estado"] == "descartado":
+            continue
+        conf = {**d["confirmado"], "_verif": {**_verif_de(d["confirmado"]), "fuera": True, "cascada_de": fila["id"]}}
+        n += db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
+                        "WHERE id = ? AND trabajo_id = ? AND estado <> 'descartado'", (_json(conf), quien, t, i, trabajo_id)).rowcount
+    return n
+
+
+def _restaurar(db, trabajo_id, origen_id: str, filas: list) -> int:
+    """Devuelve a `propuesto` lo que se descarto por arrastre de `origen_id`."""
+    n = 0
+    for d in filas:
+        v = _verif_de(d["confirmado"])
+        if d["estado"] != "descartado" or v.get("cascada_de") != origen_id:
+            continue
+        resto = {k: x for k, x in v.items() if k not in ("fuera", "cascada_de")}
+        conf = {**d["confirmado"]}
+        if resto.get("v"):
+            conf["_verif"] = resto
+        else:
+            conf.pop("_verif", None)
+        n += db.execute("UPDATE redactor_items SET estado = 'propuesto', confirmado_json = ?, decidido_por = NULL, decidido_en = NULL "
+                        "WHERE id = ? AND trabajo_id = ? AND estado = 'descartado'", (_json(conf), d["id"], trabajo_id)).rowcount
+    return n
+
+
+def guardar_veredictos(db, perfil, trabajo_id, project_id, resultados: dict, duenio=None) -> bool:
+    """Guarda los veredictos de la segunda lectura, solo si el trabajo sigue en_curso, es de este trabajador y de este proyecto
+    (mismo guardian que `agregar_items`). `resultados`: {fila_id: {"v","m","f","c","th","vv"}}. Solo escribe sobre filas propuestas
+    sin una decision de la persona. Un `no_sostenido` pasa a `descartado` (decidido por la segunda lectura, `fuera`) y arrastra lo
+    que depende de el. Devuelve False si el trabajo ya no es de este trabajador."""
+    f = db.execute("SELECT estado, duenio, project_id FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
+    if f is None or f["estado"] != "en_curso" or f["project_id"] != project_id or (duenio is not None and f["duenio"] != duenio):
+        return False
+    if not isinstance(resultados, dict):
+        raise ValueError("veredictos")
+    limpios = {i: _veredicto_limpio(r) for i, r in resultados.items()}
+    filas = filas_de(db, trabajo_id)
+    por_id = {x["id"]: x for x in filas}
+    t = _ahora()
+    for fila_id, verif in limpios.items():
+        fila = por_id.get(fila_id)
+        if fila is None or fila["estado"] != "propuesto" or _verif_de(fila["confirmado"]).get("d"):
+            continue
+        verif = {**verif, "en": t}
+        if verif["v"] == "no_sostenido":
+            verif["fuera"] = True
+            conf = {**fila["confirmado"], "_verif": verif}
+            db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
+                       "WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
+                       (_json(conf), DECIDE_SEGUNDA_LECTURA, t, fila_id, trabajo_id))
+            _arrastrar(db, trabajo_id, perfil, fila, filas, DECIDE_SEGUNDA_LECTURA, t)
+        else:
+            conf = {**fila["confirmado"], "_verif": verif}
+            db.execute("UPDATE redactor_items SET confirmado_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
+                       (_json(conf), fila_id, trabajo_id))
+    return True
+
+
+def resumen_verificacion(filas: list) -> dict:
+    """Conteos de la segunda lectura sobre todas las filas del trabajo: por veredicto, los descartados por ella (`fuera`) y por arrastre
+    (`cascada`), las preguntas abiertas y las brechas que la persona dejo en «no se» (`sin_confirmar`)."""
+    out = {"sostenido": 0, "parcial": 0, "no_sostenido": 0, "sin_verificar": 0, "fuera": 0, "cascada": 0, "preguntas": 0, "sin_confirmar": 0,
+           "abiertos": 0}
+    for f in filas:
+        c = f["confirmado"]
+        v = _verif_de(c)
+        if v.get("v") in vi.VEREDICTOS:
+            out[v["v"]] += 1
+        if v.get("fuera") and f["estado"] == "descartado":
+            out["cascada" if v.get("cascada_de") else "fuera"] += 1
+        p = _pregunta_de(c)
+        if p.get("inf") and f["estado"] != "descartado" and not p.get("resp"):
+            out["preguntas"] += 1
+        if p.get("resp") == "no_se":
+            out["sin_confirmar"] += 1
+        if f["estado"] != "descartado" and verificacion_abierta(c):
+            out["abiertos"] += 1
+    return out
+
+
+def _entrada_de_decision(db, project_id, trabajo_id, fila_id):
+    """(trabajo, fila, confirmado_json crudo). Revisa que el trabajo no este en marcha ni guardado. (None, None, None) si no es del proyecto."""
+    t = db.execute("SELECT estado, guardado_en, tipo FROM redactor_trabajos WHERE id = ? AND project_id = ?", (trabajo_id, project_id)).fetchone()
+    if t is None or not isinstance(fila_id, str) or RE_ID.fullmatch(fila_id) is None:
+        return None, None, None
+    if t["guardado_en"] is not None:
+        raise ErrorRedactor("ya_guardado", f"El {t['tipo']} de este trabajo ya se guardó.")
+    if t["estado"] in ACTIVOS:
+        raise ErrorRedactor("en_marcha", "El trabajo todavía está en marcha.")
+    f = db.execute(f"SELECT {_COLS_ITEM} FROM redactor_items WHERE id = ? AND trabajo_id = ? AND project_id = ?",
+                   (fila_id, trabajo_id, project_id)).fetchone()
+    if f is None:
+        return None, None, None
+    return t, _item(f), f["confirmado_json"]
+
+
+def _escribir_una_vez(db, trabajo_id, fila, crudo: str, *, estado=None, confirmado: dict, usuario=None, t=None, origenes=None) -> None:
+    """Escribe la decision de una fila comparando contra lo que se leyo (CAS): si otro la cambio entremedio, 409 `ya_decidido`."""
+    sets, params = ["confirmado_json = ?"], [_json(confirmado)]
+    if estado is not None:
+        sets += ["estado = ?", "decidido_por = ?", "decidido_en = ?"]
+        params += [estado, None if estado == "propuesto" else usuario, None if estado == "propuesto" else t]
+    if origenes is not None:
+        sets.append("origenes_json = ?")
+        params.append(_json(origenes))
+    cur = db.execute(f"UPDATE redactor_items SET {', '.join(sets)} WHERE id = ? AND trabajo_id = ? AND confirmado_json = ? AND estado = ?",
+                     tuple(params) + (fila["id"], trabajo_id, crudo, fila["estado"]))
+    if cur.rowcount != 1:
+        raise ErrorRedactor("ya_decidido", "Este ítem ya se decidió.")
+
+
+def decidir_verificacion(db, perfil, project_id, trabajo_id, fila_id, salida, usuario, *, origen=None, paquete=None):
+    """La salida de un item con veredicto `parcial` o `sin_verificar` (o `no_sostenido` devuelto a pendiente): confirmar la fuente (agrega
+    una fuente candidata a los origenes del item), guardar igual o quitar (descarta el item y lo que depende de el). Anota
+    `_verif.d = {salida, por, en}` una sola vez: la escritura compara contra lo leido y quien llega segundo recibe 409 `ya_decidido`.
+    Devuelve {"id", "estado", "salida"} o None si la fila no es del trabajo y proyecto."""
+    if salida not in SALIDAS_VERIFICACION:
+        raise ErrorRedactor("salida", "La salida no es válida.", estado=400, campo="salida")
+    _, fila, crudo = _entrada_de_decision(db, project_id, trabajo_id, fila_id)
+    if fila is None:
+        return None
+    v = _verif_de(fila["confirmado"])
+    if v.get("d"):
+        raise ErrorRedactor("ya_decidido", "Este ítem ya se decidió.")
+    if fila["estado"] != "propuesto" or v.get("v") not in ("parcial", "no_sostenido", "sin_verificar"):
+        raise ErrorRedactor("sin_verificacion", "Este ítem no tiene una verificación para decidir.")
+    t, origenes, extra = _ahora(), None, {}
+    if salida == "confirmar_fuente":
+        ver = getattr(perfil, "verificacion", None)
+        try:
+            origenes = None if ver is None or paquete is None else ver.agregar_origen(fila, origen, paquete)
+        except Exception:
+            origenes = None
+        if origenes is None:
+            raise ErrorRedactor("origen", "La fuente elegida no es válida para este ítem.", estado=400, campo="origen")
+        extra = {"origen": {"tipo": origen["tipo"], "ref": origen["ref"]}}
+    conf = {**fila["confirmado"], "_verif": {**v, "d": {"salida": salida, "por": usuario, "en": t, **extra}}}
+    if salida == "quitar":
+        _escribir_una_vez(db, trabajo_id, fila, crudo, estado="descartado", confirmado=conf, usuario=usuario, t=t)
+        _arrastrar(db, trabajo_id, perfil, fila, filas_de(db, trabajo_id), usuario, t)
+        nuevo = "descartado"
+    else:
+        _escribir_una_vez(db, trabajo_id, fila, crudo, confirmado=conf, origenes=origenes)
+        nuevo = fila["estado"]
+    return {"id": fila_id, "estado": nuevo, "salida": salida}
+
+
+def responder_pregunta(db, perfil, project_id, trabajo_id, fila_id, respuesta, usuario):
+    """La respuesta de la persona a la pregunta de una brecha inferida («¿el sistema tiene resuelto X?»): `si` descarta la brecha (ya esta
+    resuelta), `no` la deja propuesta (hay que decidirla como cualquier otra) y `no_se` la deja descartada y a la vista como
+    «sin confirmar». Se puede cambiar la respuesta hasta que se guarda el documento. Devuelve {"id", "estado", "respuesta"} o None."""
+    if respuesta not in RESPUESTAS:
+        raise ErrorRedactor("respuesta", "La respuesta no es válida.", estado=400, campo="respuesta")
+    _, fila, crudo = _entrada_de_decision(db, project_id, trabajo_id, fila_id)
+    if fila is None:
+        return None
+    p, v = _pregunta_de(fila["confirmado"]), _verif_de(fila["confirmado"])
+    if not p.get("inf") or v.get("fuera") or (fila["estado"] != "propuesto" and not p.get("resp")):
+        raise ErrorRedactor("sin_pregunta", "Este ítem no tiene una pregunta para responder.")
+    t = _ahora()
+    conf = {**fila["confirmado"], "_pregunta": {"inf": True, "resp": respuesta, "por": usuario, "en": t}}
+    filas = filas_de(db, trabajo_id)
+    if respuesta == "no":
+        _escribir_una_vez(db, trabajo_id, fila, crudo, estado="propuesto" if fila["estado"] == "descartado" else None, confirmado=conf,
+                          usuario=usuario, t=t)
+        _restaurar(db, trabajo_id, fila_id, filas)
+        nuevo = "propuesto" if fila["estado"] == "descartado" else fila["estado"]
+    else:
+        _escribir_una_vez(db, trabajo_id, fila, crudo, estado="descartado", confirmado=conf, usuario=usuario, t=t)
+        _arrastrar(db, trabajo_id, perfil, fila, filas, usuario, t)
+        nuevo = "descartado"
+    return {"id": fila_id, "estado": nuevo, "respuesta": respuesta}
+
+
+def recuperar(db, project_id, trabajo_id, fila_id, usuario):
+    """Devuelve a `propuesto` un item que descarto la segunda lectura (`fuera`) y lo que se arrastro con el. Queda anotada la decision
+    (`_verif.d = recuperado`). Lo ya guardado no se toca. Devuelve {"id", "estado"} o None si la fila no es del trabajo y proyecto."""
+    _, fila, crudo = _entrada_de_decision(db, project_id, trabajo_id, fila_id)
+    if fila is None:
+        return None
+    v = _verif_de(fila["confirmado"])
+    if fila["estado"] != "descartado" or not v.get("fuera") or v.get("cascada_de"):
+        raise ErrorRedactor("no_recuperable", "Este ítem no se puede recuperar.")
+    t = _ahora()
+    nueva = {k: x for k, x in v.items() if k != "fuera"}
+    conf = {**fila["confirmado"], "_verif": {**nueva, "d": {"salida": "recuperado", "por": usuario, "en": t}}}
+    filas = filas_de(db, trabajo_id)
+    _escribir_una_vez(db, trabajo_id, fila, crudo, estado="propuesto", confirmado=conf, usuario=usuario, t=t)
+    _restaurar(db, trabajo_id, fila_id, filas)
+    return {"id": fila_id, "estado": "propuesto"}
+
+
 def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario: str, *, paquete=None) -> int:
     """Aplica una decision a los items `ids` del trabajo. Devuelve cuantos toco (0 si no son del trabajo y proyecto).
     Toda decision que no sea descartar ni volver a pendiente exige los campos de item confirmados (del cuerpo o ya guardados):
@@ -713,19 +1027,27 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
             hay = {**f["confirmado"], **confirmar}
             if any(c.nombre not in hay for c in _campos_exigidos(perfil, f)):
                 raise ErrorRedactor("falta_confirmar", "Falta confirmar los datos pedidos.", estado=400, campo="confirmacion")
+    if decision in ("aceptar", "fuera_alcance", "editar"):
+        for f in filas:
+            if _pregunta_abierta(f["confirmado"]) or (decision != "editar" and _verif_abierta(f["confirmado"])):
+                raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
     t_ahora, n = _ahora(), 0
     for f in filas:
         if decision == "pendiente":
-            cur = db.execute("UPDATE redactor_items SET estado = 'propuesto', texto_editado = NULL, confirmado_json = '{}', "
-                             "decidido_por = NULL, decidido_en = NULL WHERE id = ? AND trabajo_id = ?", (f["id"], trabajo_id))
+            cur = db.execute("UPDATE redactor_items SET estado = 'propuesto', texto_editado = NULL, confirmado_json = ?, "
+                             "decidido_por = NULL, decidido_en = NULL WHERE id = ? AND trabajo_id = ?",
+                             (_json(_conservar_marcas(f["confirmado"])), f["id"], trabajo_id))
         elif decision == "descartar":
-            cur = db.execute("UPDATE redactor_items SET estado = 'descartado', decidido_por = ?, decidido_en = ? "
-                             "WHERE id = ? AND trabajo_id = ?", (usuario, t_ahora, f["id"], trabajo_id))
+            cur = db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
+                             "WHERE id = ? AND trabajo_id = ?",
+                             (_json(_anotar_decision(f["confirmado"], "quitado", usuario, t_ahora)), usuario, t_ahora, f["id"], trabajo_id))
         else:
             nuevo = _ESTADO_POR_DECISION[decision]
             confirmado = {**f["confirmado"], **confirmar}
             if campos:          # lo corregido va en `confirmado` (se borra al volver a pendiente) y el armado lo pone sobre lo propuesto
                 confirmado["campos"] = {**(confirmado.get("campos") if isinstance(confirmado.get("campos"), dict) else {}), **campos}
+            if decision == "editar":
+                confirmado = _anotar_decision(confirmado, "corregido", usuario, t_ahora)
             cur = db.execute(
                 "UPDATE redactor_items SET estado = ?, texto_editado = COALESCE(?, texto_editado), confirmado_json = ?, "
                 "decidido_por = ?, decidido_en = ? WHERE id = ? AND trabajo_id = ?",

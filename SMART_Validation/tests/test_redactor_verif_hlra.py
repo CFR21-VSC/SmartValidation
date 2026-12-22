@@ -120,3 +120,9 @@ def test_el_interruptor_exige_el_tipo_habilitado_y_un_perfil_con_verificacion(li
     limpio.setenv("REDACTORES_HABILITADOS", "URS,HLRA,FRS")
     assert rr.habilitada_verificacion(servidor(True), redactor_perfil_urs.PERFIL) is False      # URS no declara verificacion
     assert rr.habilitada_verificacion(servidor(True), redactor_perfil_hlra.PERFIL) is True
+
+
+def test_la_fila_publica_no_expone_las_claves_reservadas_en_confirmado():
+    item = {"id": "a" * 32, "tanda": "T01", "orden": 0, "clase": "funcion", "grupo": "G", "texto": "Control de acceso", "origenes": [],
+            "campos": {}, "estado": "propuesto", "confirmado": {"criticidad": "ALTO", "_verif": {"v": "parcial"}, "_pregunta": {"inf": True}}}
+    assert redactor_perfil_hlra.fila_publica(item, None)["confirmado"] == {"criticidad": "ALTO"}

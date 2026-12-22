@@ -169,3 +169,70 @@ def test_registro_de_fuentes_usadas_idempotente_y_append_only_postgres(base, mon
     assert [(f["proceso"], f["proceso_rev"]) for f in rfu.leer(c, "P1", "URS", 2)] == [("PR1", 3), ("PR2", 4)]
     assert rfu.leer(c, "P1", "URS", 1) is None
     c.close()
+
+
+# ── Segunda lectura (veredictos en confirmado_json, decision una sola vez) ───────────────────────────────────────────────────
+
+def _perfil_verif():
+    import dataclasses
+    from agentes.redactor_base_perfil import CampoConfirmar, Perfil, Verificacion
+    base_ = Perfil(tipo="HLRA", agente="redactor_urs", documento="HLRA", decisiones=("aceptar", "editar", "descartar", "pendiente"),
+                   campos_item=(CampoConfirmar("S", "S", "entero", minimo=1, maximo=5, clases=("funcion",)),))
+    return dataclasses.replace(base_, verificacion=Verificacion(
+        agente="HLRA", clases=("funcion", "brecha"), items=lambda filas, paquete: [],
+        dependientes=lambda fila, filas: [f["id"] for f in filas if f["clase"] == "estrategia" and fila["texto"] in f["texto"]]))
+
+
+def _veredicto(v, m="ninguno", f=(), c=None):
+    return {"v": v, "m": m, "f": [list(x) for x in f], "c": c, "th": "0123456789abcdef", "vv": "x"}
+
+
+def _sembrar_verif(c):
+    tid = ba.crear(c, "P1", tipo="HLRA", **KW)
+    assert ba.tomar_siguiente(c, "d")["id"] == tid
+    it = lambda t, k: {"clase": k, "grupo": "G", "texto": t, "origenes": [{"tipo": "manual", "ref": "aaaaaaaa:0123456789abcdef"}], "campos": {}}  # noqa: E731
+    assert ba.agregar_items(c, tid, "P1", "T01", [it("Control de acceso al sistema", "funcion"), it("Respaldo sin evidencia", "brecha"),
+                                                  it("Verificar la función: Control de acceso al sistema.", "estrategia")], "d")
+    return tid, {f["clase"]: f["id"] for f in ba.filas_de(c, tid)}
+
+
+def test_veredictos_descartan_arrastran_y_se_recuperan_postgres(base):
+    c, perfil = Pg(base), _perfil_verif()
+    tid, por = _sembrar_verif(c)
+    assert ba.guardar_veredictos(c, perfil, tid, "P1", {por["funcion"]: _veredicto("no_sostenido", "valor_distinto"),
+                                                        por["brecha"]: _veredicto("parcial", "valor_distinto", [(0, 4)])}, "d") is True
+    assert ba.finalizar(c, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    filas = {f["id"]: f for f in ba.filas_de(c, tid)}
+    assert filas[por["funcion"]]["estado"] == "descartado" and filas[por["estrategia"]]["estado"] == "descartado"
+    assert filas[por["brecha"]]["confirmado"]["_verif"]["f"] == [[0, 4]]
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.decidir(c, perfil, "P1", tid, [por["brecha"]], {"decision": "aceptar"}, "ana")
+    assert e.value.razon == "verif_pendiente"
+    ba.recuperar(c, "P1", tid, por["funcion"], "ana")
+    filas = {f["id"]: f for f in ba.filas_de(c, tid)}
+    assert filas[por["funcion"]]["estado"] == "propuesto" and filas[por["estrategia"]]["estado"] == "propuesto"
+    c.close()
+
+
+def test_decision_de_verificacion_una_sola_vez_en_carrera_postgres(base):
+    c, perfil = Pg(base), _perfil_verif()
+    tid, por = _sembrar_verif(c)
+    ba.guardar_veredictos(c, perfil, tid, "P1", {por["funcion"]: _veredicto("parcial", "valor_distinto", [(0, 4)])}, "d")
+    assert ba.finalizar(c, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    barrera, salidas = threading.Barrier(2), []
+
+    def correr(usuario, salida):
+        con = Pg(base)
+        try:
+            barrera.wait(10)
+            try:
+                salidas.append(ba.decidir_verificacion(con, perfil, "P1", tid, por["funcion"], salida, usuario))
+            except ba.ErrorRedactor as exc:
+                salidas.append(exc.razon)
+        finally:
+            con.close()
+    hilos = [threading.Thread(target=correr, args=a) for a in (("ana", "guardar_igual"), ("bea", "quitar"))]
+    [h.start() for h in hilos]
+    [h.join(30) for h in hilos]
+    assert len(salidas) == 2 and sum(isinstance(s, dict) for s in salidas) == 1 and "ya_decidido" in salidas
+    c.close()

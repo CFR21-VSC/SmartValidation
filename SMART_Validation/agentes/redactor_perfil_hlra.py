@@ -81,10 +81,15 @@ def columna_fuente(origenes: list, paquete: dict) -> str:
     return " | ".join(unicos)
 
 
+def _confirmado_publico(item: dict) -> dict:
+    """Lo que la persona confirmo. Las claves con guion bajo son de la segunda lectura (veredicto y pregunta): viajan aparte."""
+    return {k: v for k, v in (item.get("confirmado") or {}).items() if not str(k).startswith("_")}
+
+
 def fila_publica(item: dict, paquete) -> dict:
     fila = {"id": item["id"], "tanda": item["tanda"], "orden": item["orden"], "clase": item["clase"], "grupo": item["grupo"],
             "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
-            "origenes": item["origenes"], "campos": item["campos"], "confirmado": item.get("confirmado") or {}, "estado": item["estado"],
+            "origenes": item["origenes"], "campos": item["campos"], "confirmado": _confirmado_publico(item), "estado": item["estado"],
             "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
     if paquete is not None:
         try:
