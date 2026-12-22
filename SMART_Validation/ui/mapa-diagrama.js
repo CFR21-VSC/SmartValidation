@@ -134,7 +134,7 @@ export function descripcionNodo(n) {
 }
 
 // Devuelve un <svg>. alElegir(id) se llama al hacer clic o Enter sobre un paso.
-export function dibujar(mapa, alElegir, sufijoId = '') {
+export function dibujar(mapa, alElegir, sufijoId = '', resaltados = null) {
   const L = disenar(mapa);
   const raiz = svg('svg', { class: 'sv-mapa-svg', viewBox: `0 0 ${L.ancho} ${L.alto}`, width: L.ancho, height: L.alto, role: 'group',
     'aria-label': 'Diagrama del proceso' });
@@ -156,6 +156,7 @@ export function dibujar(mapa, alElegir, sufijoId = '') {
   for (const n of L.nodos) {
     const clases = ['sv-mapa-nodo', n.fuera ? 'sv-mapa-nodo--fuera' : 'sv-mapa-nodo--dentro', n.confirmado ? 'sv-mapa-nodo--confirmado' : 'sv-mapa-nodo--borrador'];
     if (n.propuesto) clases.push('sv-mapa-nodo--propuesto');
+    if (resaltados && resaltados.includes(n.id)) clases.push('sv-mapa-tramo');      // los pasos del tramo que se va a quitar
     const g = svg('g', { class: clases.join(' '), tabindex: 0, role: 'button', 'aria-label': descripcionNodo(n), 'data-paso': n.id });
     if (n.decision) {
       const cx = n.x + n.w / 2, cy = n.y + n.h / 2;

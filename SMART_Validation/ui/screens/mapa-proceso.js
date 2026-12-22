@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import '/js/personajes.js';   // el mismo código de los personajes que usa la página clásica (define window.Personajes)
 import { buildHash } from '../router.js';
-import { candidatosConectar, candidatosMover, textoDescartes } from '../mapa-tramo-logica.js';
+import { candidatosConectar, candidatosMover, textoDescartes, mensajeDeErrorTramo, lineasImpacto, enganchesIniciales, eleccionCompleta, etiquetaTramo } from '../mapa-tramo-logica.js';
 import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
@@ -33,7 +33,7 @@ export async function renderMapaProceso(ctx) {
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
     barra, aviso, cuerpo, impresion);
 
-  const S = { avisoReapertura: false, reabierto: false, revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
+  const S = { tramo: null, deshacerTramo: null, avisoReapertura: false, reabierto: false, revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
 
   function avisar(texto, tipo) {
     aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
@@ -277,7 +277,7 @@ export async function renderMapaProceso(ctx) {
     if (d.mapa.pasos.length === 0 && S.pestana !== 'revisiones') vista = el('div', { class: 'sv-mapa-vacio-estado' },
       window.Personajes.crear('mapi', 'grande', { decorativo: true }),
       el('p', { class: 'sv-sub' }, 'Todavía no hay pasos. Empezá contándole a ' + d.motor.nombre_agente + ' el proceso, o agregá un paso a mano.'));
-    else if (S.pestana === 'diagrama') vista = el('div', { class: 'sv-mapa__diagrama' }, dibujar(d.mapa, (id) => { S.elegido = id; dibujarTodo(); }),
+    else if (S.pestana === 'diagrama') vista = el('div', { class: 'sv-mapa__diagrama' }, dibujar(d.mapa, (id) => { S.elegido = id; dibujarTodo(); }, '', S.tramo && S.tramo.vista ? S.tramo.vista.tramo.pasos : null),
       leyenda());
     else if (S.pestana === 'tabla') vista = tabla();
     else if (S.pestana === 'revisiones') vista = listaRevisiones();
@@ -287,7 +287,7 @@ export async function renderMapaProceso(ctx) {
       el('p', { class: 'sv-sub' }, resumenHuecos(d.huecos) + (d.mapa.estado === 'cerrado' ? ' · Mapa cerrado (revisión ' + d.rev + ')' : ' · Revisión ' + d.rev)),
       S.reabierto && d.mapa.estado !== 'cerrado' ? el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status' },
         'Se reabrió el mapa al editarlo. Lo que no cambiaste sigue confirmado; volvé a cerrarlo cuando termines.') : null,
-      barraAcciones(), barra, vista, detalle());
+      bannerDeshacerTramo(), panelTramo(), barraAcciones(), barra, vista, detalle());
   }
 
   function leyenda() {
@@ -320,7 +320,9 @@ export async function renderMapaProceso(ctx) {
       el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: !hayPasos, on: { click: () => window.print() } }, 'Imprimir / PDF'),
       enlaceDescarga('Tabla (CSV)', 'tabla.csv'), enlaceDescarga('Para agentes (CSV)', 'contrato.csv'),
       el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/contrato', target: '_blank', rel: 'noopener' }, 'Para agentes (JSON)'));
-    return el('div', { class: 'sv-mapa__acciones' }, agregar, cerrar, exportar);
+    const tramoBtn = ctx.proceso && avanzada() && d.mapa.pasos.length > 1
+      ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: !edita || !!S.tramo, on: { click: () => abrirTramo() } }, 'Elegir tramo') : null;
+    return el('div', { class: 'sv-mapa__acciones' }, agregar, tramoBtn, cerrar, exportar);
   }
 
   function codigoProyecto() {
@@ -433,6 +435,8 @@ export async function renderMapaProceso(ctx) {
         p.estado === 'confirmado' ? boton('Reabrir el paso', () => conf('reabrir'), null, true) : boton('Confirmar el paso', () => conf('paso'), hayPropuestos ? 'sv-btn--secundario' : 'sv-btn--primario', true),
         boton('Marcar como inicio', () => ed([{ op: 'marcar_inicio', paso: p.id }])),
         p.decision ? null : boton(p.fin ? 'Ya es un final' : 'Marcar como final', () => ed([{ op: 'marcar_fin', paso: p.id }])),
+        S.tramo ? [boton('Usar como inicio del tramo', () => { S.tramo.desde = p.id; cambioTramo(); }, null, false),
+          boton('Usar como fin del tramo', () => { S.tramo.hasta = p.id; cambioTramo(); }, null, false)] : null,
         avanzada() ? [boton('Conectar con…', () => dialogoOperacion(p, 'conectar')), boton('Desconectar de…', () => dialogoOperacion(p, 'desconectar')),
           boton('Unir con…', () => dialogoOperacion(p, 'unir')), boton('Mover (va después de…)', () => dialogoOperacion(p, 'mover'))] : null,
         boton('Quitar el paso', () => abrirDialogo(ctx.vista, { titulo: 'Quitar el paso ' + p.id, intro: 'Se quitan también sus conexiones con los otros pasos.',
@@ -468,6 +472,166 @@ export async function renderMapaProceso(ctx) {
         if (r && r.mapa && !r.mapa.pasos.some((x) => x.id === S.elegido)) S.elegido = null;
         dibujarTodo();
       } });
+  }
+
+  // ── quitar un tramo: elegir, ver la vista previa y aplicar (sin modelo, sin gasto) ───────────────────────────
+  const claveEng = (e) => e.desde + '|' + (e.etiqueta === null || e.etiqueta === undefined ? '' : e.etiqueta);
+
+  function abrirTramo() {
+    S.tramo = { desde: '', hasta: '', incluye: true, vista: null, enganches: [], nuevoInicio: '', nuevoFin: '', error: '', cargando: false, confirmado: false, seq: 0 };
+    S.deshacerTramo = null;
+    dibujarTodo();
+  }
+
+  function cuerpoTramo() {
+    const t = S.tramo;
+    return { rev: S.datos.rev, desde: t.desde, hasta: t.hasta, incluye_extremos: t.incluye,
+      enganches: t.enganches.filter((e) => e.hacia !== undefined).map((e) => ({ desde: e.desde, etiqueta: e.etiqueta === undefined ? null : e.etiqueta, hacia: e.hacia })),
+      nuevo_inicio: t.nuevoInicio || null, nuevo_fin: t.nuevoFin || null };
+  }
+
+  // Cambio de extremos: se descartan las elecciones anteriores (ya no corresponden a este tramo) y se pide la vista previa.
+  function cambioTramo(conservar) {
+    const t = S.tramo;
+    if (!conservar) { t.enganches = []; t.nuevoInicio = ''; t.nuevoFin = ''; t.confirmado = false; }
+    pedirVista();
+  }
+
+  async function pedirVista() {
+    const t = S.tramo;
+    if (!t) return;
+    t.vista = null; t.error = '';
+    if (!t.desde || !t.hasta) { dibujarTodo(); return; }
+    const mi = ++t.seq;
+    t.cargando = true;
+    dibujarTodo();
+    try {
+      const v = await api(base + '/tramo/vista_previa', { metodo: 'POST', cuerpo: cuerpoTramo(), senal: ctx.senal });
+      if (!vivo() || S.tramo !== t || t.seq !== mi) return;
+      t.vista = v;
+      const previos = t.enganches;
+      t.enganches = enganchesIniciales(v).map((e) => {
+        const x = previos.find((y) => claveEng(y) === claveEng(e));
+        return x && x.hacia !== undefined && (x.hacia === null || v.enganches.candidatos.includes(x.hacia)) ? x : e;
+      });
+    } catch (e) {
+      if (!vivo() || S.tramo !== t || t.seq !== mi) return;
+      t.error = mensajeDeErrorTramo(e);
+      if (e.estado === 409 && e.datos && e.datos.reason === 'conflicto_rev') { try { await recargar(); } catch (_) { /* queda el aviso */ } }
+    }
+    t.cargando = false;
+    dibujarTodo();
+  }
+
+  function selectDePasos(etiqueta, valor, vacio, ids, alCambiar) {
+    const sel = el('select', { class: 'sv-campo', 'aria-label': etiqueta, on: { change: (ev) => alCambiar(ev.target.value) } }, el('option', { value: '' }, vacio),
+      ids.map((id) => { const x = S.datos.mapa.pasos.find((q) => q.id === id); return el('option', { value: id, selected: id === valor }, id + ' · ' + ((x && x.proceso.v) || '').slice(0, 40)); }));
+    return sel;
+  }
+
+  function panelTramo() {
+    const t = S.tramo;
+    if (!t) return null;
+    const d = S.datos, v = t.vista, todos = d.mapa.pasos.map((p) => p.id);
+    const hijos = [el('h3', { class: 'sv-mapa__subtitulo' }, v ? 'Quitar el tramo ' + etiquetaTramo(v) : 'Quitar un tramo del mapa'),
+      el('p', { class: 'sv-sub' }, 'Elegí el primer y el último paso del tramo (también podés usar el detalle de un paso del diagrama). Los pasos quedan registrados como retirados y sus números no se vuelven a usar.'),
+      el('div', { class: 'sv-mapa-tramo-fila' },
+        campoEtiquetado('Primer paso del tramo', selectDePasos('Primer paso del tramo', t.desde, 'Elegí un paso', todos, (x) => { t.desde = x; cambioTramo(); })),
+        campoEtiquetado('Último paso del tramo', selectDePasos('Último paso del tramo', t.hasta, 'Elegí un paso', todos, (x) => { t.hasta = x; cambioTramo(); }))),
+      t.desde && t.hasta ? el('label', { class: 'sv-etiqueta' }, el('input', { type: 'checkbox', checked: t.incluye, 'aria-label': 'Incluir los pasos de los extremos',
+        on: { change: (ev) => { t.incluye = ev.target.checked; cambioTramo(); } } }), ' Incluir también ' + t.desde + ' y ' + t.hasta + ' (si lo destildás, solo se quitan los pasos del medio)') : null];
+    if (t.cargando) hijos.push(el('p', { class: 'sv-sub', role: 'status' }, 'Calculando la vista previa…'));
+    if (t.error) hijos.push(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, t.error));
+    let listo = false;
+    if (v) {
+      const grupos = new Map();
+      for (const e of v.entradas) {
+        const k = claveEng(e);
+        (grupos.get(k) || grupos.set(k, []).get(k)).push(e);
+      }
+      if (v.reabre_mapa) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El mapa está cerrado: quitar el tramo lo reabre. Lo que no cambie sigue confirmado.'));
+      hijos.push(el('p', null, 'Se retiran ' + v.tramo.pasos.length + (v.tramo.pasos.length === 1 ? ' paso: ' : ' pasos: ') + v.tramo.pasos.join(', ') + '.'));
+      if (v.entradas.length) {
+        hijos.push(el('p', { class: 'sv-sub' }, 'Qué entraba al tramo y a dónde sigue ahora:'));
+        const items = [];
+        for (const e of t.enganches) {
+          const et = e.etiqueta ? ' (salida «' + e.etiqueta + '»)' : '';
+          const lleg = grupos.get(claveEng(e)) || [];
+          const texto = lleg.map((x, i) => (i === 0 && x.hacia === v.tramo.pasos[0] ? e.desde + et + ' entra a ' + x.hacia : e.desde + et + ' también entra a ' + x.hacia)).join('; ');
+          const sel = el('select', { class: 'sv-campo', 'aria-label': 'Enganche de ' + e.desde + et, on: { change: (ev) => {
+            const val = ev.target.value;
+            e.hacia = val === '' ? undefined : val === '__nada__' ? null : val;
+            t.confirmado = false;
+            pedirVista();
+          } } },
+          el('option', { value: '' }, 'Elegí a dónde sigue'),
+          v.enganches.candidatos.map((id) => el('option', { value: id, selected: e.hacia === id }, 'Sigue con ' + id)),
+          el('option', { value: '__nada__', selected: e.hacia === null }, 'Dejar sin destino (queda un hueco)'));
+          items.push(el('li', null, texto + ' → ', sel));
+        }
+        hijos.push(el('ul', { 'aria-label': 'Entradas al tramo' }, items));
+      }
+      if (v.salidas.length) hijos.push(el('p', { class: 'sv-sub' }, 'Salidas del tramo que se quitan: ' + v.salidas.map((x) => x.desde + ' → ' + x.hacia + (x.etiqueta ? ' («' + x.etiqueta + '»)' : '')).join('; ') + '.'));
+      if (v.requiere.inicio) hijos.push(el('div', { class: 'sv-mapa-tramo-fila' }, campoEtiquetado('El tramo incluye el inicio: nuevo paso de inicio',
+        selectDePasos('Nuevo paso de inicio', t.nuevoInicio, 'Elegí un paso', v.requiere.candidatos_inicio, (x) => { t.nuevoInicio = x; pedirVista(); }))));
+      if (v.requiere.fin) hijos.push(el('div', { class: 'sv-mapa-tramo-fila' }, v.requiere.candidatos_fin.length
+        ? campoEtiquetado('El tramo incluye el último final: nuevo paso final', selectDePasos('Nuevo paso final', t.nuevoFin, 'Elegí un paso', v.requiere.candidatos_fin, (x) => { t.nuevoFin = x; pedirVista(); }))
+        : el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El tramo incluye el último final y no hay otro paso que pueda serlo: agregá un paso final antes de quitarlo.')));
+      const hs = v.despues.huecos.filter((h) => h.bloqueante);
+      hijos.push(el('p', { class: 'sv-sub' }, 'Cómo quedaría: ' + v.despues.pasos + ' pasos y ' + hs.length + (hs.length === 1 ? ' hueco que impide cerrar.' : ' huecos que impiden cerrar.')));
+      if (hs.length) hijos.push(el('ul', { 'aria-label': 'Huecos que quedarían' }, hs.slice(0, 12).map((h) => el('li', null, h.texto,
+        v.despues.nuevos.includes(h.id) ? el('span', { class: 'sv-mapa-tramo-nuevo' }, ' (nuevo)') : null))));
+      const lineas = lineasImpacto(v.impacto);
+      hijos.push(el('ul', { 'aria-label': 'Impacto en documentos' }, lineas.map((l) => el('li', null, l))));
+      const requiereAck = (v.impacto.documentos || []).some((x) => x.firmado === true || x.firmado === null || x.firmado === undefined);
+      if (requiereAck) hijos.push(el('label', { class: 'sv-etiqueta' }, el('input', { type: 'checkbox', checked: t.confirmado, 'aria-label': 'Confirmo que el documento citado queda como está',
+        on: { change: (ev) => { t.confirmado = ev.target.checked; dibujarTodo(); } } }), ' Entiendo que el documento firmado o sin verificar queda citando pasos que se quitan: el mapa no lo modifica.'));
+      listo = eleccionCompleta(v, t.enganches, t.nuevoInicio || null, t.nuevoFin || null).ok && (!requiereAck || t.confirmado) && !t.error;
+    }
+    hijos.push(el('div', { class: 'sv-mapa__acciones' },
+      el('button', { type: 'button', class: 'sv-btn sv-btn--peligro', disabled: !listo || S.ocupado || t.cargando || !permiteEditar(), on: { click: () => quitarTramo() } }, 'Quitar el tramo'),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', on: { click: () => { S.tramo = null; dibujarTodo(); } } }, 'Cancelar')));
+    return el('section', { class: 'sv-mapa-tramo-panel', 'aria-label': 'Quitar un tramo' }, hijos);
+  }
+
+  function quitarTramo() {
+    const t = S.tramo;
+    if (!t || !t.vista) return;
+    return accion(async () => {
+      try {
+        const r = await api(base + '/tramo/quitar', { metodo: 'POST', cuerpo: cuerpoTramo(), senal: ctx.senal });
+        if (!vivo()) return;
+        S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos;
+        if (r.reabierto) S.reabierto = true;
+        S.deshacerTramo = r.rev;
+        S.tramo = null;
+        S.elegido = null;
+        if (r.auditoria_pendiente) avisar('Se guardó, pero el registro de auditoría quedó pendiente. Avisale a quien administra el servidor.', 'atencion');
+      } catch (e) {
+        if (!vivo()) return;
+        if (e.estado === 409 && e.datos && (e.datos.reason === 'conflicto_rev' || e.datos.reason === 'turno_en_curso')) { S.tramo = null; await recargar(); }
+        throw new Error(mensajeDeErrorTramo(e));
+      }
+    });
+  }
+
+  function bannerDeshacerTramo() {
+    if (S.deshacerTramo === null || S.deshacerTramo !== S.datos.rev) return null;       // solo mientras la revision vigente es la del tramo
+    return el('div', { class: 'sv-mapa-deshacer-tramo', role: 'status' }, el('span', null, 'Se quitó un tramo del mapa.'),
+      el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: S.ocupado || !permiteEditar(), on: { click: () => accion(async () => {
+        try {
+          const r = await api(base + '/deshacer_tramo', { metodo: 'POST', cuerpo: { rev: S.datos.rev }, senal: ctx.senal });
+          if (!vivo()) return;
+          S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos;
+          S.deshacerTramo = null;
+          S.elegido = null;
+        } catch (e) {
+          if (!vivo()) return;
+          S.deshacerTramo = null;
+          if (e.estado === 409) { try { await recargar(); } catch (_) { /* queda el aviso */ } }
+          throw new Error(mensajeDeErrorTramo(e));
+        }
+      }) } }, 'Deshacer este cambio de tramo'));
   }
 
   function selectPasos(excluir, vacio) {

@@ -92,3 +92,11 @@
 .sv-procs__lateral { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: .75rem 1rem; }
 .sv-procs__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
 .sv-procs__lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+/* ── Quitar un tramo ── */
+.sv-mapa-nodo.sv-mapa-tramo .sv-mapa-forma { fill: var(--sv-error-fondo); stroke: var(--sv-error); stroke-width: 3.5; }
+.sv-mapa-tramo-panel { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.sv-mapa-tramo-panel ul { margin: 0; padding-left: 1.25rem; }
+.sv-mapa-tramo-fila { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sv-mapa-tramo-nuevo { font-weight: 600; color: var(--sv-error); }
+.sv-mapa-deshacer-tramo { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; background: var(--sv-atencion-fondo); border: 1px solid var(--sv-atencion); border-radius: var(--sv-radio); padding: .5rem 1rem; }
