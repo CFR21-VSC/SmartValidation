@@ -12,6 +12,7 @@ from . import mapeador_modelo as mm
 
 AGENTE = "mapeador"
 VERSION_INSTRUCCIONES = "MAPI-INS-0.1"
+VERSION_VERIFICACION = "MAPI-VER-0.1"
 NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
 CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
@@ -28,8 +29,20 @@ def texto_sistema() -> str:
         return f.read().rstrip("\n")
 
 
+def huella_verificacion() -> str:
+    """Cubre el esquema de salida, los parametros del turno y las reglas (mapeador_modelo.py y este archivo enteros)."""
+    partes = [json.dumps(esquema_salida(), sort_keys=True),
+              json.dumps([config.MODELO_POR_AGENTE[AGENTE], config.ESFUERZO_POR_AGENTE[AGENTE], config.MAX_TOKENS_SALIDA[AGENTE],
+                          config.ESPERA_S_POR_AGENTE[AGENTE], PLAZO_REINTENTO_S, mm.MAX_OPS_TURNO, VISTA_ESTADO_MAX, FICHA_MAX, FUNCIONES_MAX])]
+    for ruta in (os.path.abspath(mm.__file__), os.path.abspath(__file__)):
+        with open(ruta, encoding="utf-8") as f:
+            partes.append(f.read())
+    return versiones.huella_texto("\n".join(partes))
+
+
 def versiones_vigentes() -> dict:
-    return {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, versiones.huella_texto(texto_sistema()))}
+    return {"instrucciones": versiones.pieza(VERSION_INSTRUCCIONES, versiones.huella_texto(texto_sistema())),
+            "verificacion": versiones.pieza(VERSION_VERIFICACION, huella_verificacion())}
 
 
 def esquema_salida() -> dict:

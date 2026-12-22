@@ -72,5 +72,11 @@
     "R-FRS-VER-0.3": "579d10306205",
     "R-FRS-VER-0.4": "19bff61a24ee",
     "R-FRS-VER-0.5": "e3eb9ce72fe2"
+  },
+  "mapeador.instrucciones": {
+    "MAPI-INS-0.1": "d5181fb4f4c8"
+  },
+  "mapeador.verificacion": {
+    "MAPI-VER-0.1": "265194539bdf"
   }
 }
