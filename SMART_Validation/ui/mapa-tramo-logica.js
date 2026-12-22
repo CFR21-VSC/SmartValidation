@@ -39,7 +39,8 @@ export const MOTIVOS_OPERACION = {
   paso_inicio_sin_sucesor: 'Es el único paso del flujo: no hay hacia dónde moverlo.',
   tope_ids: 'Se llegó al máximo de pasos que un proceso puede numerar. Armá otro proceso para seguir.',
   tope_salidas: 'Ese paso ya tiene el máximo de salidas.',
-  repetida: 'Esa conexión ya existe.'
+  repetida: 'Esa conexión ya existe.',
+  accion_como_valor: 'Eso es la acción del dato (entra, se crea, se modifica, sale), no el dato: cargá primero el dato y después elegí la acción.'
 };
 
 export function mensajeDeErrorTramo(e) {

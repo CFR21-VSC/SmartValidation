@@ -11,8 +11,8 @@ from . import config, versiones
 from . import mapeador_modelo as mm
 
 AGENTE = "mapeador"
-VERSION_INSTRUCCIONES = "MAPI-INS-0.3"
-VERSION_VERIFICACION = "MAPI-VER-0.4"
+VERSION_INSTRUCCIONES = "MAPI-INS-0.4"
+VERSION_VERIFICACION = "MAPI-VER-0.5"
 NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
 CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)

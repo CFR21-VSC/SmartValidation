@@ -910,3 +910,57 @@ def test_la_cita_minima_es_la_del_codigo_y_no_hay_constante_muerta():
     assert (mm.CITA_MIN_VERIFICABLE, mm.CITA_MIN_PALABRAS) == (12, 2) and not hasattr(mm, "CITA_MIN")
     from agentes import mapeador_conversacion as mc
     assert "al menos 12 caracteres y 2 palabras" in mc.texto_sistema() and "al menos 3 caracteres" not in mc.texto_sistema()
+
+
+# ── la accion del dato (entra / se crea / se modifica / sale) va en accion_dato, nunca como valor del dato ─────────
+def _con_dato(valor="La orden", accion=None):
+    m = mapa_basico()
+    m, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="dato", valor=valor, accion_dato=accion, fuente="persona",
+                          cita=valor)], respuesta=valor)
+    assert r["aplicadas"] == 1
+    return m
+
+
+@pytest.mark.parametrize("etiqueta,accion", [("Se crea", "crea"), ("se CREA", "crea"), ("Entra", "entra"), ("Se modifica", "modifica"),
+                                              ("Sale", "sale"), ("crea", "crea"), ("modifica", "modifica")])
+def test_etiqueta_de_accion_como_valor_fija_la_accion_y_conserva_el_dato(etiqueta, accion):
+    m = _con_dato()
+    antes = copy.deepcopy(m["pasos"][0]["dato"])
+    m2, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="dato", valor=etiqueta, fuente="persona", cita=etiqueta)],
+                    respuesta=etiqueta)
+    d = m2["pasos"][0]["dato"]
+    assert r["aplicadas"] == 1 and r["descartadas"] == {}
+    assert d["v"] == "La orden" and d["accion"] == accion and d["o"] == antes["o"]
+
+
+def test_etiqueta_de_accion_sin_dato_se_descarta_contada_y_no_escribe():
+    m = mapa_basico()
+    m2, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="dato", valor="Se crea", fuente="persona", cita="Se crea")],
+                    respuesta="Se crea")
+    assert r["aplicadas"] == 0 and r["descartadas"] == {"accion_como_valor": 1}
+    assert m2["pasos"][0]["dato"] == m["pasos"][0]["dato"]
+
+
+@pytest.mark.parametrize("valor", ["orden de entrada", "Registro de salida", "Se crea la orden"])
+def test_valor_que_contiene_una_palabra_de_accion_se_escribe_normal(valor):
+    m, r = aplicar(mapa_basico(), [op(op="modificar_paso", paso="P1", campo="dato", valor=valor, fuente="persona", cita=valor)],
+                   respuesta=valor)
+    assert r["aplicadas"] == 1 and m["pasos"][0]["dato"]["v"] == valor and m["pasos"][0]["dato"]["accion"] is None
+
+
+def test_con_accion_dato_explicita_vale_esa_aunque_el_valor_sea_una_etiqueta():
+    m = _con_dato()
+    m2, r = aplicar(m, [op(op="modificar_paso", paso="P1", campo="dato", valor="Se crea", accion_dato="sale", fuente="persona",
+                           cita="Se crea")], respuesta="Se crea")
+    assert r["aplicadas"] == 1 and m2["pasos"][0]["dato"]["v"] == "La orden" and m2["pasos"][0]["dato"]["accion"] == "sale"
+
+
+def test_las_opciones_que_ofrece_el_codigo_son_las_etiquetas_que_reconoce():
+    opciones = mm.pregunta_de_hueco({"tipo": "sin_accion_dato", "paso": "P1", "campo": "dato"})["opciones"]
+    assert opciones and [mm.accion_de_etiqueta(o) for o in opciones] == list(mm.ACCIONES_DATO)
+
+
+def test_edicion_manual_de_la_persona_con_etiqueta_tampoco_pisa_el_dato():
+    m = _con_dato()
+    m2, r = mm.aplicar_operaciones(m, [{"op": "modificar_paso", "paso": "P1", "campo": "dato", "valor": "Sale"}], autoridad="persona")
+    assert m2["pasos"][0]["dato"]["v"] == "La orden" and m2["pasos"][0]["dato"]["accion"] == "sale"

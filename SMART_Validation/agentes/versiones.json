@@ -163,12 +163,14 @@
   "mapeador.instrucciones": {
     "MAPI-INS-0.1": "d5181fb4f4c8",
     "MAPI-INS-0.2": "a4e8db145bbf",
-    "MAPI-INS-0.3": "e741b7e1c1f0"
+    "MAPI-INS-0.3": "e741b7e1c1f0",
+    "MAPI-INS-0.4": "444ed84cf016"
   },
   "mapeador.verificacion": {
     "MAPI-VER-0.1": "265194539bdf",
     "MAPI-VER-0.2": "1fbbfc551e52",
     "MAPI-VER-0.3": "8dc5261e70cf",
-    "MAPI-VER-0.4": "210bd0638c45"
+    "MAPI-VER-0.4": "210bd0638c45",
+    "MAPI-VER-0.5": "03a8a426fe29"
   }
 }

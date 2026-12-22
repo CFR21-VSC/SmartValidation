@@ -11,6 +11,8 @@ import unicodedata
 FORMATO = 1
 CAMPOS = ("proceso", "quien", "donde", "dato")
 ACCIONES_DATO = ("entra", "crea", "modifica", "sale")
+# Etiquetas que el codigo ofrece como opciones para la accion del dato (misma fuente que las que reconoce `accion_de_etiqueta`).
+ETIQUETAS_ACCION_DATO = {"Entra": "entra", "Se crea": "crea", "Se modifica": "modifica", "Sale": "sale"}
 FUENTES_MODELO = ("persona", "ficha", "manual", "propuesto")
 ORIGENES = ("persona", "ficha", "manual", "propuesto", "pendiente")
 OPS_MODELO = ("agregar_paso", "modificar_paso", "unir_pasos", "conectar", "marcar_decision", "marcar_inicio",
@@ -282,6 +284,18 @@ def _motivo_cita(cita) -> str:
     return "cita_no_literal"
 
 
+def accion_de_etiqueta(texto):
+    """Accion (de ACCIONES_DATO) si `texto` es EXACTAMENTE una etiqueta de accion del dato (las opciones que ofrece el codigo o
+    la clave de la accion); None si no. Un valor que solo CONTIENE esas palabras («orden de entrada») no cuenta."""
+    t = norm(texto)
+    if not t:
+        return None
+    for etiqueta, accion in ETIQUETAS_ACCION_DATO.items():
+        if t in (norm(etiqueta), accion):
+            return accion
+    return None
+
+
 def _poner(paso, campo, valor, o, ctx, extra=None):
     actual = paso[campo]
     if ctx.get("libera") and paso["estado"] == "confirmado":
@@ -380,6 +394,17 @@ def _aplicar_inner(mapa, op, ctx, alias):
         valor = _texto(op)
         if campo == "quien" and parece_persona(valor):
             raise _Descarte("quien_parece_persona")
+        if campo == "dato" and accion_de_etiqueta(valor):
+            # La etiqueta de una accion («Se crea») nunca es el valor del dato: se fija la accion y el dato queda como estaba.
+            acc = op.get("accion_dato")
+            if acc is not None and acc not in ACCIONES_DATO:
+                raise _Descarte("accion_dato")
+            actual = paso["dato"]
+            if actual.get("v") is None:
+                raise _Descarte("accion_como_valor")
+            _poner(paso, "dato", actual["v"], copy.deepcopy(actual["o"]), ctx,
+                   {"accion": acc if acc is not None else accion_de_etiqueta(valor)})
+            return False
         o, degradado = _origen_de_op(op, ctx, valor)
         extra = None
         if campo == "donde":
@@ -1057,7 +1082,7 @@ def pregunta_de_hueco(hueco) -> dict | None:
     if t not in textos:
         return None
     texto, paso, campo = textos[t]
-    opciones = ["Entra", "Se crea", "Se modifica", "Sale"] if t == "sin_accion_dato" else None
+    opciones = list(ETIQUETAS_ACCION_DATO) if t == "sin_accion_dato" else None
     return {"texto": texto, "sobre_paso": paso, "campo": campo, "opciones": opciones}
 
 
