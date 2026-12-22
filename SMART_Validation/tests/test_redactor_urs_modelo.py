@@ -241,7 +241,7 @@ def test_versiones_registradas():
     v = mo.versiones_vigentes()
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
-    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.8"
+    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.9"
     assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.15"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
@@ -572,3 +572,15 @@ def test_la_carencia_sobrevive_al_saneo_de_campos_que_precede_a_guardar_el_item(
     it = pu.a_item(mo.verificar(salida(req("registrar cada acceso al sistema", carencia=True)), TANDA, PAQUETE)["requisitos"][0])
     assert pu.campos_de_item(it)["carencia"] is True
     assert pu.campos_de_item(pu.a_item(req("registrar cada acceso al sistema")))["carencia"] is False
+
+
+def test_la_tanda_no_funcional_acepta_lo_que_la_ficha_dice_y_las_instrucciones_le_piden_ese_requisito():
+    """Regresion 2026-12-22: la tanda no funcional volvio vacia en los tres casos. El verificador y el esquema nuevos aceptan el requisito
+    (el vacio no vino de un descarte: la tanda no tuvo descartes y devolvio ~24 tokens); las instrucciones sin una regla para esa tanda,
+    con las reglas nuevas de «no agregues controles ni terminos», dejaban al modelo sin motivo para escribir nada."""
+    nf = req("operar como servicio web alojado en la nube del proveedor", [], clase="no_funcional", grupo=TANDA_NF["grupo"], tema="disponibilidad")
+    nf["origenes"] = [{"tipo": "ficha", "ref": "ia"}]
+    r = mo.verificar(json.dumps({"requisitos": [nf], "puntos_abiertos": []}), TANDA_NF, PAQUETE)
+    assert r["descartados"] == {} and len(r["requisitos"]) == 1 and r["requisitos"][0]["carencia"] is False
+    t = mo.texto_sistema()
+    assert "En la tanda no funcional" in t and "dato de la <ficha> que fija una condición" in t and "no agregues controles" in t
