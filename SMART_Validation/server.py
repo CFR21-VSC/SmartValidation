@@ -3758,7 +3758,7 @@ def _doc_write(db, proj_id: str, doc_type: str, payload, *, code=None, expected_
     """UNICA funcion que escribe filas de `documents`. Devuelve {"ok": True, id, code, doc_type, rev, version,
     changed, created} o {"ok": False, status, reason, error, ...}; nunca lanza. Ver las reglas en el plan
     (guardado de documentos, Task 6). `source`: api | snapshot | import | folder | bridge (el puente desde
-    Firmas se salta el bloqueo por aprobacion: es la unica via para corregir un documento aprobado)."""
+    Firmas corrige una ronda en curso; lo aprobado o sellado no se reabre por ninguna via)."""
     try:
         # Proyecto cerrado (status, snapshot finalizado o VSR sellado en Omega): lo cerrado no se edita ni se reabre; una correccion
         # posterior va por adenda (documento nuevo). Mismo estado que usan los redactores, en fresco; sin dato, falla cerrado.
@@ -3820,10 +3820,11 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
     row, err = _doc_resolve(db, proj_id, t, code)
     if err:
         return err
-    # 5) bloqueo por aprobacion (el puente desde Firmas no lo respeta: es como se corrige un aprobado)
+    # 5) bloqueo por aprobacion: rige para todo origen, tambien el puente desde Firmas (lo aprobado o sellado no se reabre; la
+    # correccion va por adenda). Una ronda en curso (todavia no aprobada) sigue recibiendo sus correcciones por el puente.
     # Un alta de un tipo que todavia no tiene ningun documento no tiene nada que proteger (y no necesita
     # consultar a Firmas); un alta de un tipo que YA tiene documentos si se frena si ese tipo esta aprobado.
-    if source != "bridge" and (row is not None or db.execute(
+    if (row is not None or db.execute(
             "SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1", (proj_id, t)).fetchone()):
         lock = _doc_lock_state(db, proj_id, t, row, fresh=True)
         e = _doc_lock_error(lock, _row_code(row) if row is not None else desired)
@@ -3837,7 +3838,7 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
         if err:
             _db_rollback_quiet(db)
             return err
-        if source != "bridge" and row is not None and (row["status"] or "") == "approved":
+        if row is not None and (row["status"] or "") == "approved":
             _db_rollback_quiet(db)
             return _doc_lock_error("aprobado", _row_code(row))
         cur_code = _row_code(row) if row is not None else None
@@ -3996,8 +3997,8 @@ def _upsert_document_row(db, proj_id: str, doc_type: str, content, username: str
                           action: str | None = None, requested_status: str = "draft") -> dict:
     """Envoltorio de compatibilidad sobre _doc_write (lo usa el puente servidor-a-servidor: correcciones que
     llegan desde Firmas). `action` permite loguear una accion de audit distinta de doc_create/doc_update
-    (p.ej. "corrected_via_firmas"); con `action` el origen es 'bridge' y NO se respeta el bloqueo por
-    aprobacion. Sin version esperada. Devuelve {"ok": True, ...} o {"ok": False, "error", "status", ...};
+    (p.ej. "corrected_via_firmas"); con `action` el origen es 'bridge' (la correccion de una ronda en curso) y igual
+    se respeta el bloqueo por aprobacion y el cierre del proyecto. Sin version esperada. Devuelve {"ok": True, ...} o {"ok": False, "error", "status", ...};
     nunca lanza."""
     return _doc_write(db, proj_id, doc_type, content, code=None, expected_rev=None, username=username, ip=ip,
                       source="bridge" if action else "api", requested_status=requested_status, action=action)

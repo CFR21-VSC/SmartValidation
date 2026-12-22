@@ -696,26 +696,43 @@ def _py(s, codigo, extra_env=None):
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
-def test_bridge_wrapper_skips_lock(entorno_firmas):
+def _puente(s, pid, c):
+    return requests.post(f"{s.base}/api/bridge/projects/{pid}/documents/URS/validate-and-push", timeout=30,
+                         headers={"X-Bridge-Key": BRIDGE_KEY},
+                         json={"json_data": c, "confirmed": True, "actor_username": "suite-firmas"})
+
+
+def test_el_puente_respeta_lo_aprobado_y_sigue_corrigiendo_la_ronda_en_curso(entorno_firmas):
+    """Lo aprobado o sellado en Omega no se reabre ni por el puente (la correccion va por adenda); una ronda en curso sigue
+    recibiendo sus correcciones. Falla cerrado: sin respuesta de Omega de un documento ya enviado, no se escribe."""
     s, f = entorno_firmas
     f.reset()
     pid = proyecto(s)
     put(s, pid, "URS", contrato("URS-DOC"))
+    r = _puente(s, pid, contrato("URS-DOC", extra="corregido en la ronda"))             # ronda en curso: pasa
+    assert r.status_code == 200 and r.json()["changed"] is True, r.text
+    assert len(_audit(s, pid, "corrected_via_firmas")) == 1
     f.docs["*"] = [sellado("URS")]
-    prog = (
-        "import json, server\n"
-        "server._db_init()\n"
-        "db = server._get_db()\n"
-        f"c = {json.dumps(contrato('URS-DOC', extra='corregido por Firmas'))}\n"
-        f"normal = server._upsert_document_row(db, {pid!r}, 'URS', c, 'alguien', '1.2.3.4')\n"
-        f"puente = server._upsert_document_row(db, {pid!r}, 'URS', c, 'suite-firmas', '1.2.3.4', action='corrected_via_firmas')\n"
-        "print(json.dumps({'normal': normal, 'puente': puente}))\n")
-    out = _py(s, prog, {"FIRMAS_BASE_URL": f.url, "BRIDGE_API_KEY": BRIDGE_KEY})
-    assert out["normal"]["ok"] is False and out["normal"]["status"] == 409 and out["normal"]["reason"] == "aprobado"
-    assert out["puente"]["ok"] is True and out["puente"]["changed"] is True and out["puente"]["rev"] == 2
-    assert json.loads(_rows(s, pid)[0]["json_data"])["secciones"][0]["texto"] == "corregido por Firmas"
-    a = _audit(s, pid, "corrected_via_firmas")
-    assert len(a) == 1 and "vía Omega" in a[0]["detail"] and a[0]["username"] == "suite-firmas"
+    antes = _rows(s, pid)
+    r = _puente(s, pid, contrato("URS-DOC", extra="corregido tras el sellado"))
+    assert r.status_code == 409 and r.json()["reason"] == "aprobado", r.text
+    assert _rows(s, pid) == antes and len(_audit(s, pid, "corrected_via_firmas")) == 1
+    _sql(s, "UPDATE documents SET status = 'approved' WHERE project_id = ?", (pid,))      # aprobado local (dato heredado)
+    f.reset()
+    r = _puente(s, pid, contrato("URS-DOC", extra="otra"))
+    assert r.status_code == 409 and r.json()["reason"] == "aprobado", r.text
+
+
+def test_el_puente_en_un_proyecto_cerrado_tampoco_escribe(entorno_firmas):
+    s, f = entorno_firmas
+    f.reset()
+    pid = proyecto(s)
+    put(s, pid, "URS", contrato("URS-DOC"))
+    _sql(s, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    antes = _rows(s, pid)
+    r = _puente(s, pid, contrato("URS-DOC", extra="x"))
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert _rows(s, pid) == antes
 
 
 def test_multi_disabled_when_server_has_no_multi_support(srv):
