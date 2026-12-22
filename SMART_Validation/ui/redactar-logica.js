@@ -597,6 +597,7 @@ export function filasCobertura(c) {
     const ETQ = { M: 'obligatorio', D: 'deseable' }, CRIT = { CRITICO: 'crítica', ALTO: 'alta', MEDIO: 'media' };
     const sin = c.urs_sin_frs.filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
     const etiqueta = (u) => u.id + (Object.hasOwn(ETQ, u.tipo) ? ' · ' + ETQ[u.tipo] : '') + (Object.hasOwn(CRIT, u.criticidad) ? ' · criticidad ' + CRIT[u.criticidad] : '');
+    const enPunto = (Array.isArray(c.urs_en_punto_abierto) ? c.urs_en_punto_abierto : []).filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
     const nf = sin.filter((u) => u.id.startsWith('URS-NF-'));
     const funcionales = sin.filter((u) => !u.id.startsWith('URS-NF-'));
     const total = Number.isInteger(c.total_urs) ? c.total_urs : 0;
@@ -605,7 +606,8 @@ export function filasCobertura(c) {
     return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.',
       listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
         { titulo: 'URS no funcionales sin FRS (' + nf.length + ')', items: nf.map(etiqueta) },
-        { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }],
+        { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }]
+        .concat(enPunto.length ? [{ titulo: 'Tratados como punto abierto (' + enPunto.length + ')', items: enPunto.map(etiqueta) }] : []),
       notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
         .concat(Number.isInteger(c.frs_sin_origen_documental) ? ['Requisitos sin respaldo en un manual: ' + c.frs_sin_origen_documental + '.'] : []) };
   }

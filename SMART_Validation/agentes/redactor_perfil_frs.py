@@ -94,7 +94,7 @@ def base_de(S, db, pid, modo):
 
 
 def cobertura(items: list, paquete: dict) -> dict:
-    return dfr.cobertura_de(items, paquete, tope=200)       # la pantalla recibe a lo sumo 200 y el total real en `total_sin_frs`
+    return dfr.cobertura_de(items, paquete, tope=200, aparte_puntos=True)       # la pantalla recibe a lo sumo 200 y el total real en `total_sin_frs`
 
 
 def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None) -> dict:

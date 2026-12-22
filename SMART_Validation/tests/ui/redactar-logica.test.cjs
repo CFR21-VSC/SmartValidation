@@ -318,6 +318,15 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(d.listas[2].items, ['Sistema de planta']); assert.match(d.notas[0], /2/);
     assert.match(L.filasCobertura({ ...c, urs_sin_frs: [], interfaces_sin_frs: [] }).resumen, /0 de 5/);
   });
+  caso('FRS: un URS cuyo tema es un punto abierto se muestra aparte y no como URS sin FRS', () => {
+    const c = { urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, urs_en_punto_abierto: [{ id: 'URS-004', tipo: 'M', criticidad: 'ALTO' }, { id: '<x>' }], total_en_punto_abierto: 2,
+      interfaces_sin_frs: [] };
+    const d = L.filasCobertura(c);
+    assert.match(d.resumen, /0 de 5 requisito\(s\) del URS sin FRS/);
+    const aparte = d.listas.find((l) => /punto abierto/.test(l.titulo));
+    assert.ok(aparte); assert.deepStrictEqual(aparte.items, ['URS-004 · obligatorio · criticidad alta']); assert.match(aparte.titulo, /Tratados como punto abierto \(1\)/);
+    assert.ok(!L.filasCobertura({ ...c, urs_en_punto_abierto: [], total_en_punto_abierto: 0 }).listas.some((l) => /punto abierto/.test(l.titulo)));
+  });
   caso('FRS: los errores de datos corregidos y de texto tienen mensaje propio y los descartes nuevos nombre', () => {
     assert.match(L.mensajeDeError('protocolo_sin_origen', 'campos', 'FRS'), /protocolo no figura/);
     assert.match(L.mensajeDeError('campos_de_clase', 'campos', 'FRS'), /no se puede corregir/);

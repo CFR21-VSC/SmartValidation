@@ -149,3 +149,19 @@ def test_la_fuente_del_frs_hereda_la_carencia_del_urs_de_origen_sin_tocar_el_paq
     assert paq["urs"] == antes_marcado and set(antes_marcado) == set(antes)          # el paquete (lo que ve el modelo) no cambia
     otro = next(i for i in items if "URS-002" not in i["campos"]["urs_origen"] and "URS-001" not in i["campos"]["urs_origen"])
     assert "carencia" not in pf.fila_publica(otro, paq)["fuente"]
+
+
+def test_un_urs_cuyo_tema_es_un_punto_abierto_no_cuenta_como_sin_frs_y_se_informa_aparte():
+    import copy
+    from agentes import redactor_frs_documento as dfr
+    items = sin(items_escenario(), "bloqueo de la cuenta")
+    p = copy.deepcopy(PAQUETE)
+    u3 = next(r for r in p["urs"]["requisitos"] if r["id"] == "URS-003")
+    p["urs"]["puntos_abiertos"] = [{"texto": "Las fuentes difieren sobre algo del bloqueo de la cuenta", "fuente": u3["fuente"].split(" | ")[0] + " | OTRA §1.1 (pág. 2)"}]
+    c = pf.cobertura(items, p)
+    assert c["urs_sin_frs"] == [] and c["total_sin_frs"] == 0 and c["urs_obligatorios_sin_frs"] == 0
+    assert c["urs_en_punto_abierto"] == [{"id": "URS-003", "tipo": "D", "criticidad": "MEDIO"}] and c["total_en_punto_abierto"] == 1
+    # el documento sigue listando todo lo que no tiene FRS (la verificacion lo compara con lo citado)
+    assert [u["id"] for u in dfr.cobertura_de(items, p)["urs_sin_frs"]] == ["URS-003"]
+    # sin puntos, nada cambia
+    assert pf.cobertura(items, PAQUETE)["urs_en_punto_abierto"] == []

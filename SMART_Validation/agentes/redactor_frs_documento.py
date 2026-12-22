@@ -145,15 +145,39 @@ def urs_cubiertos(items: list) -> set:
     return {u for i in _vivos(items) if i.get("clase") in ("funcional", "interfaz") for u in (i.get("campos") or {}).get("urs_origen") or []}
 
 
-def cobertura_de(items: list, paquete: dict, tope=None) -> dict:
+def _piezas_de_manual(fuente: str) -> set:
+    return {p for p in _piezas(fuente) if not p.startswith(("Mapa ", "Ficha: "))}      # el mapa y la ficha los comparten muchos requisitos
+
+
+def _urs_en_punto_abierto(sin: list, items: list, paquete: dict) -> list:
+    """Los URS sin FRS cuya fuente de manual es la de un punto abierto (los del URS guardado o los que este FRS redacto)."""
+    from . import redactor_perfil_frs as perfil
+    piezas = set()
+    for p in (paquete.get("urs") or {}).get("puntos_abiertos") or []:
+        piezas |= _piezas_de_manual(p.get("fuente"))
+    for i in items:
+        if isinstance(i, dict) and i.get("clase") == af.CLASE_PUNTO and i.get("estado") != "descartado":
+            try:
+                piezas |= _piezas_de_manual(perfil.columna_fuente(i.get("origenes") or [], paquete))
+            except Exception:      # noqa: BLE001
+                pass
+    return [r for r in sin if _piezas_de_manual(r.get("fuente")) & piezas] if piezas else []
+
+
+def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> dict:
     """Informa, no bloquea. Sin `tope` lista todos los URS sin FRS (el documento no corta nada); la pantalla pasa un tope y lee el total real
     en `total_sin_frs`. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
     urs = paquete["urs"]
     cubiertos = urs_cubiertos(items)
     sin = [r for r in urs.get("requisitos") or [] if r["id"] not in cubiertos]
+    en_punto = _urs_en_punto_abierto(sin, items, paquete)
+    if aparte_puntos:           # lo que ve la persona: un tema que quedo como punto abierto no es un requisito olvidado
+        sin = [r for r in sin if r not in en_punto]
     vivos = _vivos(items)
     con_id = [i for i in vivos if i.get("clase") in ("funcional", "interfaz")]
     return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in (sin if tope is None else sin[:tope])],
+            "urs_en_punto_abierto": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in en_punto if aparte_puntos][:200],
+            "total_en_punto_abierto": len(en_punto) if aparte_puntos else 0,
             "total_sin_frs": len(sin), "total_urs": len(urs.get("requisitos") or []),
             "urs_obligatorios_sin_frs": sum(1 for r in sin if r["tipo"] == "M"),
             "urs_nf_sin_frs": sum(1 for r in sin if r["clase"] == "no_funcional"),
