@@ -3,6 +3,7 @@ final (no desde `requirementsSummary` ni con las funciones del armador) y lee el
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico
+from . import redactor_procesos_verificar as _pv
 
 T_FUNC, T_NF, T_EXCL = "REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS NO FUNCIONALES", "EXCLUSIONES EXPLÍCITAS"
 _RE_ID = re.compile(r"URS(?:-NF)?-\d{3,4}")
@@ -120,6 +121,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos,), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.urs), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),),
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

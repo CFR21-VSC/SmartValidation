@@ -6,6 +6,7 @@ import os
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
+from . import redactor_procesos_verificar as _pv
 
 _MATRIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_hlra_matriz.json")
 _ROTULO = {"CRITICO": "Crítica", "ALTO": "Alta", "MEDIO": "Media"}
@@ -150,5 +151,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos,), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.hlra), completitud=(completitud,),
     ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))

@@ -3,6 +3,7 @@ armado y desde el URS GUARDADO del proyecto (su JSON), no desde el paquete ni co
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, _h, generico
+from . import redactor_procesos_verificar as _pv
 
 _ORDEN = {"MEDIO": 0, "ALTO": 1, "CRITICO": 2}
 _CRIT = {"critico": "CRITICO", "critica": "CRITICO", "alto": "ALTO", "alta": "ALTO", "medio": "MEDIO", "media": "MEDIO"}
@@ -191,6 +192,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos,), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.frs), completitud=(completitud,),
     menciones=((r"^Sección (\d+)$", T_IF),),
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))
