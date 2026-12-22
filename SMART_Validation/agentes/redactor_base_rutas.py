@@ -18,6 +18,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
+from . import redactor_fuentes_procesos as fprocesos
 from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_modelo import redondear_arriba
@@ -173,6 +174,7 @@ def fuentes_en_cache(S, db, pid, tipo="URS") -> dict:
 def vincular(modulo_servidor) -> None:
     global _S
     _S = modulo_servidor
+    fprocesos.vincular(lambda: modulo_servidor.config._IS_PROD)
     redactor_perfiles.cargar_por_defecto()
 
 

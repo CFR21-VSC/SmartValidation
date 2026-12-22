@@ -10,10 +10,12 @@ import re
 import unicodedata
 
 from . import numeracion_secciones, lector_documentos, lector_levantamientos as lv, mapeador_almacen, mapeador_contrato, proyecto
+from . import redactor_fuentes_procesos as fprocesos
 
 FALTANTES = ("mapa_inexistente", "mapa_sin_cerrar", "sin_levantamiento_listo", "sin_items_usa",
              "categoria_sin_decidir", "hlra_faltante")            # bloquean
-AVISOS = ("vp_faltante", "items_sin_decidir", "ficha_vacia", "funcion_del_mapa_sin_item", "item_clave_repetida")   # solo se informan
+AVISOS = ("vp_faltante", "items_sin_decidir", "ficha_vacia", "funcion_del_mapa_sin_item", "item_clave_repetida",
+          "proceso_sin_mapa", "proceso_mapa_sin_cerrar", "proceso_mapa_ilegible")   # solo se informan
 
 TEXTO_MAX = 300
 MAX_LIMITACIONES, MAX_GAPS, MAX_FUNCIONES_HLRA = 30, 60, 60
@@ -248,19 +250,39 @@ def _gamp(cat: dict):
     return m.group(0) if m else str(v)
 
 
-def reunir(db, project_id: str, documentos_motor: dict) -> dict:
-    """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
+def _por_clave(documentos: list) -> dict:
+    """«F:<clave>» -> ref del primer documento que tiene ese item «usa» de tipo funciones."""
+    por_clave = {}
+    for d in documentos:
+        for i in d["items"]:
+            if i["decision"] == "usa" and i["tipo"] == "funciones":
+                por_clave.setdefault("F:" + i["clave"], i["ref"])
+    return por_clave
+
+
+def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
+    """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador). `alcance`
+    ({"procesos": [codigos]}) solo cuenta con 2 o mas procesos activos; con uno solo el paquete es el de siempre."""
     faltantes, avisos = [], []
     docs_motor = documentos_motor if isinstance(documentos_motor, dict) else {}
-    try:
-        actual = mapeador_almacen.leer_actual(db, project_id)
-    except ValueError:
-        actual = None
-    if actual is None:
-        faltantes.append("mapa_inexistente")
-    elif actual["mapa"].get("estado") != "cerrado":
-        faltantes.append("mapa_sin_cerrar")
     documentos = items_por_documento(db, project_id)
+    multi = fprocesos.reunir_procesos(db, project_id, alcance, _por_clave(documentos))
+    if multi["calificado"]:
+        actual = None
+        if multi["procesos"]:
+            actual = {"rev": multi["rev"], "mapa": None}
+        else:
+            hay_mapa = any(n["motivo"] != "proceso_sin_mapa" for n in multi["no_incluidos"])
+            faltantes.append("mapa_sin_cerrar" if hay_mapa else "mapa_inexistente")
+    else:
+        try:
+            actual = mapeador_almacen.leer_actual(db, project_id)
+        except ValueError:
+            actual = None
+        if actual is None:
+            faltantes.append("mapa_inexistente")
+        elif actual["mapa"].get("estado") != "cerrado":
+            faltantes.append("mapa_sin_cerrar")
     usa = [i for d in documentos for i in d["items"] if i["decision"] == "usa"]
     if not documentos:
         faltantes.append("sin_levantamiento_listo")
@@ -288,12 +310,18 @@ def reunir(db, project_id: str, documentos_motor: dict) -> dict:
     if faltantes:
         return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
 
+    if multi["calificado"]:
+        for a in multi["avisos"]:
+            if a not in avisos:
+                avisos.append(a)
+        paquete = {"mapa": {"rev": multi["rev"], "pasos": multi["pasos"]}, "documentos": documentos,
+                   "hlra": hlra_de_documento(docs_motor["HLRA"]), "vp": vp, "ficha": ficha, "gamp": gamp,
+                   "sin_decidir": sin_decidir, "calificado": True, "procesos": multi["procesos"],
+                   "procesos_no_incluidos": multi["no_incluidos"]}
+        return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
+
     # funciones del mapa: «F:<clave>» -> ref del primer documento que tiene ese item «usa» de tipo funciones
-    por_clave = {}
-    for d in documentos:
-        for i in d["items"]:
-            if i["decision"] == "usa" and i["tipo"] == "funciones":
-                por_clave.setdefault("F:" + i["clave"], i["ref"])
+    por_clave = _por_clave(documentos)
     conocidas = [{"id": k, "nombre": None, "pagina": None} for k in por_clave]
     contrato = mapeador_contrato.para_agentes(actual["mapa"], actual["rev"], conocidas)
     pasos, huerfana = [], False
