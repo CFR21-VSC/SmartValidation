@@ -120,6 +120,7 @@ async function elegirYAceptar(art) {
     const brecha = filaDe(p, 'Respaldo sin evidencia');
     ok(/¿El sistema tiene resuelto «Respaldo sin evidencia»\?/.test(await brecha.innerText()), '1. la brecha que dedujo el sistema trae su pregunta');
     ok((await brecha.locator('.sv-verif-pregunta button').allInnerTexts()).join(',') === 'Sí,No,No sé' && (await brecha.locator('button:text-is("Aceptar")').count()) === 0, '1. la pregunta tiene Sí / No / No sé y no se puede aceptar sin responder');
+    ok((await brecha.locator('button:text-is("Editar")').count()) === 0, '1. con la pregunta abierta no se ofrece «Editar» (llevaría a un rechazo seguro del servidor)');
     await brecha.locator('button:text-is("No sé")').click();
     const sinConf = p.locator('details[data-panel="brechas-sin-confirmar"]');
     await sinConf.waitFor({ timeout: 15000 });

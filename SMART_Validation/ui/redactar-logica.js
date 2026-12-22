@@ -874,7 +874,7 @@ export function salidasDeParcial(fila) {
   const salidas = [];
   const cand = Array.isArray(fila.verif.candidatas) ? fila.verif.candidatas.filter((c) => c && typeof c.tipo === 'string' && typeof c.ref === 'string' && typeof c.rotulo === 'string') : [];
   if (fila.verif.v === 'parcial' && cand.length) salidas.push({ salida: 'confirmar_fuente', rotulo: 'Confirmar con la fuente…', candidatas: cand.slice(0, 3) });
-  if (fila.verif.v === 'parcial') salidas.push({ salida: 'corregir', rotulo: 'Corregir' });
+  if (fila.verif.v === 'parcial' && !(preguntaDeBrecha(fila) || {}).abierta) salidas.push({ salida: 'corregir', rotulo: 'Corregir' });      // editar con la pregunta abierta es un 409 seguro
   salidas.push({ salida: 'quitar', rotulo: 'Quitar' }, { salida: 'guardar_igual', rotulo: 'Guardar igual' });
   return salidas;
 }
@@ -895,6 +895,10 @@ export function preguntaDeBrecha(fila) {
 export const filaConHallazgoAbierto = (fila) => estadoVerif(fila).abierto || (preguntaDeBrecha(fila) || {}).abierta === true;
 // ¿Se muestra en un panel aparte y no en su grupo? (lo dejó fuera la segunda lectura o la brecha quedó en «no sé»)
 export const filaEnPanelAparte = (fila) => !!fila && fila.estado === 'descartado' && ((fila.verif && fila.verif.fuera === true) || (fila.pregunta && fila.pregunta.resp === 'no_se'));
+
+// ¿La pasada en marcha solo verifica (no queda ninguna tanda por redactar)? Entonces no se «cancela»: se detiene y el trabajo sigue listo con lo ya hecho.
+export const pasadaSoloVerifica = (trabajo, verificacion, pidioVerificar) => !!pidioVerificar
+  || (!!trabajo && Number.isInteger(trabajo.tandas_total) && trabajo.tandas_total > 0 && trabajo.tandas_hechas >= trabajo.tandas_total && !!verificacion && verificacion.activa === true);
 
 // El resumen que manda el servidor (`verificacion`), solo con enteros no negativos; null si el trabajo no tiene segunda lectura.
 export function resumenVerificacion(v) {

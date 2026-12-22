@@ -400,9 +400,20 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(L.salidasDeParcial(con).map((x) => x.salida), ['confirmar_fuente', 'corregir', 'quitar', 'guardar_igual']);
     assert.strictEqual(L.salidasDeParcial(con)[0].candidatas.length, 1);
     assert.deepStrictEqual(L.salidasDeParcial({ verif: { v: 'sin_verificar', c: 'tope', abierto: false, d: null } }).map((x) => x.salida), ['quitar', 'guardar_igual']);
+    // con la pregunta de la brecha abierta, corregir (editar) llevaria a un 409: no se ofrece; ya respondida, si
+    assert.deepStrictEqual(L.salidasDeParcial({ ...base, pregunta: { resp: null, abierta: true } }).map((x) => x.salida), ['quitar', 'guardar_igual']);
+    assert.deepStrictEqual(L.salidasDeParcial({ ...base, pregunta: { resp: 'no', abierta: false } }).map((x) => x.salida), ['corregir', 'quitar', 'guardar_igual']);
     assert.deepStrictEqual(L.salidasDeParcial({ verif: { ...base.verif, abierto: false, d: { salida: 'quitar' } } }), []);
     assert.deepStrictEqual(L.salidasDeParcial({ verif: { v: 'sostenido' } }), []);
     assert.deepStrictEqual(L.salidasDeParcial({}), []);
+  });
+  caso('pasadaSoloVerifica: sin tandas por redactar y con segunda lectura, o pedida desde la pantalla, se detiene y no se cancela', () => {
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 1, tandas_hechas: 1 }, { activa: true }, false), true);
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 2, tandas_hechas: 1 }, { activa: true }, false), false);
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 1, tandas_hechas: 1 }, null, false), false);
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 0, tandas_hechas: 0 }, { activa: true }, false), false);
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 2, tandas_hechas: 1 }, null, true), true);
+    assert.strictEqual(L.pasadaSoloVerifica(null, null, false), false);
   });
   caso('preguntaDeBrecha: abierta, respondida y sin pregunta', () => {
     assert.strictEqual(L.preguntaDeBrecha({ clase: 'funcion' }), null);

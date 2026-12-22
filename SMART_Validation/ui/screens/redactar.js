@@ -14,7 +14,7 @@ import {
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
   valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, salidasDeHallazgo, TEXTO_SIN_SALIDA,
-  partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion
+  partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -24,7 +24,7 @@ const RE_ID_DOC = /^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-?\d{1,4}$/;
 const DESTINOS = { mapa: 'Ir al mapa del proceso', ficha: 'Ir a la ficha del sistema', documentos: 'Ir a documentos' };
 
 const flujoNuevo = (tipo = null) => ({ tipo, pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
-  errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null });
+  errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null, abrirAparte: null });
 
 export async function renderRedactar(ctx) {
   const pid = encodeURIComponent(ctx.proyectoId);
@@ -633,7 +633,7 @@ export async function renderRedactar(ctx) {
     const v = estadoVisible(t);
     const activo = intervaloDeConsulta(t) !== null;
     // una pasada que solo verifica (nada por redactar) no se cancela: se detiene y el trabajo sigue listo con todo lo ya hecho y decidido
-    const soloVerifica = !!f.verificando || (t.tandas_total > 0 && t.tandas_hechas >= t.tandas_total && !!(f.prop && f.prop.verificacion && f.prop.verificacion.activa));
+    const soloVerifica = pasadaSoloVerifica(t, f.prop && f.prop.verificacion, f.verificando);
     const hijos = [el('h2', { class: 'sv-redactor__subtitulo', id: 'sv-rur-avance' }, 'Avance'),
       el('p', null, el('span', { class: 'sv-pildora sv-pildora--' + v.tono }, v.rotulo),
         t.cancelando ? (soloVerifica ? ' Deteniendo: termina el lote en curso. El trabajo sigue como estaba.' : ' Cancelando: termina la tanda en curso.') : null,
@@ -823,7 +823,7 @@ export async function renderRedactar(ctx) {
       const abierta = filaConHallazgoAbierto(fl);
       const acc = descartado ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')]
         : [permitidas.includes('aceptar') && !abierta ? bt('Aceptar', () => decidir([fl.id], 'aceptar', null, foco + '-Aceptar'), fl.estado === 'propuesto' ? 'sv-btn--primario' : 'sv-btn--secundario') : null,
-          permitidas.includes('editar') ? bt('Editar', () => { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }) : null,
+          permitidas.includes('editar') && !(preguntaDeBrecha(fl) || {}).abierta ? bt('Editar', () => { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }) : null,
           permitidas.includes('descartar') ? bt('Descartar', () => decidir([fl.id], 'descartar', null, foco + '-Descartar'), 'sv-btn--discreto') : null,
           permitidas.includes('fuera_alcance') && !abierta ? bt('Fuera de alcance', () => decidir([fl.id], 'fuera_alcance', null, foco + '-Fuera'), 'sv-btn--discreto') : null,
           ...(fl.estado !== 'propuesto' ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')] : [])].filter(Boolean);
@@ -885,9 +885,10 @@ export async function renderRedactar(ctx) {
       el('ul', { class: 'sv-redactor-contadores', 'aria-label': 'Resultado de la segunda lectura' }, [['Respaldados', rv.sostenido, 'bien'], ['Para revisar', rv.parcial, rv.parcial ? 'atencion' : 'neutro'],
         ['Dejados fuera', rv.fuera, 'neutro'], ['Sin verificar', rv.sinVerificar, rv.sinVerificar ? 'atencion' : 'neutro']]
         .map(([k, n, tono]) => el('li', { class: 'sv-redactor-contador' }, el('span', { class: 'sv-pildora sv-pildora--' + tono }, String(n)), ' ' + k)))];
-    if (rv.sinVerificar > 0) {
+    if (rv.sinVerificar > 0 || rv.porVerificar > 0) {
       hijos.push(el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { banner: 'sin-verificar' } },
-        el('p', null, rv.sinVerificar + (rv.sinVerificar === 1 ? ' ítem quedó sin verificar.' : ' ítems quedaron sin verificar.')),
+        el('p', null, rv.sinVerificar > 0 ? rv.sinVerificar + (rv.sinVerificar === 1 ? ' ítem quedó sin verificar.' : ' ítems quedaron sin verificar.')
+          : rv.porVerificar + (rv.porVerificar === 1 ? ' ítem tiene un veredicto que ya no vale o todavía no pasó por la segunda lectura.' : ' ítems tienen un veredicto que ya no vale o todavía no pasaron por la segunda lectura.')),
         rv.causas.length ? el('ul', { class: 'sv-redactor-lista' }, rv.causas.map((c) => el('li', null, c.n + ' · ' + c.texto))) : null,
         rv.puedeVerificar
           ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'verificar-estimar' }, disabled: S.ocupado, on: { click: estimarVerificacion } }, e ? 'Calcular de nuevo' : 'Verificar lo pendiente')
