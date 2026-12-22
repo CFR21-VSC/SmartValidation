@@ -175,14 +175,17 @@ def test_los_documentos_fuente_incluyen_los_que_solo_cita_un_punto():
 
 
 # ── autoverificacion ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+PUNTO_M = "Las fuentes difieren sobre el alta de las muestras del sistema"      # el tema figura en las dos fuentes que cita (d1:a y d2:c)
+
+
 def _caso(req_refs):
     """URS con un requisito citando `req_refs` y un punto abierto que cita d1:a y d2:c."""
     r = H.caso_urs([tu.rq("r1", origenes=[{"tipo": "manual", "ref": x} for x in req_refs])])
     p = copy.deepcopy(r["paquete"])
-    doc = udo.armar(r["reqs"], p, inventario=tu.inv(), base=None, meta=tu.META, puntos=_pun(PUNTO))
+    doc = udo.armar(r["reqs"], p, inventario=tu.inv(), base=None, meta=tu.META, puntos=_pun(PUNTO_M))
     items = [{"id": "r1", "clase": "funcional", "estado": "aceptado", "orden": 1, "texto": r["reqs"][0]["texto"],
               "origenes": r["reqs"][0]["origenes"], "campos": {}},
-             {"id": "p1", "clase": af.CLASE_PUNTO, "estado": "aceptado", "orden": 2, "texto": PUNTO, "origenes": _pun(PUNTO)[0]["origenes"], "campos": {}}]
+             {"id": "p1", "clase": af.CLASE_PUNTO, "estado": "aceptado", "orden": 2, "texto": PUNTO_M, "origenes": _pun(PUNTO_M)[0]["origenes"], "campos": {}}]
     return {**r, "documento": doc["documento"], "items": items}
 
 
@@ -206,6 +209,6 @@ def test_un_punto_descartado_no_bloquea_los_requisitos_y_el_punto_aceptado_no_ro
 
 def test_la_autoverificacion_aplica_las_reglas_de_terminos_al_texto_del_punto():
     c = _caso(["d1:b"])
-    c["items"][1]["texto"] = PUNTO + " (módulo SERIE-X)"
+    c["items"][1]["texto"] = PUNTO_M + " (módulo SERIE-X)"
     assert ("termino_sin_fuente", "p1") not in _codigos(c)       # sin id de documento: «clase:orden»
     assert any(x == "termino_sin_fuente" for x, _ in _codigos(c))

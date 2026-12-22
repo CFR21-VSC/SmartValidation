@@ -55,6 +55,10 @@ def _base_de_item(it, paquete):
     return fm._base(urs, og, paquete) + " " + fm._fuente_norma(urs, og, paquete)
 
 
+def puntos_sin_tema(ctx):
+    return _af.hallazgos_de_tema_de_puntos(ctx, _base_de_item)
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
             + _af.hallazgos_de_controles(ctx, _base_de_item))
@@ -211,6 +215,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, _pv.frs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.frs), completitud=(completitud,),
     menciones=((r"^Sección (\d+)$", T_IF),),
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))

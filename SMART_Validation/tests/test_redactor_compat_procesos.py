@@ -42,9 +42,9 @@ ESCENARIOS = {
     "FRS": (redactor_perfil_frs.PERFIL, mundo_frs_ok, docs_ok),
     "HLRA": (redactor_perfil_hlra.PERFIL, mundo_hlra_ok, lambda: {}),
 }
-SELLOS = {'FRS': {'paquete': '61a6250bc17063e0', 'huella': '7deb8e464aff57bd4dd1aa9e9c8e15fcf4037877ec3546508d11c011ab59596b', 'tandas': '55df1df4fcbf8222', 'esquema': 'bcc5aa82690331e0', 'sistema': '94b45c067faddcf8', 'mensajes': 'fe0ccae868407102', 'n_tandas': 4},
+SELLOS = {'FRS': {'paquete': 'e6e182e876b0affd', 'huella': '16321e001df15413bf25bfcd9c3eab3cdf31c9bd99dce8d9890cd21af6d59476', 'tandas': '55df1df4fcbf8222', 'esquema': 'bcc5aa82690331e0', 'sistema': '4a7f41206b7c6e0a', 'mensajes': 'fe0ccae868407102', 'n_tandas': 4},
           'HLRA': {'paquete': '210064476d57b28e', 'huella': '248fb2bb9f00caf390895b613de029c5dc1fa95178e84e132a660d2ed7504cb0', 'tandas': '650f0a4383c0e082', 'esquema': '811cacea6315278b', 'sistema': '00df9a9f1493c5ce', 'mensajes': '518e3c7ab273a07d', 'n_tandas': 1},
-          'URS': {'paquete': 'bda5613758ac7628', 'huella': '983dd21a5c8b892bfb3f3ff4d9c4cce7a28cbdf9d568460fda071305b89e156c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': '944f2cc667e9e4c7', 'mensajes': '3bcb3f5bba7506e6', 'n_tandas': 3}}
+          'URS': {'paquete': 'bda5613758ac7628', 'huella': '983dd21a5c8b892bfb3f3ff4d9c4cce7a28cbdf9d568460fda071305b89e156c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': 'c95b82b3053a4afe', 'mensajes': '3bcb3f5bba7506e6', 'n_tandas': 3}}
 
 
 @pytest.mark.parametrize("tipo", sorted(ESCENARIOS))

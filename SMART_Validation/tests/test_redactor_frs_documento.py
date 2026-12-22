@@ -442,3 +442,42 @@ def test_mas_de_99_tandas_se_ordenan_por_numero():
     items = [mk("T100", 1), mk("T11", 2), mk("T02", 3)]
     ids = dfr.numerar(items, URS, inventario())
     assert ids == {"f3": "FRS-001", "f2": "FRS-002", "f1": "FRS-003"}
+
+
+# ── Puntos abiertos del URS que el FRS hereda por codigo (sin preguntarle al modelo) ─────────────────────────────────
+def _tabla_puntos(r):
+    return next((s for s in r["documento"]["secciones"] if s.get("titulo") == "PUNTOS ABIERTOS"), None)
+
+
+def _con_puntos_del_urs(puntos):
+    items = items_escenario()
+    pieza = URS["requisitos"][0]["fuente"].split(" | ")[0]          # una fuente que el FRS usa a traves del URS que cita
+    p = copy.deepcopy(PAQUETE)
+    p["urs"]["puntos_abiertos"] = [{"texto": t, "fuente": f.replace("{PIEZA}", pieza)} for t, f in puntos]
+    return items, p
+
+
+def test_el_frs_hereda_el_punto_abierto_del_urs_sobre_fuentes_que_tambien_usa():
+    items, p = _con_puntos_del_urs([("Las fuentes difieren sobre la frecuencia del respaldo del sistema.", "{PIEZA} | ZZZ §9.9 (pág. 1)"),
+                                    ("Las fuentes difieren sobre un tema que el FRS no usa para nada.", "ZZZ §1.1 (pág. 2)")])
+    r = dfr.armar(items, p, inventario=inventario(), base=None, meta=META)
+    t = _tabla_puntos(r)
+    assert t is not None and len(t["filas"]) == 1 and "frecuencia del respaldo" in t["filas"][0][0]
+    assert "ZZZ §9.9" in t["filas"][0][1]
+
+
+def test_sin_puntos_en_el_urs_el_frs_no_agrega_tabla_y_un_punto_propio_igual_no_se_duplica():
+    items, p = _con_puntos_del_urs([])
+    assert _tabla_puntos(dfr.armar(items, p, inventario=inventario(), base=None, meta=META)) is None
+    items, p = _con_puntos_del_urs([("Las fuentes difieren sobre la frecuencia del respaldo del sistema.", "{PIEZA}")])
+    propio = [{"texto": "Las fuentes difieren sobre la frecuencia del respaldo del sistema.", "origenes": items[0]["origenes"]}]
+    r = dfr.armar(items, p, inventario=inventario(), base=None, meta=META, puntos=propio)
+    assert len(_tabla_puntos(r)["filas"]) == 1
+
+
+def test_el_lector_del_urs_guardado_trae_sus_puntos_abiertos():
+    from agentes import redactor_frs_urs as fu
+    doc = {"document": {"code": "URS-X", "version": "1"}, "secciones": [
+        {"tipo": "tabla", "titulo": "PUNTOS ABIERTOS", "columnas": ["Punto abierto", "Fuentes"], "filas": [["Las fuentes difieren sobre algo concreto del sistema.", "MAN §1.2 (pág. 3)"]]}]}
+    assert fu.urs_de_documento(doc)["puntos_abiertos"] == [{"texto": "Las fuentes difieren sobre algo concreto del sistema.", "fuente": "MAN §1.2 (pág. 3)"}]
+    assert fu.urs_de_documento({})["puntos_abiertos"] == []

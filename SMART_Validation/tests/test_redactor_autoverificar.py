@@ -789,3 +789,16 @@ def test_sin_conclusion_el_documento_conserva_las_frases_fijas_y_no_deja_huecos(
     sec = next(s for s in th.armar(th.items_base(1))["documento"]["secciones"] if s["tipo"] == "caja-conclusion")
     assert len(sec["parrafos"]) == 3 and all(isinstance(p, str) and p.strip() for p in sec["parrafos"])
     assert sec["parrafos"][0].startswith("El sistema ") and "queda categorizado como GAMP" in sec["parrafos"][0]
+
+
+def test_punto_abierto_cuyas_fuentes_no_comparten_el_tema_es_hallazgo_con_salida_y_el_que_lo_comparte_no(monkeypatch):
+    from agentes import redactor_urs_modelo as um
+    textos = {"d1:a": "El respaldo se hace cada noche.", "d1:b": "La contraseña vence cada 90 días."}
+    monkeypatch.setattr(um, "_texto_del_origen", lambda o, p: textos.get(o["ref"], ""))
+    c = _urs_con_carencia(False)
+    for refs, esperado in ((("d1:a", "d1:b"), [("punto_sin_tema_comun", "PUNTO-1")]), (("d1:a", "d1:a"), [])):
+        punto = {"id": "p1", "clase": "punto_abierto", "estado": "aceptado", "orden": 2, "texto": "Las fuentes difieren sobre la frecuencia del respaldo del sistema",
+                 "origenes": [{"tipo": "manual", "ref": r} for r in refs], "campos": {}}
+        hs, _ = av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"] + [punto],
+                             ids=c["ids"], documentos=c["documentos"], confirmaciones={})
+        assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "punto_sin_tema_comun"] == esperado

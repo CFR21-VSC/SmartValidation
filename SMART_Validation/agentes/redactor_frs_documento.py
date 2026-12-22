@@ -308,7 +308,37 @@ def _numerar_subtitulos(secs: list) -> None:
 
 def _filas_puntos(puntos: list, paquete: dict) -> list:
     from . import redactor_perfil_frs as perfil          # la columna de fuentes de siempre (el perfil importa este modulo)
-    return [[" ".join(p["texto"].split()), perfil.columna_fuente(p["origenes"], paquete)] for p in puntos]
+    return [[" ".join(p["texto"].split()), p["fuente"] if "fuente" in p else perfil.columna_fuente(p["origenes"], paquete)] for p in puntos]
+
+
+_RE_PIEZA_DE_FUENTE = re.compile(r"^(?:Ficha: .+|Mapa .+|.+ §\S+(?: \(pág\. \d+\))?|.+ pág\. \d+)$")
+
+
+def _piezas(fuente: str) -> set:
+    """Las citas de documentos, ficha o mapa de una columna «Fuente» (sin la cita normativa ni la marca de carencia)."""
+    return {p.strip() for p in str(fuente or "").split(" | ") if _RE_PIEZA_DE_FUENTE.match(p.strip())}
+
+
+def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
+    """Los puntos abiertos del URS guardado cuyas fuentes el FRS tambien usa (por sus propios origenes o por los de los URS que cita): el FRS
+    los declara, sin preguntarle al modelo. Un punto que la tanda ya redacto (mismo texto) no se repite."""
+    from . import redactor_perfil_frs as perfil
+    urs = paquete.get("urs") or {}
+    del_urs = urs.get("puntos_abiertos") or []
+    if not del_urs:
+        return []
+    usadas = set()
+    por_id = fu_urs.por_id(urs)
+    for i in items:
+        try:
+            usadas |= _piezas(perfil.columna_fuente(i.get("origenes") or [], paquete))
+        except Exception:      # noqa: BLE001 - un origen ilegible no aporta fuentes
+            pass
+        for u in (i.get("campos") or {}).get("urs_origen") or []:
+            usadas |= _piezas((por_id.get(u) or {}).get("fuente"))
+    propios = [" ".join(p["texto"].split()) for p in puntos]
+    return [{"texto": p["texto"], "origenes": [], "fuente": p["fuente"]} for p in del_urs
+            if _piezas(p.get("fuente")) & usadas and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios)]
 
 
 def _documentos_citados(items: list, paquete: dict) -> list:
@@ -434,6 +464,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         ocupados |= set(((inventario or {}).get(prefijo) or {}).get("existing") or [])
     if not any(i["clase"] in ("funcional", "interfaz") for i in items):
         raise ErrorDocumento("sin_items")
+    puntos = puntos + _puntos_heredados(items, puntos, paquete)
     ids = numerar(items, urs, inventario, ocupados)
     ordenados = _orden_numeracion([i for i in items if i["clase"] in ("funcional", "interfaz")], urs)
     n_f = sum(1 for i in ordenados if i["clase"] == "funcional")

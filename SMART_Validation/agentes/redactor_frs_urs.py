@@ -6,7 +6,7 @@ inventa un valor que el FRS despues heredaria. Un id repetido se queda con el pr
 """
 import re
 
-from . import mapeador_refs as refs, redactor_urs_documento as udo
+from . import mapeador_refs as refs, redactor_afirmaciones as af, redactor_urs_documento as udo
 
 RE_ID_URS = re.compile(r"URS(?:-NF)?-\d{3,4}", re.ASCII)
 RE_PASO_MAPA = re.compile(r"\bMapa\s+(P\d{1,3})\b", re.ASCII)   # legado: solo pasos sin prefijo
@@ -24,7 +24,7 @@ def _pasos_citados(fuente: str) -> list:
 
 
 def _vacio() -> dict:
-    return {"codigo": "", "version": "", "gamp": "", "requisitos": [], "fuera_de_alcance": [], "sin_dato": [], "repetidos": 0}
+    return {"codigo": "", "version": "", "gamp": "", "requisitos": [], "fuera_de_alcance": [], "sin_dato": [], "repetidos": 0, "puntos_abiertos": []}
 
 
 def urs_de_documento(doc) -> dict:
@@ -60,9 +60,21 @@ def urs_de_documento(doc) -> dict:
                 "id": ident, "clase": "no_funcional" if ident.startswith("URS-NF-") else "funcional",
                 "grupo": udo._RE_PREFIJO_GRUPO.sub("", grupo).strip() if grupo else "", "texto": texto, "fuente": fuente,
                 "tipo": tipo, "criticidad": crit, "mapa": _pasos_citados(fuente)})
+        salida["puntos_abiertos"] = _puntos_abiertos(doc)
     except Exception:
         return _vacio()
     return salida
+
+
+def _puntos_abiertos(doc: dict) -> list:
+    """[{texto, fuente}]: las filas de la tabla «PUNTOS ABIERTOS» del URS guardado (lo que las fuentes dejan abierto y el URS no resuelve)."""
+    out = []
+    for sec in doc.get("secciones") or []:
+        if isinstance(sec, dict) and udo._txt(sec.get("titulo")) == af.TITULO_PUNTOS:
+            for f in sec.get("filas") or []:
+                if isinstance(f, list) and len(f) >= 2 and udo._txt(f[0]):
+                    out.append({"texto": udo._txt(f[0]), "fuente": udo._txt(f[1])})
+    return out
 
 
 def ids_en_alcance(urs: dict) -> list:

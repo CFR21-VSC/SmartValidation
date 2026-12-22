@@ -99,6 +99,10 @@ def terminos(ctx):
             + _af.hallazgos_de_controles(ctx, _base_de_item))
 
 
+def puntos_sin_tema(ctx):
+    return _af.hallazgos_de_tema_de_puntos(ctx, _base_de_item)
+
+
 def _ya_marcada(ctx, ident):
     g = generico()
     return any(i == ident and len(f) > 1 and _af.FRASE_CARENCIA in g._texto_celda(f[1]) for i, f, _fu, _s in filas_req(ctx))
@@ -161,6 +165,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, _pv.urs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.urs), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),),
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

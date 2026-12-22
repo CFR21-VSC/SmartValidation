@@ -138,3 +138,14 @@ def test_el_requisito_que_pide_lo_contrario_de_una_ausencia_documentada_es_halla
     ("Exportar los resultados en una planilla", "El sistema funciona sin conexión a internet.")])
 def test_sin_ausencia_documentada_sobre_lo_mismo_no_es_hallazgo(texto, fuente):
     assert not af.carencia_sin_marcar(texto, fuente)
+
+
+# ── punto abierto sin tema comun: las dos fuentes tienen que hablar de lo mismo ───────────────────────────────────
+@pytest.mark.parametrize("texto,bases,esperado", [
+    ("Las fuentes difieren sobre la frecuencia del respaldo del sistema", ["El respaldo se hace cada noche.", "El respaldo se hace cada semana."], False),
+    ("Las fuentes difieren sobre la frecuencia del respaldo del sistema", ["El respaldo se hace cada noche.", "La contraseña vence cada 90 días."], True),
+    ("Las fuentes difieren sobre el cifrado de las comunicaciones", ["La base usa cifrado en reposo.", "No hay cifrado en reposo."], False),
+    ("Las fuentes difieren sobre la ubicación del servidor central", ["Los usuarios reciben avisos.", "Los avisos se envían por correo."], True),
+])
+def test_punto_sin_tema_comun(texto, bases, esperado):
+    assert af.punto_sin_tema_comun(texto, bases) is esperado

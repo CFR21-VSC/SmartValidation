@@ -194,6 +194,37 @@ def carencia_sin_marcar(texto, base) -> bool:
     return False
 
 
+CODIGO_PUNTO_SIN_TEMA = "punto_sin_tema_comun"
+
+
+def punto_sin_tema_comun(texto, bases) -> bool:
+    """¿Ninguna palabra del tema del punto abierto (lo que sigue a «Las fuentes difieren sobre») figura en TODAS las fuentes que cita? Dos
+    fuentes difieren sobre un hecho solo si hablan de lo mismo; si no comparten ni el sustantivo central, no hay contradiccion."""
+    t = norm(texto)
+    tema = _troncos(tokens(t[len(norm(PUNTO_PREFIJO)):] if t.startswith(norm(PUNTO_PREFIJO)) else t))
+    comunes = None
+    for b in bases:
+        s = _troncos(tokens(norm(b)))
+        comunes = s if comunes is None else comunes & s
+    return bool(tema) and comunes is not None and not (tema & comunes)
+
+
+def hallazgos_de_tema_de_puntos(ctx, base_de) -> list:
+    """[(punto_sin_tema_comun, donde)] por cada punto abierto cuyas fuentes no comparten el tema; la salida es guardarlo igual."""
+    out, n = [], 0
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("clase") != CLASE_PUNTO or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        n += 1
+        try:
+            bases = [base_de({"origenes": [o]}, ctx["paquete"]) for o in it.get("origenes") or [] if isinstance(o, dict)]
+        except Exception:          # noqa: BLE001
+            continue
+        if len(bases) >= 2 and punto_sin_tema_comun(it["texto"], bases):
+            out.append((CODIGO_PUNTO_SIN_TEMA, f"PUNTO-{n}"))
+    return out
+
+
 def hallazgos_de_carencias(ctx, base_de, ya_marcada) -> list:
     """Requisitos funcionales o no funcionales cuya fuente documenta una ausencia y que piden lo contrario sin la marca de carencia.
     `ya_marcada(ctx, id_del_documento)` dice si la fila del documento ya lleva la marca (la correccion se aplica sobre el documento)."""

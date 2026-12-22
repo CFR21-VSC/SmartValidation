@@ -46,7 +46,7 @@ PAQUETE = {
                    it("d1:r", "Reportes mensuales", decision="no_usa", motivo="no se usa en el laboratorio"),
                    it("d1:t", "Tabla", seccion="Tabla 3")]},
         {"documento_id": "b" * 32, "codigo": "SOP-USO-LIMS-001", "sigla": "SOP-USO", "titulo": "Uso del sistema", "version": "2.0",
-         "levantamiento_id": "m" * 32, "declaraciones": {}, "items": [it("d2:c", "Registro de accesos", seccion="7.1", pagina=12)]}],
+         "levantamiento_id": "m" * 32, "declaraciones": {}, "items": [it("d2:c", "Registro de accesos y de muestras", seccion="7.1", pagina=12)]}],
     "hlra": {"funciones": [{"ref": "H1", "funcion": "Control de acceso", "criticidad": "CRITICO"},
                            {"ref": "H2", "funcion": "Registro de muestras", "criticidad": "ALTO"},
                            {"ref": "H3", "funcion": "Reportes", "criticidad": None}],
