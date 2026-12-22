@@ -622,7 +622,7 @@ const MOTIVOS = {
   ref_inexistente: 'fuente inexistente', ref_fuera_de_tanda: 'fuente de otra tanda', forma: 'forma incorrecta', largo: 'largo fuera de rango',
   contiene_id: 'llevaba identificadores', norma_citada: 'citaba normas', cifra_sin_origen: 'cifra sin origen', duplicado: 'repetido',
   existente: 'ya estaba en el URS', hlra_ref: 'referencia al HLRA inexistente', nota_ref: 'nota inexistente',
-  juicio_de_aptitud: 'afirmaba viabilidad o aptitud, o recomendaba', documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente',
+  juicio_de_aptitud: 'afirmaba viabilidad o aptitud, o recomendaba', documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', termino_sin_fuente: 'traía un término (sigla, número o dato entre marcas) que su fuente no trae', fuente_ref: 'fuente inexistente',
   punto_sin_dos_fuentes: 'punto abierto con menos de dos fuentes distintas', punto_no_neutro: 'punto abierto que no describe la diferencia con palabras neutras',
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',

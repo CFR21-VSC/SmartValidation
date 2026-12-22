@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.9", "R-HLRA-VER-0.22"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.9", "R-HLRA-VER-0.23"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -35,7 +35,7 @@ TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proc
 MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
                     "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
                     "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen", "juicio_de_aptitud",
-                    "estrategia_sin_referencia")
+                    "estrategia_sin_referencia", "termino_sin_fuente")
 # La estrategia no la escribe el modelo: elige un tipo de esta lista y la funcion o brecha del documento a la que se refiere; el texto lo arma el codigo.
 PLANTILLAS_ESTRATEGIA = {"verificar_funcion": "Verificar en la calificación la función: {}.",
                          "verificar_interfaz": "Verificar en la calificación la interfaz: {}.",
@@ -438,10 +438,18 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 descartar("ref_fuera_de_tanda", len(crudo[k]))      # lo que no es de esta tanda no se usa, pero se cuenta
     elif con_tandas_de_procesos and crudo["procesos"]:
         descartar("ref_fuera_de_tanda", len(crudo["procesos"]))    # los procesos salen de las tandas de procesos
+    def termino_ajeno(r):
+        """El alcance no trae siglas, cifras ni terminos entre marcas que las fuentes que cita no tengan: se descarta antes de mostrarse. Es poco
+        riesgo quedarse sin alcance: el documento siempre agrega sus dos lineas fijas de alcance incluido y la de excluido."""
+        base = _base_de_origenes(r["origenes"], paquete) + " " + _fuente_norma(r["origenes"], paquete)
+        if _motivo_texto(r["texto"], LARGO_TEXTO, _base_de_origenes(r["origenes"], paquete), False, _fuente_norma(r["origenes"], paquete)):
+            return None                       # ids, normas, cifras y largo se juzgan primero, con su propio motivo
+        return "termino_sin_fuente" if af.terminos_sin_fuente(r["texto"], base, [str((paquete.get("sistema") or {}).get("nombre") or "")]) else None
+
     for clase in () if en_procesos else ("alcance_incluido", "alcance_excluido"):
         aceptados, vistos = [], []
         for r in crudo[clase]:
-            if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)]) and not duplicado(vistos, limpio(r["texto"])):
+            if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)], termino_ajeno) and not duplicado(vistos, limpio(r["texto"])):
                 aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": limpio(r["texto"]), "campos": {},
                                   "origenes": [dict(o) for o in r["origenes"]]})
         items += tope(aceptados, clase)

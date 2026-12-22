@@ -637,3 +637,19 @@ def test_el_codigo_agrega_la_conclusion_con_los_nombres_y_la_union_de_los_origen
     assert c["texto"] == "Las fuentes relevadas describen 2 funciones críticas: Control de acceso, Registro de muestras; 1 brecha: Respaldo con frecuencia distinta."
     refs = {(x["tipo"], x["ref"]) for x in c["origenes"]}
     assert {("manual", R1), ("manual", R2), ("manual", R3), ("manual", R4)} <= refs and c["campos"] == {} and c["tanda"] == "T01"
+
+
+# ── el alcance con un termino ajeno a sus fuentes se descarta antes de mostrarse ─────────────────────────────────────
+def test_un_alcance_con_un_termino_que_la_fuente_no_trae_se_descarta_con_motivo_cerrado():
+    def alcance(texto, ref=R2):
+        s = salida()
+        s["alcance_incluido"] = [{"texto": texto, "origenes": [o(ref)]}]
+        return s
+    malo = ver(alcance("Registro de muestras en la escala VSMOW-SLAP del sistema"))
+    assert malo["descartados"] == {"termino_sin_fuente": 1} and not any(i["clase"] == "alcance_incluido" for i in malo["items"])
+    assert ver(alcance("Registro de muestras con su código único"))["descartados"] == {}          # sin terminos ajenos
+    assert ver(alcance("Registro de muestras con el código único"))["items"]
+    excl = salida()
+    excl["alcance_excluido"] = [{"texto": "Conexión con el sistema QRX de la planta", "origenes": [o(R3)]}]
+    assert ver(excl)["descartados"] == {"termino_sin_fuente": 1}
+    assert "termino_sin_fuente" in mod.MOTIVOS_DESCARTE
