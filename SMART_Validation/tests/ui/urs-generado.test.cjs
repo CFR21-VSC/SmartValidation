@@ -6,7 +6,8 @@ const N = require('./_numeracion.cjs');
 const ruta = process.argv[2] || path.join(os.tmpdir(), 'sv_urs_numeracion.json');
 const VSS = { Alfa: N.cargar(), Omega: N.cargar(N.VSDIR_OMEGA) };
 const VS = VSS.Alfa;
-const docs = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+const { leerGenerado } = require('./_sello.cjs');      // falla si el JSON es viejo o de otro arbol
+const docs = leerGenerado(ruta);
 const tests = [];
 const t = (n, f) => tests.push([n, f]);
 

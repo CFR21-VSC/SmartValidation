@@ -302,6 +302,8 @@ def test_escribe_el_json_para_la_prueba_de_javascript():
     with open(ruta, "w", encoding="utf-8") as f:
         json.dump({"gamp3": armar(gamp="3", ppq="Opcional")["documento"], "gamp4": armar()["documento"], "gamp5": armar(gamp="5")["documento"],
                    "sin_brechas": armar(items_base(0))["documento"]}, f, ensure_ascii=False)
+    import _sello_generado
+    _sello_generado.escribir(ruta)
     print("RUTA_JSON=" + ruta)
 
 

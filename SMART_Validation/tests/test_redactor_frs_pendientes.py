@@ -63,3 +63,18 @@ def test_un_pendiente_omitido_del_texto_sigue_dando_hallazgo_y_el_total_se_recue
     f2 = fila_pendiente(d2)
     f2[2] = f2[2].replace("Pendiente: 30 ", "Pendiente: 12 ", 1)
     assert any(h["codigo"] in ("cobertura_declarada_falsa", "pendientes_total") for h in H.verificar(c, doc=d2))
+
+
+def test_con_255_urs_y_5_cubiertos_el_documento_dice_la_verdad():
+    from agentes import redactor_frs_documento as d
+    c = caso(250)
+    f = fila_pendiente(c["documento"])
+    assert f[2].startswith("Pendiente: 250 URS en alcance sin FRS (URS-100 a URS-349)"), f[2][:90]
+    texto = " ".join(H.av.generico()._cadenas(c["documento"])) if hasattr(H, "av") else str(c["documento"])
+    total = len(c["paquete"]["urs"]["requisitos"])
+    assert f"{total - 250} de {total} URS con al menos un requisito" in texto
+    assert H.verificar(c) == [], H.verificar(c)
+    cob = d.cobertura_de(c["items"], c["paquete"])
+    assert len(cob["urs_sin_frs"]) == 250 and cob["total_sin_frs"] == 250
+    pantalla = d.cobertura_de(c["items"], c["paquete"], tope=200)
+    assert len(pantalla["urs_sin_frs"]) == 200 and pantalla["total_sin_frs"] == 250

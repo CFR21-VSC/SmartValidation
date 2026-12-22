@@ -17,6 +17,7 @@ sys.path.insert(0, RAIZ)
 
 from agentes import numeracion_secciones as nu, redactor_frs_documento as fdo, redactor_frs_modelo as fmod, redactor_hlra_documento as hdo  # noqa: E402
 from agentes import redactor_urs_documento as udo  # noqa: E402
+import _sello_generado as _sello  # noqa: E402
 import test_redactor_frs_documento as tf  # noqa: E402
 import test_redactor_hlra_documento as th  # noqa: E402
 import test_redactor_urs_documento as tu  # noqa: E402
@@ -212,4 +213,5 @@ def test_escribe_los_json_para_la_prueba_de_javascript():
         ruta = os.path.join(carpeta, nombre)
         with open(ruta, "w", encoding="utf-8") as f:
             json.dump(docs, f, ensure_ascii=False)
+        _sello.escribir(ruta)
         print("RUTA_JSON=" + ruta)

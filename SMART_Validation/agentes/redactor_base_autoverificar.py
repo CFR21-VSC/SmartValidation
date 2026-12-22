@@ -142,6 +142,23 @@ def aplicar_correcciones(documento: dict, correcciones: list) -> dict:
     return rec(doc)
 
 
+CODIGOS_DE_CONTENIDO = frozenset(("norma_no_tabulada", "norma_punto_inexistente", "texto_basura", "marca_sin_resolver", "frase_prohibida",
+                                  "id_formato"))
+
+
+def _vaciar(x, viejas: set, prof: int = 0):
+    """Copia de `x` donde toda cadena que esta en `viejas` queda vacia."""
+    if prof > 14:
+        return x
+    if isinstance(x, str):
+        return "" if x in viejas else x
+    if isinstance(x, dict):
+        return {k: (v if k in ("tipo", "titulo") else _vaciar(v, viejas, prof + 1)) for k, v in x.items()}   # el titulo da el numero de seccion del hallazgo
+    if isinstance(x, list):
+        return [_vaciar(v, viejas, prof + 1) for v in x]
+    return x
+
+
 def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos, confirmaciones) -> list:
     g = generico()
     fixes = {}
@@ -150,8 +167,18 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
     out = []
     # genericas (1, 2, 3 formato, 7); lo que el documento base ya traia no se le imputa a este armado
     ajenos = {k: v for k, v in documentos.items() if isinstance(v, dict)}
-    previos = {(h["codigo"], h["donde"]) for h in g.verificar_documento(base, documentos=ajenos)} if isinstance(base, dict) else set()
-    out += [h for h in g.verificar_documento(doc, documentos=ajenos) if (h["codigo"], h["donde"]) not in previos]
+    if isinstance(base, dict):
+        previos = {(h["codigo"], h["donde"]) for h in g.verificar_documento(base, documentos=ajenos)}
+        # Los hallazgos de contenido (normas, basura, marcas, frases, formato de id) se descuentan por el texto: toda cadena que el
+        # documento base ya traia se vacia antes de verificar, asi un problema viejo no tapa uno nuevo de la misma tabla ni se corre
+        # de seccion cuando se inserta una tabla en el medio.
+        viejas = set(g._cadenas(base))
+        sin_lo_previo = _vaciar(doc, viejas)
+        out += [h for h in g.verificar_documento(sin_lo_previo, documentos=ajenos) if h["codigo"] in CODIGOS_DE_CONTENIDO]
+        out += [h for h in g.verificar_documento(doc, documentos=ajenos)
+                if h["codigo"] not in CODIGOS_DE_CONTENIDO and (h["codigo"], h["donde"]) not in previos]
+    else:
+        out += g.verificar_documento(doc, documentos=ajenos)
     if decl is None:
         return _cerrar(out, fixes, g, doc)
     definidos = {i.upper() for i, _c, _k in g.ids_definidos(doc)}

@@ -716,6 +716,7 @@ window._vsHandleDocsPull = function (pid, rep) {
 function _vsMotivoTexto(reason) {
     switch (reason) {
         case 'aprobado': return 'Está aprobado y sellado en Omega. No se puede modificar.';
+        case 'proyecto_cerrado': return 'El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo).';
         case 'too_large': return 'Es demasiado grande para el servidor.';
         case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
         case 'invalid_code': return 'El código del documento no es válido.';

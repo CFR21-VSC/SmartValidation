@@ -375,7 +375,7 @@ def test_todo_codigo_de_todo_perfil_tiene_salida_ningun_bucle(db):
         m = Mundo(arriba=rev(3))
         r = m.guardar(db, tid, perfil=perfil)
         vistos = [(h["codigo"], h["donde"]) for h in r["hallazgos"]]
-        assert r["status"] == 422 and r["salteable"] is True and (c, "1") in vistos or c == "autoverificacion_fallo", c
+        assert r["status"] == 422 and r["salteable"] is True and ((c, "1") in vistos or c == "autoverificacion_fallo"), c
         assert m.guardar(db, tid, perfil=perfil, aceptados=vistos)["ok"] is True, c
 
 
@@ -399,3 +399,43 @@ def test_agregar_conserva_lo_aceptado_antes_y_suma_lo_nuevo(db):
     assert r["ok"] is True
     regs = m.payloads[0][_av.CLAVE_ACEPTADOS]
     assert regs[0] == previo and len(regs) == 1            # el mismo hallazgo no se duplica; el anterior queda con su fecha
+
+
+def _nuevo_bloqueo():
+    return {"code": "ORPHAN_NUEVO", "severity": "BLOCKING", "ids": ["URS-099"]}
+
+
+def _eventos_de_decision(m):
+    return [e[2] for e in m.eventos if e[2].endswith("_autoverificacion_corregida") or e[2].endswith("_autoverificacion_aceptada")]
+
+
+def test_si_el_guardado_no_ocurre_no_se_asienta_la_decision_como_hecha(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.")
+    m = Mundo(arriba=rev(3), bloqueos_antes=[], bloqueos_despues=[_nuevo_bloqueo()])
+    r = m.guardar(db, tid, perfil=perfil, corregir=[("total_filas", "1")])
+    assert r["status"] == 409 and r["reason"] == "bloqueos_de_coherencia" and m.escrito == []
+    assert _eventos_de_decision(m) == []
+    perfil2 = _perfil_con("Se aceptaron 9 requisitos.", corregible=False)
+    m2 = Mundo(arriba=rev(3), bloqueos_antes=[], bloqueos_despues=[_nuevo_bloqueo()])
+    r2 = m2.guardar(db, tid, perfil=perfil2, aceptados=[("total_filas", "1")])
+    assert r2["status"] == 409 and m2.escrito == [] and _eventos_de_decision(m2) == []
+
+
+def test_el_asiento_de_la_decision_sale_una_sola_vez_y_despues_de_escribir(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.")
+    m = Mundo(arriba=rev(3))
+    assert m.guardar(db, tid, perfil=perfil, corregir=[("total_filas", "1")])["ok"] is True
+    nombres = [e[2] for e in m.eventos]
+    assert nombres.count("redactor_urs_autoverificacion_corregida") == 1
+    assert nombres.index("redactor_urs_autoverificacion_corregida") < nombres.index("redactor_urs_guardar") and len(m.escrito) == 1
+
+
+def test_si_la_escritura_falla_por_conflicto_no_se_asienta_la_decision(db):
+    tid = listo(db, revisiones={"URS": 3})
+    perfil = _perfil_con("Se aceptaron 9 requisitos.", corregible=False)
+    m = Mundo(arriba=rev(3))
+    m.escribir = lambda *a, **k: {"ok": False, "reason": "conflict"}
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1")])
+    assert r["status"] == 409 and _eventos_de_decision(m) == []

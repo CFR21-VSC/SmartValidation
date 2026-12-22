@@ -145,15 +145,16 @@ def urs_cubiertos(items: list) -> set:
     return {u for i in _vivos(items) if i.get("clase") in ("funcional", "interfaz") for u in (i.get("campos") or {}).get("urs_origen") or []}
 
 
-def cobertura_de(items: list, paquete: dict) -> dict:
-    """Informa, no bloquea. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
+def cobertura_de(items: list, paquete: dict, tope=None) -> dict:
+    """Informa, no bloquea. Sin `tope` lista todos los URS sin FRS (el documento no corta nada); la pantalla pasa un tope y lee el total real
+    en `total_sin_frs`. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
     urs = paquete["urs"]
     cubiertos = urs_cubiertos(items)
     sin = [r for r in urs.get("requisitos") or [] if r["id"] not in cubiertos]
     vivos = _vivos(items)
     con_id = [i for i in vivos if i.get("clase") in ("funcional", "interfaz")]
-    return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in sin[:200]],
-            "total_urs": len(urs.get("requisitos") or []),
+    return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in (sin if tope is None else sin[:tope])],
+            "total_sin_frs": len(sin), "total_urs": len(urs.get("requisitos") or []),
             "urs_obligatorios_sin_frs": sum(1 for r in sin if r["tipo"] == "M"),
             "urs_nf_sin_frs": sum(1 for r in sin if r["clase"] == "no_funcional"),
             "interfaces_sin_frs": _interfaces_sin_frs(vivos, paquete),
