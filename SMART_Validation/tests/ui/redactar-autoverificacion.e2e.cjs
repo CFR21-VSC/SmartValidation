@@ -98,9 +98,9 @@ async function elegirYAceptar(art) {
     ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '2. «Guardar igual» está deshabilitado hasta marcar la casilla');
     await dlg().locator('button:has-text("Aplicar corrección")').click();
     await dlg().locator('li').first().waitFor({ timeout: 30000 });
-    await p.waitForFunction(() => document.querySelectorAll('dialog[open] li').length === 1 && !document.querySelector('dialog[open] button[data-corregir]'), null, { timeout: 30000 });
+    await p.waitForFunction(() => document.querySelectorAll('dialog[open] li').length === 2 && !document.querySelector('dialog[open] button[data-corregir]'), null, { timeout: 30000 });
     t = await textoDialogo();
-    ok(/un texto roto/.test(t) && !/una mención a una sección/.test(t), '3. «Aplicar corrección» resolvió la mención y quedó solo el texto roto (no se guardó: todavía hay algo)');
+    ok(/un texto roto/.test(t) && /un término \(sigla, número o dato entre marcas\)/.test(t) && !/una mención a una sección/.test(t), '3. «Aplicar corrección» resolvió la mención y quedaron el texto roto y el término sin fuente que trae el propio texto de la prueba (no se guardó: todavía hay algo)');
     ok((await docGuardado(PA)).st === 404, '3. con un hallazgo que queda, nada se escribió');
     ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '3. el diálogo reabierto vuelve a pedir la casilla');
     // 4. aparece uno nuevo antes de aceptar: el diálogo se reabre con la lista nueva
@@ -127,27 +127,30 @@ async function elegirYAceptar(art) {
     const jd = json.document && json.document.json_data;
     const cuerpo = typeof jd === 'string' ? JSON.parse(jd) : (jd || json.document);
     const acept = cuerpo && cuerpo.autoverificacion_aceptada;
-    ok(d.st === 200 && Array.isArray(acept) && [...new Set(acept.map((x) => x.codigo))].sort().join() === 'frase_prohibida,texto_basura', '2. el documento guardado trae autoverificacion_aceptada con los dos códigos: ' + JSON.stringify(acept));
+    ok(d.st === 200 && Array.isArray(acept) && [...new Set(acept.map((x) => x.codigo))].sort().join() === 'frase_prohibida,termino_sin_fuente,texto_basura', '2. el documento guardado trae autoverificacion_aceptada con sus tres códigos: ' + JSON.stringify(acept));
     const plano = JSON.stringify(cuerpo);
     ok(!/sección 40/.test(plano) && /sección \d+ \(«REQUERIMIENTOS DE INTERFAZ»\)/.test(plano), '3. la corrección quedó escrita en el documento (la mención apunta a una sección que existe)');
     const aud = JSON.parse(sql("SELECT action, detail FROM audit_events WHERE project_id = ? AND action LIKE 'redactor_frs_autoverificacion%' ORDER BY id", PA));
     ok(aud.some((a) => a[0] === 'redactor_frs_autoverificacion_aceptada') && aud.some((a) => a[0] === 'redactor_frs_autoverificacion_corregida') && !aud.some((a) => /Marca-libre|undefined|registro de cada/.test(a[1])), '2. la auditoría registra la aceptación y la corrección solo con códigos: ' + aud.map((a) => a[0]).join(','));
     ok((await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length, h: location.hash + location.search }))).h === '#proyecto/' + PA + '/redactar?doc=FRS', '5. la dirección lleva solo el tipo de documento');
 
-    // ── B. un solo hallazgo, corregible: «Aplicar corrección» guarda sin pedir aceptación ────────────────────────
+    // ── B. un hallazgo corregible y otro que no (el texto de la prueba cita un título entre marcas que las fuentes no traen): «Aplicar corrección» corrige el primero y deja el otro ──
     fs.copyFileSync(path.join(tmp, 'b.json'), vivo);
     await llegarAGuardar(PB);
     alterar(PB, 0, MARCA2 + ' control de acceso según lo indicado en la sección 40 («REQUERIMIENTOS DE INTERFAZ»)');
     await pedirGuardado();
     await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
-    ok((await dlg().locator('li').count()) === 1 && (await dlg().locator('button:has-text("Aplicar corrección")').count()) === 1, '3. con un hallazgo corregible el diálogo ofrece «Aplicar corrección»');
+    ok((await dlg().locator('li').count()) === 2 && (await dlg().locator('button:has-text("Aplicar corrección")').count()) === 1, '3. con un hallazgo corregible y otro que no, el diálogo ofrece «Aplicar corrección» una sola vez');
     await dlg().locator('button:has-text("Aplicar corrección")').click();
+    await p.waitForFunction(() => document.querySelectorAll('dialog[open] li').length === 1 && !document.querySelector('dialog[open] button[data-corregir]'), null, { timeout: 30000 });
+    ok(/un término \(sigla, número o dato entre marcas\)/.test(await textoDialogo()) && (await docGuardado(PB)).st === 404, '3. la corrección dejó solo el término sin fuente y no se guardó nada');
+    await dlg().locator('input[type="checkbox"]').check();
+    await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
     await p.locator('h2:text("FRS guardado")').waitFor({ timeout: 30000 }).catch(async (e) => { console.log('DIAGNOSTICO: ' + (await p.locator('dialog[open]').count() ? await textoDialogo() : (await p.locator('.sv-aviso').allInnerTexts()).join(' | '))); throw e; });
     const dB = await docGuardado(PB);
     const jB = JSON.parse(dB.t).document.json_data;
     const planoB = JSON.stringify(typeof jB === 'string' ? JSON.parse(jB) : jB);
-    ok(dB.st === 200 && !/autoverificacion_aceptada/.test(planoB) && !/sección 40/.test(planoB) && /sección \d+ \(«REQUERIMIENTOS DE INTERFAZ»\)/.test(planoB), '3. quedó guardado sin pedir aceptación, corregido y sin hallazgos aceptados');
-    ok(!/aceptada/.test(await p.locator('.sv-aviso[role="status"]').innerText()), '3. y no anuncia hallazgos aceptados');
+    ok(dB.st === 200 && /autoverificacion_aceptada/.test(planoB) && !/sección 40/.test(planoB) && /sección \d+ \(«REQUERIMIENTOS DE INTERFAZ»\)/.test(planoB), '3. quedó guardado con la mención corregida y solo el término aceptado');
 
     // sin almacenamiento del navegador ni errores
     const alm = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length }));
