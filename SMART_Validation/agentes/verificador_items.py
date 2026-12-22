@@ -17,7 +17,7 @@ from . import config, lector_lecturas, versiones
 from .lector_entrada import normalizar_linea
 
 AGENTE = "verificador"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "VERIF-INS-0.2", "VERIF-VER-0.3"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "VERIF-INS-0.1", "VERIF-VER-0.2"
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "verificador.sistema.txt")
 
 LOTE_MAX = 15                     # items por llamada

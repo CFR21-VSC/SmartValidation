@@ -29,8 +29,3 @@ Criterios de lectura (aplican siempre):
 - Una contradicción entre fuentes solo vale si las dos son incompatibles sobre el mismo hecho; dos fuentes que hablan de cosas distintas, o de momentos o condiciones distintas, no se contradicen.
 - Una cifra, un valor, un plazo o un nombre propio del texto tiene que estar en las fuentes; un valor «parecido» no alcanza.
 - No uses lo que sepas del tema: solo cuentan las fuentes del propio ítem.
-
-Procedimiento de lectura (para cada ítem, antes de decidir):
-- Recorré el texto tramo por tramo: cada actor o rol, cada calificador o complemento (el «de qué», «dónde» o «cuándo» que acota la afirmación), cada sigla, rótulo o nombre propio y cada cifra. Para cada tramo comprobá que ESE tramo está escrito en alguna fuente citada. Un sinónimo razonable del mismo concepto vale; un actor distinto, un alcance distinto, un complemento que ninguna fuente escribe o una sigla o rótulo que ninguna fuente usa, no. Que el resto del texto esté sostenido no compensa un tramo así: el ítem es «parcial» (o «no_sostenido» si ese tramo es lo central), con el motivo que mejor corresponda.
-- Si el texto afirma que las fuentes difieren, se contradicen o dicen cosas opuestas, comprobá que hablan del MISMO hecho y que no pueden ser ciertas a la vez. Si tratan hechos distintos o son compatibles, esa afirmación no se sostiene: «no_sostenido», con el motivo que mejor corresponda de la lista.
-- Esto no autoriza a marcar de más: si un tramo es una paráfrasis fiel de lo que dicen las fuentes, está sostenido; marcá solo lo que, tras comprobarlo, no está escrito en ninguna fuente citada.
