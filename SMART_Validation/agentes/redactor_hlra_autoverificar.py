@@ -6,6 +6,7 @@ import os
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
+from . import redactor_afirmaciones as _af
 from . import redactor_procesos_verificar as _pv
 
 _MATRIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_hlra_matriz.json")
@@ -105,6 +106,21 @@ def calculos(ctx):
     return out
 
 
+def juicios(ctx):
+    """2.1: ni la conclusion ni la estrategia afirman viabilidad, aptitud o recomiendan (lo decide la persona). La conclusion tiene correccion
+    propuesta: la frase de plantilla del codigo; la estrategia no (una vineta menos cambia el documento)."""
+    out = []
+    for s, _c in _secs(ctx, "caja-conclusion"):
+        malos = [t for t in s.get("parrafos") or [] if isinstance(t, str) and _af.tiene_juicio(t)]
+        if malos:
+            out.append(("conclusion_con_juicio", "CONCLUSION"))
+            ctx["fixes"][("conclusion_con_juicio", "CONCLUSION")] = {"a": "frase neutra del codigo", "aplicar": [("texto", t, _af.FRASE_NEUTRA) for t in malos]}
+    for s, _c in _secs(ctx, "texto", "ESTRATEGIA DE VALIDACIÓN"):
+        if any(isinstance(t, str) and _af.tiene_juicio(t) for b in s.get("bloques") or [] if isinstance(b, dict) for t in [b.get("texto"), *(b.get("bullets") or [])]):
+            out.append(("estrategia_con_juicio", "ESTRATEGIA"))
+    return out
+
+
 def completitud(ctx):
     out, g = [], generico()
     por_clase = {}
@@ -151,5 +167,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.hlra), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, _pv.hlra), completitud=(completitud,),
     ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))

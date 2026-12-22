@@ -645,3 +645,24 @@ def test_los_hallazgos_aceptados_se_ven_despues_como_aviso_del_analisis_sin_pena
     assert len(vistos) == 1 and vistos[0]["severidad"] == "INFO" and "total_frs" in vistos[0]["mensaje"] and "1 inconsistencia" in vistos[0]["mensaje"]
     assert "TEXTO LIBRE" not in json.dumps(vistos)
     assert r["coherenciaPaquete"].get("score") == base["coherenciaPaquete"].get("score")
+
+
+# ── 2.1: la conclusion del HLRA no afirma viabilidad ni aptitud ────────────────────────────────────────────────
+def test_conclusion_con_juicio_de_viabilidad_es_hallazgo_con_correccion_propuesta():
+    import test_redactor_hlra_documento as th
+    items = th.items_base(1) + [th.item(23, "conclusion", "El sistema es viable de validar porque sus funciones críticas son verificables.")]
+    c = H.caso_hlra(items)
+    kw = {k: v for k, v in c.items() if k not in ("tipo", "documento", "reqs")}
+    hallazgos_, fixes = av.verificar(H.PERFILES["HLRA"], c["documento"], **kw)
+    assert ("conclusion_con_juicio", "CONCLUSION") in {(h["codigo"], h["donde"]) for h in hallazgos_}
+    fx = fixes[("conclusion_con_juicio", "CONCLUSION")]
+    assert fx["aplicar"] == [("texto", "El sistema es viable de validar porque sus funciones críticas son verificables.", av_neutra())]
+    corregido = av.aplicar_correcciones(c["documento"], [fx])
+    assert not [h for h in H.verificar(c, doc=corregido) if h["codigo"] == "conclusion_con_juicio"]
+    limpio = H.caso_hlra(th.items_base(1) + [th.item(23, "conclusion", "El sistema aplica un enfoque proporcional al riesgo y respaldo documentado.")])
+    assert "conclusion_con_juicio" not in {h["codigo"] for h in H.verificar(limpio)}
+
+
+def av_neutra():
+    from agentes import redactor_afirmaciones as af
+    return af.FRASE_NEUTRA

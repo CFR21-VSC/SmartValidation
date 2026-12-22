@@ -49,7 +49,8 @@
   },
   "redactor_hlra.instrucciones": {
     "R-HLRA-INS-0.1": "02ef28a85dbb",
-    "R-HLRA-INS-0.2": "e39cf4ef79cd"
+    "R-HLRA-INS-0.2": "e39cf4ef79cd",
+    "R-HLRA-INS-0.3": "25a77da304e2"
   },
   "redactor_hlra.verificacion": {
     "R-HLRA-VER-0.1": "bc39a5f2e878",
@@ -60,7 +61,8 @@
     "R-HLRA-VER-0.6": "cd09547f6816",
     "R-HLRA-VER-0.7": "676f6ecbff16",
     "R-HLRA-VER-0.8": "f731391acca1",
-    "R-HLRA-VER-0.9": "122ec4f18ba0"
+    "R-HLRA-VER-0.9": "122ec4f18ba0",
+    "R-HLRA-VER-0.10": "1eee1edb1152"
   },
   "redactor_frs.instrucciones": {
     "R-FRS-INS-0.1": "dd4f2e46f32a",

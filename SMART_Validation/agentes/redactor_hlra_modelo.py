@@ -12,10 +12,10 @@ import re
 from types import SimpleNamespace
 
 from . import config, lector_descripcion as ld, redactor_base_modelo as bm, redactor_hlra_documento as doc, versiones
-from . import redactor_urs_modelo as um
+from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.9"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.3", "R-HLRA-VER-0.10"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -34,7 +34,7 @@ TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proc
          "brecha": MAX_BRECHAS, "estrategia": MAX_ESTRATEGIA, "conclusion": 1}
 MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
                     "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
-                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen")
+                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen", "juicio_de_aptitud")
 TIPOS_ORIGEN = ("manual", "ficha", "descripcion")
 TIPOS_ORIGEN_Q = TIPOS_ORIGEN + ("proceso",)      # con varios procesos, un origen puede ser un proceso del proyecto («PR2»)
 TEMAS = um.TEMAS
@@ -497,6 +497,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     sin_doc = no_aplican(paquete.get("gamp"))
 
     def sin_documentos_ajenos(r):
+        if af.tiene_juicio(r["texto"]):
+            return af.CODIGO_JUICIO                   # viabilidad, aptitud o recomendacion: lo decide la persona
         return "documento_no_aplica" if any(m in sin_doc for m in siglas_nombradas(r["texto"])) else None
 
     for clase, largo in (("estrategia", LARGO_TEXTO), ("conclusion", LARGO_CONCLUSION)):
@@ -558,6 +560,8 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     clase = item.get("clase")
     largo = LARGO_POR_CLASE.get(clase, LARGO_TEXTO)
     motivo = _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete), False, _fuente_norma(item["origenes"], paquete))
+    if motivo is None and clase in ("estrategia", "conclusion") and af.tiene_juicio(texto):
+        return af.CODIGO_JUICIO
     if motivo is None and clase in ("estrategia", "conclusion") and any(
             m in no_aplican(paquete.get("gamp")) for m in siglas_nombradas(texto)):
         return "documento_no_aplica"

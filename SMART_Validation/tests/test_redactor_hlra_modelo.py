@@ -80,7 +80,7 @@ def salida(**kw):
 EXTRA = "Se registra cada verificación del respaldo realizada por el equipo"
 ESTRATEGIA = ("Se verifica el registro de muestras con casos de prueba del sistema", "Se verifica el control de acceso con roles definidos",
               "Se compensa el respaldo con un procedimiento de verificación periódica")
-CONCLUSION = ("El sistema es viable de validar con un enfoque proporcional al riesgo: las funciones críticas se verifican y la "
+CONCLUSION = ("El sistema aplica un enfoque proporcional al riesgo: las funciones críticas se verifican y la "
               "brecha del respaldo se compensa con un control documentado.")
 
 
@@ -332,10 +332,10 @@ def test_estrategia_con_menos_de_tres_vinietas_queda_la_plantilla():
 
 
 def test_estrategia_y_conclusion_pasan_las_mismas_verificaciones():
-    mala_cifra = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 9 intentos fallidos y es viable de validar con un "
+    mala_cifra = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 9 intentos fallidos y se valida con un "
                                                   "enfoque proporcional al riesgo.")))
     assert mala_cifra["descartados"] == {"cifra_sin_origen": 1} and not any(i["clase"] == "conclusion" for i in mala_cifra["items"])
-    buena = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 5 intentos fallidos y es viable de validar con un "
+    buena = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 5 intentos fallidos y se valida con un "
                                              "enfoque proporcional al riesgo.")))
     assert buena["descartados"] == {}
     for texto in ("Se cumple ANMAT 4159 en el control de acceso del sistema", "Se verifica el URS-004 del control de acceso del sistema",
@@ -343,7 +343,7 @@ def test_estrategia_y_conclusion_pasan_las_mismas_verificaciones():
         assert ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))))["descartados"] == {"id_o_norma": 1}, texto
     assert ver(salida(conclusion=conclusion("corto")))["descartados"] == {"largo": 1}
     assert ver(salida(conclusion=conclusion("x" * 601)))["descartados"] == {"largo": 1}
-    dos = ver(salida(conclusion=conclusion(CONCLUSION) + conclusion(CONCLUSION.replace("viable", "factible").replace("brecha", "falla"))))
+    dos = ver(salida(conclusion=conclusion(CONCLUSION) + conclusion(CONCLUSION.replace("aplica", "adopta").replace("brecha", "falla"))))
     assert sum(1 for i in dos["items"] if i["clase"] == "conclusion") == 1
 
 
@@ -358,7 +358,7 @@ def test_documentos_que_no_aplican_no_se_nombran():
     assert ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))))["descartados"] == {}             # GAMP 4: FRS es obligatorio
     p5 = paquete()
     p5["gamp"] = "5"
-    assert ver(salida(conclusion=conclusion("Se verifica el protocolo PPQ del sistema y es viable validarlo con enfoque de riesgo.")), p5
+    assert ver(salida(conclusion=conclusion("Se verifica el protocolo PPQ del sistema y se valida con enfoque de riesgo.")), p5
                )["descartados"] == {}
     assert "<sin_documentos>" in mod.mensaje_usuario(TANDA, p3) and "FRS" in mod.mensaje_usuario(TANDA, p3).split("<sin_documentos>")[1]
 
@@ -369,7 +369,7 @@ def test_texto_editado_de_estrategia_y_conclusion():
     item = {"clase": "estrategia", "origenes": [o(R1)]}
     assert mod.verificar_texto_editado("Se verifica el control de acceso con roles definidos", item, TANDA, p) is None
     assert mod.verificar_texto_editado("Se redacta el DS con la arquitectura del sistema", item, TANDA, p) == "documento_no_aplica"
-    larga = "El sistema es viable de validar con un enfoque proporcional al riesgo. " * 5
+    larga = "El sistema se valida con un enfoque proporcional al riesgo. " * 8
     assert mod.verificar_texto_editado(larga, {"clase": "conclusion", "origenes": [o(R1)]}, TANDA, p) is None
     assert mod.verificar_texto_editado(larga, item, TANDA, p) == "largo"
 
@@ -585,3 +585,19 @@ def test_columna_fuente_proceso():
     p = _calificado(2)
     assert ph.columna_fuente([{"tipo": "proceso", "ref": "PR2"}, {"tipo": "manual", "ref": R2}], p).startswith("MAN-X-001 v1") is False
     assert "Proceso PR2" in ph.columna_fuente([{"tipo": "proceso", "ref": "PR2"}, {"tipo": "manual", "ref": R2}], p)
+
+
+# ── 2.1: ningun juicio de viabilidad, aptitud ni recomendacion sale del modelo ──────────────────────────────────
+def test_una_conclusion_o_estrategia_con_juicio_se_descarta_con_codigo_cerrado():
+    con = ver(salida(conclusion=conclusion("El sistema es viable de validar porque sus funciones críticas están descriptas y son verificables.")))
+    assert con["descartados"] == {"juicio_de_aptitud": 1} and not any(i["clase"] == "conclusion" for i in con["items"])
+    est = ver(salida(estrategia=estrategia(("Se recomienda validar el registro de muestras con casos de prueba",) + ESTRATEGIA[1:] + (EXTRA,))))
+    assert est["descartados"] == {"juicio_de_aptitud": 1}
+    assert ver(salida(conclusion=conclusion()))["descartados"] == {}
+    assert mod.verificar_texto_editado("El sistema es viable de validar con un enfoque proporcional.", {"clase": "conclusion", "origenes": [{"tipo": "manual", "ref": R1}]},
+                                       TANDA, paquete()) == "juicio_de_aptitud"
+
+
+def test_las_instrucciones_prohiben_el_juicio_y_piden_resumir_lo_relevado():
+    t = mod.texto_sistema()
+    assert "no emitas juicios de viabilidad" in t.lower() and "viabilidad de validar" not in t

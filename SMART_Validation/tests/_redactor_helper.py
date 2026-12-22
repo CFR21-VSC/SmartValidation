@@ -43,7 +43,7 @@ def salida_hlra(**cambios):
          "estrategia": [{"texto": t, "origenes": [o(k)]} for k, t in (
              (1, "Se verifica el registro de muestras con casos de prueba del sistema"), (2, "Se verifica el control de acceso con roles definidos"),
              (3, "Se compensa el respaldo con un procedimiento de verificación periódica"))],
-         "conclusion": [{"texto": "El sistema es viable de validar con un enfoque proporcional al riesgo: las funciones críticas se verifican "
+         "conclusion": [{"texto": "El sistema aplica un enfoque proporcional al riesgo: las funciones críticas se verifican "
                                   "y la brecha del respaldo se compensa con un control documentado.", "origenes": [o(1), o(3)]}],
          "contexto": [{"factor": f, "nivel": "Media", "descripcion": f"Descripción del factor {f.lower()} del caso concreto."}
                       for f in ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")],
