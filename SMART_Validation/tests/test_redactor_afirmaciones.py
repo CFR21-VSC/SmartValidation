@@ -91,3 +91,11 @@ def test_las_instrucciones_de_los_tres_redactores_separan_la_regla_para_la_perso
     from agentes import redactor_frs_modelo, redactor_hlra_modelo, redactor_urs_modelo
     for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
         assert "«no debe»" in m.texto_sistema() and "lo impide, lo bloquea o lo restringe" in m.texto_sistema()
+
+
+def test_las_instrucciones_tratan_una_contradiccion_entre_fuentes_como_punto_abierto():
+    from agentes import redactor_frs_modelo, redactor_hlra_modelo, redactor_urs_modelo
+    for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
+        t = m.texto_sistema()
+        assert "se contradicen en un hecho" in t and "punto abierto que resuelve la persona" in t
+    assert "brecha con contradiccion true" in redactor_hlra_modelo.texto_sistema()

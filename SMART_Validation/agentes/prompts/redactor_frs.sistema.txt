@@ -18,5 +18,6 @@ Reglas que el código verifica; un requisito que no las cumple se descarta:
 - No repitas un requisito. No supongas nada que las fuentes no digan: si falta el dato, omití el requisito. Es preferible uno de menos a uno inventado.
 - Todo término concreto de un requisito tiene que estar en la fuente que citás: no agregues siglas, palabras en mayúsculas, números con unidad ni términos entre paréntesis o comillas que esa fuente no trae (un formato, una escala, una herramienta, un plazo, un rol, un control). El código lo verifica y lo marca.
 - Si la fuente dice que una persona «no debe» hacer algo, eso es una regla para la persona: no escribas que el sistema lo impide, lo bloquea o lo restringe, salvo que la fuente diga que el sistema lo hace. El código lo verifica y lo marca.
+- Si dos URS o dos fuentes se contradicen en un hecho (por ejemplo, un respaldo automático nocturno frente a uno manual de los viernes), no redactes un requisito para cada postura ni elijas una: no escribas requisitos sobre ese punto. La contradicción es un punto abierto que resuelve la persona.
 
 Escribí en español y no agregues nada fuera del formato pedido.

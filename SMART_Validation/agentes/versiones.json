@@ -37,7 +37,8 @@
   "redactor_urs.instrucciones": {
     "R-URS-INS-0.1": "56b8d7cbb65f",
     "R-URS-INS-0.2": "970936adacdb",
-    "R-URS-INS-0.3": "48a8ac2fc99a"
+    "R-URS-INS-0.3": "48a8ac2fc99a",
+    "R-URS-INS-0.4": "869ef1b113fe"
   },
   "redactor_urs.verificacion": {
     "R-URS-VER-0.1": "21df7fc143e6",
@@ -49,14 +50,16 @@
     "R-URS-VER-0.7": "154702c422db",
     "R-URS-VER-0.8": "f905142b34dd",
     "R-URS-VER-0.9": "2033fb57d20e",
-    "R-URS-VER-0.10": "dbe708fe5785"
+    "R-URS-VER-0.10": "dbe708fe5785",
+    "R-URS-VER-0.11": "d8afb5ca6a9f"
   },
   "redactor_hlra.instrucciones": {
     "R-HLRA-INS-0.1": "02ef28a85dbb",
     "R-HLRA-INS-0.2": "e39cf4ef79cd",
     "R-HLRA-INS-0.3": "25a77da304e2",
     "R-HLRA-INS-0.4": "d7c9b9651329",
-    "R-HLRA-INS-0.5": "05c618eae242"
+    "R-HLRA-INS-0.5": "05c618eae242",
+    "R-HLRA-INS-0.6": "bc0bf8e9ed0e"
   },
   "redactor_hlra.verificacion": {
     "R-HLRA-VER-0.1": "bc39a5f2e878",
@@ -70,13 +73,15 @@
     "R-HLRA-VER-0.9": "122ec4f18ba0",
     "R-HLRA-VER-0.10": "1eee1edb1152",
     "R-HLRA-VER-0.11": "3d2d70865603",
-    "R-HLRA-VER-0.12": "ec76b31df408"
+    "R-HLRA-VER-0.12": "ec76b31df408",
+    "R-HLRA-VER-0.13": "8ce35912ca0d"
   },
   "redactor_frs.instrucciones": {
     "R-FRS-INS-0.1": "dd4f2e46f32a",
     "R-FRS-INS-0.2": "5ecff75b1235",
     "R-FRS-INS-0.3": "4d75695f94c1",
-    "R-FRS-INS-0.4": "6fd364f3bef1"
+    "R-FRS-INS-0.4": "6fd364f3bef1",
+    "R-FRS-INS-0.5": "396e6fa17ef6"
   },
   "redactor_frs.verificacion": {
     "R-FRS-VER-0.1": "37325d99b117",
@@ -85,7 +90,8 @@
     "R-FRS-VER-0.4": "19bff61a24ee",
     "R-FRS-VER-0.5": "e3eb9ce72fe2",
     "R-FRS-VER-0.6": "0dd106ce0fe2",
-    "R-FRS-VER-0.7": "ef203be786ee"
+    "R-FRS-VER-0.7": "ef203be786ee",
+    "R-FRS-VER-0.8": "c3249f14ccaf"
   },
   "mapeador.instrucciones": {
     "MAPI-INS-0.1": "d5181fb4f4c8",
