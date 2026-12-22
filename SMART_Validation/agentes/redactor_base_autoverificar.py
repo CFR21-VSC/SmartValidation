@@ -111,10 +111,32 @@ def verificar(perfil, documento, *, paquete=None, inventario=None, base=None, it
     una correccion determinista; los valores regulatorios nunca tienen. Nunca lanza."""
     decl = getattr(perfil, "autoverificacion", None)
     try:
-        return _autoverificar(decl, documento, paquete or {}, inventario or {}, base, items or [], ids or {}, documentos or {}, confirmaciones or {})
+        hallazgos, fixes = _autoverificar(decl, documento, paquete or {}, inventario or {}, base, items or [], ids or {}, documentos or {},
+                                          confirmaciones or {})
+        if getattr(perfil, "verificacion", None) is not None:       # solo los tipos con segunda lectura (HLRA): URS y FRS no cambian
+            hallazgos = (list(hallazgos) + hallazgos_de_verificacion(items or []))[:MAX_HALLAZGOS]
+        return hallazgos, fixes
     except Exception as e:      # noqa: BLE001
         print(f"[REDACTOR] la autoverificacion fallo ({type(e).__name__})")
         return [_h("autoverificacion_fallo", "0")], {}
+
+
+_CODIGO_DE_VEREDICTO = {"parcial": "verif_parcial", "no_sostenido": "verif_no_sostenido", "sin_verificar": "verif_sin_verificar"}
+
+
+def hallazgos_de_verificacion(items) -> list:
+    """Un hallazgo por cada item que entra al documento con un veredicto de la segunda lectura que nadie decidio: `verif_parcial`,
+    `verif_no_sostenido` o `verif_sin_verificar`, con `donde` = el id del item (nunca su texto). Un item con decision registrada
+    (`_verif.d`) no aparece. Sin correccion propuesta: se decide en la pantalla de revision o se guarda igual con esa lista exacta."""
+    out = []
+    for f in items or []:
+        v = (f.get("confirmado") or {}).get("_verif") if isinstance(f, dict) else None
+        if f.get("estado") not in ("aceptado", "editado", "fuera_alcance") or not isinstance(v, dict) or v.get("d"):
+            continue
+        codigo = _CODIGO_DE_VEREDICTO.get(v.get("v"))
+        if codigo:
+            out.append(_h(codigo, f["id"]))
+    return out
 
 
 def aplicar_correcciones(documento: dict, correcciones: list) -> dict:

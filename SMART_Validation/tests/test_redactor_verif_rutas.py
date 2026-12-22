@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _redactor_helper import salida_hlra, salida_verificador  # noqa: E402
 from test_lector_rutas import auditoria, nuevo, pedir, sql  # noqa: E402
-from test_redactor_hlra_rutas import aceptar_todo, crear, esperar, listo, propuesta, rh  # noqa: E402,F401
+from test_redactor_hlra_rutas import aceptar_todo, crear, decidir, esperar, listo, propuesta, rh  # noqa: E402,F401
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
 GUION_VERIF = [salida_hlra(), salida_verificador(6)]
@@ -351,3 +351,61 @@ def test_sin_consentimiento_no_se_gasta(srv_v):
     r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": maximo})
     assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento"
     assert sql(srv_v, "SELECT estado FROM redactor_trabajos WHERE id = ?", (tid,))[0]["estado"] == "listo"
+
+
+# ── T8: el guardado frena lo que quedo sin verificar ─────────────────────────────────────────────────
+
+def _guardar(s, pid, tid, total, **extra):
+    return pedir(s, "adm_a", "POST", rh(pid, f"trabajos/{tid}/guardar"), json={"confirmo_total": total, **extra})
+
+
+def _aceptar_y_confirmar(s, pid, tid):
+    from test_redactor_hlra_rutas import confirmar
+    br = por_clase(s, pid, tid, "brecha")[0]          # la brecha inferida se pregunta: la persona dice que no esta resuelta, asi que entra
+    assert decidir_v(s, pid, tid, br["id"], "responder_no").status_code == 200
+    filas_ = aceptar_todo(s, pid, tid)
+    assert confirmar(s, pid, tid).status_code == 200
+    return filas_
+
+
+def test_guardar_con_items_sin_verificar_frena_y_guardar_igual_registra_la_lista_exacta(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    filas_ = _aceptar_y_confirmar(srv_v, pid, tid)
+    r = _guardar(srv_v, pid, tid, len(filas_))
+    assert r.status_code == 422 and r.json()["reason"] == "autoverificacion" and r.json()["salteable"] is True, r.text
+    hs = [h for h in r.json()["hallazgos"] if h["codigo"].startswith("verif_")]
+    assert len(hs) == 6 and {h["codigo"] for h in hs} == {"verif_sin_verificar"} and all(len(h["donde"]) == 32 for h in hs)
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
+    # una lista parcial no alcanza: vuelve a frenar (nada en blanco ni «todo»)
+    r2 = _guardar(srv_v, pid, tid, len(filas_), autoverificacion_aceptada=hs[:2])
+    assert r2.status_code == 422
+    r3 = _guardar(srv_v, pid, tid, len(filas_), autoverificacion_aceptada=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]])
+    assert r3.status_code == 200, r3.text
+    contenido = json.loads(sql(srv_v, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["json_data"])
+    registro = contenido["autoverificacion_aceptada"]
+    assert {x["codigo"] for x in registro} == {"verif_sin_verificar"} and len(registro) == 6 and all("fecha" in x for x in registro)
+    texto = json.dumps(contenido, ensure_ascii=False)
+    assert " IA " not in texto and "asistencia" not in texto.lower() and "segunda lectura" not in texto.lower()          # nada de leyendas en el documento
+    assert any(a["action"] == "redactor_hlra_autoverificacion_aceptada" for a in auditoria(srv_v, pid))
+
+
+def test_guardar_con_la_decision_de_cada_item_no_frena(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    for f in propuesta(srv_v, pid, tid)["filas"]:
+        if "verif" in f:
+            assert decidir_v(srv_v, pid, tid, f["id"], "guardar_igual").status_code == 200
+    filas_ = _aceptar_y_confirmar(srv_v, pid, tid)
+    r = _guardar(srv_v, pid, tid, len(filas_))
+    assert r.status_code == 200, r.text
+    contenido = json.loads(sql(srv_v, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["json_data"])
+    assert "autoverificacion_aceptada" not in contenido
+
+
+def test_aceptar_un_item_con_hallazgo_abierto_409_verif_pendiente_y_aceptar_todo_lo_saltea(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    r = decidir(srv_v, pid, tid, [inc["id"]])
+    assert r.status_code == 409 and r.json()["reason"] == "verif_pendiente"
+    assert por_clase(srv_v, pid, tid, "alcance_incluido")[0]["estado"] == "propuesto"
+    br = por_clase(srv_v, pid, tid, "brecha")[0]
+    assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 409          # la pregunta de la brecha esta abierta

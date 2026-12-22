@@ -68,3 +68,39 @@ def test_una_comprobacion_que_lanza_deja_un_hallazgo_con_su_nombre_y_sin_texto()
     assert "autoverificacion_fallo" in g.CODIGOS and "autoverificacion_fallo" in g.DESCRIPCIONES
     assert not [h for h in g.verificar_documento({"type": "URS", "secciones": [{"tipo": "texto", "titulo": "A", "contenido": "ok"}]})
                 if h["codigo"] == "autoverificacion_fallo"]
+
+
+# ── Segunda lectura: hallazgos de verificacion ───────────────────────────────────────────────────────
+
+def item(id_, estado="aceptado", **verif):
+    return {"id": id_, "estado": estado, "confirmado": {"_verif": {"v": "sostenido", "m": "ninguno", "f": [], "th": "0" * 16, **verif}} if verif else {}}
+
+
+def test_hallazgos_verif_solo_si_hay_verificacion_sin_decision_y_el_item_entra():
+    items = [item("a" * 32, v="parcial"), item("b" * 32, v="no_sostenido"), item("c" * 32, v="sin_verificar", c="tope"),
+             item("d" * 32, v="sostenido"), item("e" * 32, v="parcial", d={"salida": "guardar_igual", "por": "ana", "en": 1.0}),
+             item("f" * 32, estado="propuesto", v="parcial"), item("1" * 32, estado="descartado", v="parcial"), item("2" * 32),
+             item("3" * 32, estado="fuera_alcance", v="parcial"), item("4" * 32, estado="editado", v="parcial")]
+    assert av.hallazgos_de_verificacion(items) == [
+        {"codigo": "verif_parcial", "donde": "a" * 32}, {"codigo": "verif_no_sostenido", "donde": "b" * 32},
+        {"codigo": "verif_sin_verificar", "donde": "c" * 32}, {"codigo": "verif_parcial", "donde": "3" * 32},
+        {"codigo": "verif_parcial", "donde": "4" * 32}]
+    assert av.hallazgos_de_verificacion([item("x" * 32)]) == [] and av.hallazgos_de_verificacion([]) == []
+    assert av.hallazgos_de_verificacion([{"id": "z" * 32, "estado": "aceptado", "confirmado": {"_verif": "roto"}}]) == []
+
+
+def test_donde_de_un_hallazgo_de_verificacion_es_un_id_y_cabe_en_la_forma_permitida():
+    from agentes import redactor_base_guardar as bg
+    (h,) = av.hallazgos_de_verificacion([item("a" * 32, v="parcial")])
+    assert bg.normalizar_hallazgos([h]) == [(h["codigo"], h["donde"])]
+
+
+def test_verificar_suma_los_hallazgos_solo_si_el_perfil_declara_verificacion():
+    class ConVerif:
+        autoverificacion = None
+        verificacion = object()
+    doc = base_doc(["URS-001", "MAN", "texto"])
+    con_v, _ = av.verificar(ConVerif, doc, items=[item("a" * 32, v="parcial")], documentos={})
+    assert {"codigo": "verif_parcial", "donde": "a" * 32} in con_v
+    sin_v, _ = av.verificar(P, doc, items=[item("a" * 32, v="parcial")], documentos={})
+    assert all(not h["codigo"].startswith("verif_") for h in sin_v)                  # URS y FRS no declaran verificacion: nada cambia
