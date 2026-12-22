@@ -69,7 +69,8 @@ _DDL = """CREATE TABLE IF NOT EXISTS redactor_trabajos (
     tipo           TEXT NOT NULL DEFAULT 'URS',
     revisiones_json TEXT NOT NULL DEFAULT '{}',
     confirmaciones_json TEXT NOT NULL DEFAULT '{}',
-    propuesta_doc_json TEXT NOT NULL DEFAULT '{}'
+    propuesta_doc_json TEXT NOT NULL DEFAULT '{}',
+    alcance_json   TEXT NOT NULL DEFAULT '{}'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_redactor_activo ON redactor_trabajos(project_id, tipo) WHERE estado IN ('en_cola', 'en_curso');
 CREATE INDEX IF NOT EXISTS idx_redactor_clave ON redactor_trabajos(project_id, tipo, clave, creado_en);
@@ -184,7 +185,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_redactor_urs_reserva_en_curso ON redactor_u
 _COLS_TRABAJO = ("id, project_id, clave, huella_fuentes, modo, base_rev, modelo, versiones_json, estado, plan_json, tandas_total, "
                  "tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, error_codigo, progreso_json, descartados_json, "
                  "creado_por, creado_en, actualizado_en, terminado_en, duenio, reanudado_por, guardado_en, guardado_rev, tipo, "
-                 "revisiones_json, confirmaciones_json, propuesta_doc_json")
+                 "revisiones_json, confirmaciones_json, propuesta_doc_json, alcance_json")
 _COLS_ITEM = ("id, trabajo_id, tipo, tanda, orden, clase, grupo, texto, origenes_json, campos_json, estado, texto_editado, "
               "confirmado_json, decidido_por, decidido_en, doc_id")
 _TABLAS = ("redactor_trabajos", "redactor_items", "redactor_reservas")
@@ -218,9 +219,24 @@ def _rollback(db) -> None:
         pass
 
 
+def _tiene_alcance(db) -> bool:
+    """True si redactor_trabajos tiene la columna `alcance_json` (sondeo que anda igual en SQLite y Postgres)."""
+    try:
+        db.execute("SELECT alcance_json FROM redactor_trabajos LIMIT 0")
+        return True
+    except Exception:
+        _rollback(db)
+        return False
+
+
 def crear_tablas(db) -> None:
     global _TABLA_OK
     db.executescript(_DDL)   # idempotente; el adaptador de Postgres traduce REAL a DOUBLE PRECISION
+    if not _tiene_alcance(db):       # aditiva: las filas viejas quedan con alcance vacio (todos los procesos incluibles)
+        try:
+            db.execute("ALTER TABLE redactor_trabajos ADD COLUMN alcance_json TEXT NOT NULL DEFAULT '{}'")
+        except Exception:
+            _rollback(db)
     try:
         for t in _TABLAS:
             db.execute(f"SELECT 1 FROM {t} LIMIT 0")   # nombres constantes de arriba
@@ -314,7 +330,7 @@ def _fila(f) -> dict:
             "guardado_en": None if f["guardado_en"] is None else float(f["guardado_en"]),
             "guardado_rev": None if f["guardado_rev"] is None else int(f["guardado_rev"]),
             "revisiones": json.loads(f["revisiones_json"] or "{}"), "confirmaciones": json.loads(f["confirmaciones_json"] or "{}"),
-            "propuesta_doc": json.loads(f["propuesta_doc_json"] or "{}")}
+            "propuesta_doc": json.loads(f["propuesta_doc_json"] or "{}"), "alcance": json.loads(f["alcance_json"] or "{}")}
 
 
 def usuario_de(trabajo: dict) -> str:
@@ -323,7 +339,7 @@ def usuario_de(trabajo: dict) -> str:
 
 
 def crear(db, project_id, *, tipo: str, clave: str, huella_fuentes: str, modo: str, base_rev, modelo: str, versiones: dict, plan: list,
-          estimado_usd: float, techo_usd: float, usuario: str, revisiones=None) -> str:
+          estimado_usd: float, techo_usd: float, usuario: str, revisiones=None, alcance=None) -> str:
     """Alta en_cola. Violacion de unicidad (ya hay uno activo de ese tipo en el proyecto) -> ErrorRedactor('trabajo_en_curso'); en
     Postgres quien llama debe hacer rollback."""
     if modo not in MODOS or tipo not in TIPOS:
@@ -334,11 +350,11 @@ def crear(db, project_id, *, tipo: str, clave: str, huella_fuentes: str, modo: s
         db.execute(
             "INSERT INTO redactor_trabajos (id, project_id, tipo, clave, huella_fuentes, modo, base_rev, modelo, versiones_json, "
             "estado, plan_json, tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, "
-            "descartados_json, creado_por, creado_en, actualizado_en, revisiones_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cola', ?, ?, 0, ?, ?, 0, 0, '[]', '{}', ?, ?, ?, ?)",
+            "descartados_json, creado_por, creado_en, actualizado_en, revisiones_json, alcance_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cola', ?, ?, 0, ?, ?, 0, 0, '[]', '{}', ?, ?, ?, ?, ?)",
             (trabajo_id, project_id, tipo, clave, huella_fuentes, modo, base_rev, modelo,
              json.dumps(versiones, sort_keys=True, ensure_ascii=True), json.dumps(plan, ensure_ascii=False, sort_keys=True),
-             len(plan), float(estimado_usd), float(techo_usd), usuario, t, t, _json(revisiones or {})))
+             len(plan), float(estimado_usd), float(techo_usd), usuario, t, t, _json(revisiones or {}), _json(alcance or {})))
     except Exception as exc:
         if not _es_violacion_unica(exc):
             raise

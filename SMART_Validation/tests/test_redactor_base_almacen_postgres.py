@@ -34,6 +34,17 @@ class Pg:
         cur.execute(sql.replace("?", "%s"), params)
         return cur
 
+    def executescript(self, script):
+        import re
+        import db_adapter
+        cur = self.raw.cursor()
+        for x in [y.strip() for y in db_adapter._adapt_ddl(script).split(";") if y.strip()]:
+            try:
+                cur.execute(x)
+            except Exception:
+                pass
+        cur.close()
+
     def close(self):
         self.raw.close()
 
@@ -119,4 +130,26 @@ def test_migracion_con_un_activo_viejo_y_otro_nuevo_del_mismo_proyecto_no_viola_
     r = c.execute("SELECT estado, costo_usd, terminado_en FROM redactor_reservas WHERE id = 'c'").fetchone()
     assert r["estado"] == "fallida" and r["costo_usd"] == pytest.approx(0.3) and r["terminado_en"] is not None
     assert ba.migrar_desde_urs(c) == {"trabajos": 0, "items": 0, "reservas": 0}
+    c.close()
+
+
+def test_migracion_alcance_idempotente_postgres(base):
+    c = Pg(base)
+    c.execute("DROP TABLE redactor_items")
+    c.execute("DROP TABLE redactor_reservas")
+    c.execute("DROP TABLE redactor_trabajos")
+    for sentencia in ba._DDL.replace(" REAL", " DOUBLE PRECISION").replace(",\n    alcance_json   TEXT NOT NULL DEFAULT '{}'", "").split(";"):
+        if sentencia.strip():
+            c.execute(sentencia)
+    c.execute("INSERT INTO redactor_trabajos (id, project_id, clave, huella_fuentes, modo, modelo, versiones_json, estado, plan_json, "
+              "tandas_total, tandas_hechas, estimado_usd, techo_usd, gastado_usd, cancelar, progreso_json, descartados_json, creado_por, "
+              "creado_en, actualizado_en) VALUES ('a', 'P1', 'k', 'h', 'nuevo', 'm', '{}', 'listo', '[]', 1, 1, 0.1, 1.0, 0, 0, '[]', '{}', "
+              "'adm', 1.0, 1.0)")
+    assert ba._tiene_alcance(c) is False
+    ba.crear_tablas(c)
+    ba.crear_tablas(c)
+    assert ba._tiene_alcance(c) is True
+    assert c.execute("SELECT alcance_json FROM redactor_trabajos WHERE id = 'a'").fetchone()["alcance_json"] == "{}"
+    t = ba.crear(c, "P1", tipo="URS", **{**KW, "clave": "nueva"}, alcance={"procesos": ["PR1", "PR2"]})
+    assert ba.obtener(c, "P1", t)["alcance"] == {"procesos": ["PR1", "PR2"]}
     c.close()

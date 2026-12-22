@@ -4,6 +4,8 @@
 prefijo no cambia de significado segun que mapas esten cerrados). En modo calificado los pasos se nombran `PRn.Pm`; en cualquier otro
 caso (bandera apagada, un solo proceso, tablas ausentes) el helper devuelve `calificado=False` y quien lo llama sigue por su camino de
 siempre, sin ids con prefijo. No escribe nada; los avisos y motivos son codigos cerrados, nunca texto de las fuentes."""
+import re
+
 from . import config, mapeador_almacen as alm, mapeador_asignaciones as asig, mapeador_contrato as mct, mapeador_procesos as mp
 
 MOTIVOS = ("proceso_sin_mapa", "proceso_mapa_sin_cerrar", "proceso_mapa_ilegible", "proceso_no_elegido")
@@ -39,6 +41,29 @@ def procesos_activos(db, project_id) -> list:
         return [p for p in mp.leer_lista(db, project_id)["procesos"] if p["estado"] == "activo"]
     except Exception:
         return []
+
+
+_RE_CODIGO = re.compile(r"PR[1-9][0-9]{0,2}", re.ASCII)
+
+
+def validar_alcance(db, project_id, procesos) -> tuple:
+    """(alcance, error). `procesos` es lo que pidio la persona: ausente o vacio = todos los incluibles (alcance {}); si no, una lista sin
+    repetidos de codigos PRn de procesos activos con mapa cerrado, hasta el tope tecnico. Con un solo proceso activo (o la bandera
+    apagada) el alcance no cuenta: se valida que no pida procesos ajenos y se devuelve {}. Un pedido que cubre todos los incluibles
+    tambien da {} (asi la clave del trabajo no depende de como se pidio). Error: el codigo cerrado `procesos_invalidos`."""
+    if procesos is None or procesos == []:
+        return {}, None
+    if (not isinstance(procesos, list) or len(procesos) > config.mapeador_procesos_max()
+            or not all(isinstance(c, str) and _RE_CODIGO.fullmatch(c) for c in procesos) or len(set(procesos)) != len(procesos)):
+        return None, "procesos_invalidos"
+    activos = procesos_activos(db, project_id)
+    if len(activos) < 2:
+        return ({}, None) if (set(procesos) <= {p["codigo"] for p in activos} or not activos and procesos == ["PR1"]) else (None, "procesos_invalidos")
+    incluibles = [p["codigo"] for p in reunir_procesos(db, project_id)["procesos"]]
+    if not set(procesos) <= set(incluibles):
+        return None, "procesos_invalidos"
+    elegidos = [c for c in incluibles if c in procesos]
+    return ({}, None) if elegidos == incluibles else ({"procesos": elegidos}, None)
 
 
 def reunir_procesos(db, project_id, alcance=None, por_clave=None) -> dict:

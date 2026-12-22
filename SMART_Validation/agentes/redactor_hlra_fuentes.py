@@ -165,7 +165,7 @@ def codigo_de(project_id: str) -> str:
     return "HLRA-" + _RE_SANEAR.sub("-", project_id)[:70]
 
 
-def reunir(db, project_id: str, documentos_motor: dict) -> dict:
+def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     """{"ok", "faltantes", "avisos", "paquete"}. `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
     faltantes, avisos = [], []
     docs_motor = documentos_motor if isinstance(documentos_motor, dict) else {}

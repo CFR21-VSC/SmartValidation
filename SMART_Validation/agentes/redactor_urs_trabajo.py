@@ -19,5 +19,5 @@ class Trabajador(TrabajadorBase):
                          perfiles_de=_perfil_urs, espera_s=espera_s, tomar_lugar=tomar_lugar, soltar_lugar=soltar_lugar,
                          espera_lugar_s=espera_lugar_s)
 
-    def _fuentes_de(self, db, pid, tipo):
+    def _fuentes_de(self, db, pid, tipo, alcance=None):
         return self._leer_fuentes(db, pid)

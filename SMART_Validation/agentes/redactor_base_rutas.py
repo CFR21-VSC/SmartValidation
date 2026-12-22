@@ -12,6 +12,7 @@ perfil registrado. Permisos: leer = ver_ficha; todo lo que cambia o gasta = usar
 escribir_documentos. Redactar exige consentimiento vigente del proyecto y agentes encendidos. Nunca se registra ni audita texto libre
 (items, citas, salida del modelo): solo ids, codigos y conteos. Los errores llevan un codigo cerrado.
 """
+import json
 import re
 import threading
 import time
@@ -149,21 +150,25 @@ def respuesta_sin_cupo(clave, tipo="URS"):
     return 429, {"ok": False, "reason": "tope_generaciones", "error": MSG_CUPO.format(doc=tipo)}
 
 
-def leer_fuentes(S, db, pid, tipo="URS") -> dict:
-    """Las fuentes del perfil sobre los documentos del proyecto que lee el motor."""
-    return redactor_perfiles.perfil_de(tipo).fuentes(db, pid, S._docs_for_engine(db, pid))
+def leer_fuentes(S, db, pid, tipo="URS", alcance=None) -> dict:
+    """Las fuentes del perfil sobre los documentos del proyecto que lee el motor. `alcance` ({"procesos": [...]}) solo se pasa al
+    perfil cuando hay uno: sin el, la llamada es la de siempre."""
+    perfil = redactor_perfiles.perfil_de(tipo)
+    if alcance:
+        return perfil.fuentes(db, pid, S._docs_for_engine(db, pid), alcance)
+    return perfil.fuentes(db, pid, S._docs_for_engine(db, pid))
 
 
-def fuentes_en_cache(S, db, pid, tipo="URS") -> dict:
+def fuentes_en_cache(S, db, pid, tipo="URS", alcance=None) -> dict:
     """leer_fuentes con una memoria de unos segundos, solo para lo que se muestra (propuesta, cobertura y estado). Lo que decide algo
     (crear, reanudar, verificar un texto, guardar) siempre lee de nuevo."""
     ahora = time.monotonic()
-    clave = (pid, tipo)
+    clave = (pid, tipo, json.dumps(alcance or {}, sort_keys=True))
     with _cerrojo:
         hit = _CACHE_FUENTES.get(clave)
         if hit is not None and ahora - hit[0] < _CACHE_FUENTES_S:
             return hit[1]
-    res = leer_fuentes(S, db, pid, tipo)
+    res = leer_fuentes(S, db, pid, tipo, alcance)
     with _cerrojo:
         if len(_CACHE_FUENTES) >= _CACHE_FUENTES_MAX:
             _CACHE_FUENTES.pop(min(_CACHE_FUENTES, key=lambda k: _CACHE_FUENTES[k][0]), None)
@@ -202,7 +207,7 @@ def trabajador(S) -> Trabajador:
             _trabajador = Trabajador(
                 S._get_db, S._release_db, lambda: S._ag_proveedor.crear_proveedor(S._get_api_key(), S.config._IS_PROD),
                 lambda db, usuario, accion, pid, texto: S._auditar(db, usuario, accion, pid, None, texto, None),
-                lambda db, pid, tipo: leer_fuentes(S, db, pid, tipo),
+                lambda db, pid, tipo, alcance=None: leer_fuentes(S, db, pid, tipo, alcance),
                 lambda db, pid: bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"]),
                 tipo_habilitado=lambda tipo: habilitado(S, tipo),
                 tomar_lugar=lambda: S._lector_modelo_tomar(llec.max_simultaneas() or llec.MAX_SIMULTANEAS_DEFECTO),
@@ -405,7 +410,7 @@ class RedactorRutas:
         g = alm.gasto_proyecto_total(db, pid)
         return tope, (None if tope is None else max(0.0, round(tope - g["gastado_usd"] - g["reservado_usd"], 6)))
 
-    def _red_calcular(self, db, pid, tipo, modo):
+    def _red_calcular(self, db, pid, tipo, modo, alcance=None):
         """Fuentes, plan, estimado y clave del trabajo. Devuelve un dict o None si ya respondio (con un codigo cerrado)."""
         S = _S
         perfil = redactor_perfiles.perfil_de(tipo)
@@ -419,7 +424,7 @@ class RedactorRutas:
             self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
                                   "error": "El tope de gasto está mal configurado. Avisale a quien administra el servidor."})
             return None
-        res = leer_fuentes(S, db, pid, tipo)
+        res = leer_fuentes(S, db, pid, tipo, alcance)
         if not res["ok"]:
             self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"], "avisos": res["avisos"],
                                   "detalle": res.get("detalle") or {}, "error": MSG_PRECONDICIONES.format(doc=tipo)})
@@ -444,7 +449,15 @@ class RedactorRutas:
         clave = llec.clave(perfil.agente, huella, versiones, modelo, f"{config.ESFUERZO_POR_AGENTE[perfil.agente]}/{modo}/{base_rev}")
         return {"paquete": paquete, "avisos": res["avisos"], "tandas": tandas, "est": est, "tope": tope, "saldo": saldo, "modelo": modelo,
                 "versiones": versiones, "huella": huella, "base": base, "base_rev": base_rev, "clave": clave, "modo": modo,
-                "revisiones": revisiones}
+                "revisiones": revisiones, "alcance": alcance or {}}
+
+    def _red_alcance(self, db, pid, data):
+        """El alcance de procesos del pedido ({} = todos; los incluibles los decide el servidor). None si ya respondio 400."""
+        alcance, error = fprocesos.validar_alcance(db, pid, data.get("procesos"))
+        if error:
+            self._send_json(400, {"ok": False, "reason": error, "campo": "procesos", "error": "Los procesos elegidos no son válidos."})
+            return None
+        return alcance
 
     @staticmethod
     def _red_modo(perfil, valor):
@@ -561,7 +574,7 @@ class RedactorRutas:
 
     def _red_paquete_vigente(self, S, db, pid, t):
         """El paquete de fuentes actual si sigue siendo el del trabajo (con memoria corta: solo para lo que se muestra)."""
-        res = fuentes_en_cache(S, db, pid, t["tipo"])
+        res = fuentes_en_cache(S, db, pid, t["tipo"], t.get("alcance"))
         if res["ok"] and fu.huella_paquete(res["paquete"]) == t["huella_fuentes"]:
             return res["paquete"]
         return None
@@ -617,7 +630,7 @@ class RedactorRutas:
                     ok = False
             if not ok:
                 return self._send_json(400, {"ok": False, "reason": "filtros", "campo": "filtros", "error": "Los filtros no son válidos."})
-            res = fuentes_en_cache(S, db, pid, tipo)
+            res = fuentes_en_cache(S, db, pid, tipo, t.get("alcance"))
             paquete = res["paquete"] if res["ok"] and fu.huella_paquete(res["paquete"]) == t["huella_fuentes"] else None
             p = alm.propuesta(db, perfil, pid, tid, tanda=tanda, desde=nums["desde"], limite=nums["limite"], paquete=paquete)
             cobertura = perfil.cobertura(alm.filas_de(db, tid), paquete) if paquete is not None else None
@@ -639,14 +652,17 @@ class RedactorRutas:
         perfil = self._red_perfil(tipo, True)
         if perfil is None or self._red_bloqueado(db, pid, tipo, perfil, cuerpo=True):
             return
-        data = self._red_cuerpo(("modo",))
+        data = self._red_cuerpo(("modo",), ("procesos",))
         if data is None:
             return
         modo = self._red_modo(perfil, data["modo"])
         if modo is None:
             return self._send_json(400, {"ok": False, "campo": "modo", "error": "El modo no es válido."})
         try:
-            c = self._red_calcular(db, pid, tipo, modo)
+            alcance = self._red_alcance(db, pid, data)
+            if alcance is None:
+                return
+            c = self._red_calcular(db, pid, tipo, modo, alcance) if alcance else self._red_calcular(db, pid, tipo, modo)
             if c is None:
                 return
             hay = {k: (None if (x := alm.buscar_por_clave(db, pid, tipo, c["clave"], e)) is None else x["id"]) for k, e in
@@ -679,7 +695,7 @@ class RedactorRutas:
         perfil = self._red_perfil(tipo, True)
         if perfil is None or self._red_bloqueado(db, pid, tipo, perfil, fresh=True, cuerpo=True):
             return
-        data = self._red_cuerpo(("modo", "confirmo_maximo_usd"))
+        data = self._red_cuerpo(("modo", "confirmo_maximo_usd"), ("procesos",))
         if data is None:
             return
         modo, confirmo = self._red_modo(perfil, data["modo"]), data["confirmo_maximo_usd"]
@@ -690,7 +706,10 @@ class RedactorRutas:
         try:
             if not self._red_consentimiento(db, pid):
                 return
-            c = self._red_calcular(db, pid, tipo, modo)
+            alcance = self._red_alcance(db, pid, data)
+            if alcance is None:
+                return
+            c = self._red_calcular(db, pid, tipo, modo, alcance) if alcance else self._red_calcular(db, pid, tipo, modo)
             if c is None:
                 return
             listo = alm.buscar_por_clave(db, pid, tipo, c["clave"], ("listo",))
@@ -717,7 +736,7 @@ class RedactorRutas:
                 tid = transaccion_proyecto(db, pid, lambda d: alm.crear(
                     d, pid, tipo=tipo, clave=c["clave"], huella_fuentes=c["huella"], modo=modo, base_rev=c["base_rev"], modelo=c["modelo"],
                     versiones=c["versiones"], plan=c["tandas"], estimado_usd=est["estimado_usd"], techo_usd=est["maximo_usd"],
-                    usuario=usuario, revisiones=c.get("revisiones")))
+                    usuario=usuario, revisiones=c.get("revisiones"), alcance=c.get("alcance")))
             except BaseException as e:
                 devolver_cupo(S, db, usuario, n_tandas)
                 if isinstance(e, llec.ErrorLectura):
@@ -809,7 +828,7 @@ class RedactorRutas:
             if tope is None:
                 return self._send_json(503, {"ok": False, "reason": "tope_mal_configurado",
                                              "error": MENSAJES_ERROR["tope_mal_configurado"]})
-            res = leer_fuentes(S, db, pid, tipo)
+            res = leer_fuentes(S, db, pid, tipo, t.get("alcance"))
             if not res["ok"] or fu.huella_paquete(res["paquete"]) != t["huella_fuentes"]:
                 return self._send_json(409, {"ok": False, "reason": "fuentes_cambiaron", "error": MENSAJES_ERROR["fuentes_cambiaron"]})
             hechas = {p["tanda"] for p in t["progreso"] if p.get("resultado") == "redactado"}
@@ -887,7 +906,7 @@ class RedactorRutas:
             if (datos.get("confirmar") or any(data.get(k) is not None for k in perfil.confirmar_sueltos)) \
                     and any(c.dinamico for c in perfil.campos_item):
                 # las opciones vivas (ids de otros documentos) se resuelven con las fuentes de ahora, que tienen que ser las del trabajo
-                res = leer_fuentes(S, db, pid, tipo)
+                res = leer_fuentes(S, db, pid, tipo, t.get("alcance"))
                 if not res["ok"]:
                     return self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
                                                  "error": "Faltan datos del proyecto para confirmar."})
@@ -935,7 +954,7 @@ class RedactorRutas:
     def _red_verificar_texto(self, db, pid, t, perfil, fila, texto, campos=None):
         """(estado, cuerpo) si el texto editado (o los datos corregidos del item, si el perfil los admite) no valen; None si valen. Contra
         las fuentes vigentes: sin ellas no se puede verificar."""
-        res = leer_fuentes(_S, db, pid, t["tipo"])
+        res = leer_fuentes(_S, db, pid, t["tipo"], t.get("alcance"))
         if not res["ok"]:
             return 409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
                          "error": "Faltan datos del proyecto para verificar el texto."}
@@ -987,7 +1006,7 @@ class RedactorRutas:
                 return
             if not isinstance(data["valores"], dict):
                 return self._send_json(400, {"ok": False, "campo": "valores", "error": "Las confirmaciones no son válidas."})
-            res = leer_fuentes(S, db, pid, tipo)
+            res = leer_fuentes(S, db, pid, tipo, t.get("alcance"))
             if not res["ok"]:
                 return self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
                                              "error": "Faltan datos del proyecto para confirmar."})
@@ -1037,7 +1056,8 @@ class RedactorRutas:
                 return self._send_json(400, {"ok": False, "campo": campo, "error": "La lista de hallazgos no tiene la forma esperada."})
         ip = self._get_client_ip()
         try:
-            if self._red_trabajo(db, pid, tid, tipo) is None:
+            trabajo = self._red_trabajo(db, pid, tid, tipo)
+            if trabajo is None:
                 return
             perfil = self._red_perfil(tipo)
             if perfil is None:
@@ -1051,7 +1071,7 @@ class RedactorRutas:
 
             r = gu.guardar(
                 db, perfil, pid, tid, usuario, ip, confirmo_total=total, leer_documentos=S._docs_for_engine,
-                leer_fuentes=lambda d, p: leer_fuentes(S, d, p, tipo),
+                leer_fuentes=lambda d, p: leer_fuentes(S, d, p, tipo, trabajo.get("alcance")),
                 leer_documento=lambda d, p, tp, con=False: leer_documento(S, d, p, tp, con_contenido=con),
                 calcular_pack=lambda p, docs, para: S._llamar_motor("POST", "/coherence-pack",
                                                                     {"projectId": p, "documents": docs, "generatingFor": para}),

@@ -99,7 +99,9 @@ class Trabajador:
                 self._cerrar_roto(t)
 
     # ── un trabajo ────────────────────────────────────────────────────────
-    def _fuentes_de(self, db, pid, tipo):
+    def _fuentes_de(self, db, pid, tipo, alcance=None):
+        if alcance:
+            return self._leer_fuentes(db, pid, tipo, alcance)
         return self._leer_fuentes(db, pid, tipo)
 
     @staticmethod
@@ -224,7 +226,7 @@ class Trabajador:
             if not self._consentimiento(db, pid):
                 final, error = "parcial", "sin_consentimiento"
                 break
-            fuentes = self._fuentes_de(db, pid, tipo)
+            fuentes = self._fuentes_de(db, pid, tipo, trabajo.get("alcance"))
             if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
                 final, error = "parcial", "fuentes_cambiaron"
                 break

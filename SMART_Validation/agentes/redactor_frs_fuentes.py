@@ -51,7 +51,7 @@ def _mapa(db, project_id: str):
     return {"pasos": [{k: p.get(k) for k in _COLS_PASO} for p in contrato["pasos"]]}
 
 
-def reunir(db, project_id: str, documentos_motor: dict) -> dict:
+def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     """{"ok", "faltantes", "avisos", "detalle", "paquete"}. `detalle` da, por faltante que lo necesita, solo ids de URS y conteos (nunca
     texto). `documentos_motor` es {TIPO: contrato} (lo arma el llamador)."""
     faltantes, avisos, detalle = [], [], {}
