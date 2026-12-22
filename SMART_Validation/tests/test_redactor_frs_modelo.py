@@ -490,3 +490,16 @@ def test_sin_un_unico_frs_if_o_sin_lugar_el_funcional_no_se_descarta():
     assert mod.vincular([v], [lleno])[0] == [v["item"]] and mod.vincular([v], [lleno])[2] == 0          # sin lugar para otro URS
     sueltos, cambios, n = mod.vincular([_vinculo(("URS-011",))], [_fila_if("a", ["URS-011"])])        # ya lo tiene: nada cambia y el funcional sobra
     assert sueltos == [] and cambios == [] and n == 1
+
+
+def test_si_el_vinculo_no_se_pudo_escribir_el_funcional_se_conserva():
+    from agentes import redactor_base_trabajo as bt
+    v = _vinculo()
+    escritos = []
+    sueltos, fus = bt.unir_vinculos(mod.vincular, [v], [_fila_if("a", ["URS-011"])], lambda fila, campos: escritos.append(fila) or True)
+    assert sueltos == [] and fus == 1 and escritos == ["a"]
+    sueltos, fus = bt.unir_vinculos(mod.vincular, [v], [_fila_if("a", ["URS-011"])], lambda fila, campos: False)
+    assert sueltos == [v["item"]] and fus == 0
+    # con dos filas candidatas la primera falla: no se elige otra por azar (son dos, se conserva el funcional)
+    sueltos, fus = bt.unir_vinculos(mod.vincular, [v], [_fila_if("a", ["URS-011"])], lambda fila, campos: fila != "a")
+    assert sueltos == [v["item"]] and fus == 0

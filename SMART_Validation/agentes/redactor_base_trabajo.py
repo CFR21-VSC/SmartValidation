@@ -21,6 +21,19 @@ from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_
 _EPS = 1e-6
 
 
+def unir_vinculos(vincular, vinculos, otras, actualizar):
+    """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos) -> bool`; si no se pudo
+    escribir (la fila ya no esta propuesta o el trabajo ya no es mio), esa fila deja de ser un destino y el funcional se conserva: un URS
+    nunca queda sin FRS porque el vinculo no se guardo. Acotado: cada vuelta descarta al menos una fila."""
+    restantes = list(otras)
+    while True:
+        sueltos, cambios, fusionados = vincular(vinculos, restantes)
+        fallidos = {fila_id for fila_id, campos in cambios if not actualizar(fila_id, campos)}
+        if not fallidos:
+            return sueltos, fusionados
+        restantes = [f for f in restantes if f["id"] not in fallidos]
+
+
 class Trabajador:
     def __init__(self, get_db, release_db, crear_proveedor, auditar, leer_fuentes, consentimiento_vigente, *, perfiles_de=None,
                  tipo_habilitado=None, espera_s: float = 300.0, tomar_lugar=None, soltar_lugar=None, espera_lugar_s: float = 0.5):
@@ -317,12 +330,12 @@ class Trabajador:
             db = self._get_db()          # la conexion de antes no se reutiliza
             costo = float(res["uso"].get("costo_usd") or 0.0)
             ok = res["resultado"] == "redactado"
-            cambios_filas = []
             if ok:
                 # pasada global: contra lo ya propuesto en las otras tandas y contra lo que ya tiene el documento existente
                 otras = [f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
                 previos = [f["texto"] for f in otras]
-                sueltos, cambios_filas, fusionados = perfil.vincular(res.get("vinculos") or [], otras)
+                sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras,
+                                                    lambda fila_id, campos: alm.actualizar_campos(db, tid, fila_id, campos, self._duenio))
                 res["items"] = list(res["items"]) + list(sueltos)
                 res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
                 if fusionados:
@@ -346,9 +359,6 @@ class Trabajador:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if not alm.agregar_items(db, tid, pid, tanda["id"], items, self._duenio):
                     return "perdido"        # la fila ya no es mia: no se sigue gastando ni escribiendo
-                for fila_id, campos in cambios_filas:
-                    if not alm.actualizar_campos(db, tid, fila_id, campos, self._duenio):
-                        return "perdido"
                 if res.get("documento") and not alm.guardar_propuesta_documento(db, tid, res["documento"], self._duenio):
                     return "perdido"
                 hechas.add(tanda["id"])

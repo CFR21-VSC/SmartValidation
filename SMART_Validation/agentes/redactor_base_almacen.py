@@ -547,8 +547,8 @@ def actualizar_campos(db, trabajo_id, item_id, campos: dict, duenio=None) -> boo
     f = db.execute("SELECT estado, duenio FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
     if f is None or f["estado"] != "en_curso" or (duenio is not None and f["duenio"] != duenio):
         return False
-    db.execute("UPDATE redactor_items SET campos_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'", (_json(campos), item_id, trabajo_id))
-    return True
+    return db.execute("UPDATE redactor_items SET campos_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
+                      (_json(campos), item_id, trabajo_id)).rowcount == 1
 
 
 def _item(f) -> dict:

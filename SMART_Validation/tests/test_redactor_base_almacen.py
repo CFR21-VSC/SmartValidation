@@ -190,3 +190,14 @@ def test_actualizar_campos_solo_de_un_item_propuesto_de_un_trabajo_en_curso(db):
     assert ba.filas_de(db, tid)[0]["campos"] == {"impacto": "medio"}
     assert ba.actualizar_campos(db, tid, fila["id"], {"impacto": "x"}, "otro") is False         # no es de este trabajador
     assert ba.filas_de(db, tid)[0]["campos"] == {"impacto": "medio"}
+
+
+def test_actualizar_campos_dice_false_si_el_item_ya_no_esta_propuesto(db):
+    tid = ba.crear(db, "P1", tipo="HLRA", **KW)
+    assert ba.tomar_siguiente(db, "d")["id"] == tid
+    assert ba.agregar_items(db, tid, "P1", "T01", [item("Funcion uno de prueba para la tabla")], "d")
+    (fila,) = ba.filas_de(db, tid)
+    db.execute("UPDATE redactor_items SET estado = 'aceptado' WHERE id = ?", (fila["id"],))
+    assert ba.actualizar_campos(db, tid, fila["id"], {"impacto": "medio"}, "d") is False
+    assert ba.actualizar_campos(db, tid, "no-existe", {"impacto": "medio"}, "d") is False
+    assert ba.filas_de(db, tid)[0]["campos"] == fila["campos"]
