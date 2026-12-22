@@ -16,14 +16,14 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.10", "R-FRS-VER-0.18"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.10", "R-FRS-VER-0.19"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
 URS_MAX, ORIGENES_MAX = 5, 3
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
-                    "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos")
+                    "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
@@ -373,6 +373,9 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in r["origenes"]) if m), None)
     if motivo:
         return motivo
+    if (tanda.get("clase") == "no_funcional" and r["clase"] == "funcional" and not any(o["tipo"] in ("manual", "ficha") for o in r["origenes"])
+            and any(um._norm(i.get("nombre")) and um._norm(i.get("nombre")) in um._norm(r["texto"]) for i in (paquete.get("ficha") or {}).get("interfaces") or [])):
+        return "duplica_interfaz"       # un URS no funcional que repite una interfaz de la ficha: la tanda de interfaces ya la cubre y este no trae fuente primaria propia
     if r["clase"] == "interfaz" and not (any(o["tipo"] == "ficha" and _RE_INTERFAZ_REF.fullmatch(o["ref"]) for o in r["origenes"])
                                          or _nombra_interfaz(r["texto"], ctx, paquete)):
         return "ref_inexistente"

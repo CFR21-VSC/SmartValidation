@@ -446,3 +446,18 @@ def test_frs_origen_mapa_calificado_valida_contra_el_paquete():
     ctx = tf.contexto_de_tanda(tf.particionar(p)[0], p)
     assert mod._motivo_ref({"tipo": "mapa", "ref": "PR2.P1"}, ctx, p) is None
     assert mod._motivo_ref({"tipo": "mapa", "ref": "P1"}, ctx, p) == "ref_inexistente"       # sin prefijo con varios procesos: ambiguo
+
+
+# ── una tanda no funcional no repite lo que ya cubre la tanda de interfaces ──────────────────────────────────────────
+def test_un_funcional_de_la_tanda_no_funcional_que_nombra_una_interfaz_de_la_ficha_y_no_cita_fuente_primaria_se_descarta():
+    import _frs_helper as h
+    T03 = next(x for x in ta.particionar(PAQUETE) if x["id"] == "T03")
+
+    def con(texto, origenes=()):
+        s = h.salida_frs("T03")
+        s["requisitos"][0] = {**s["requisitos"][0], "texto": texto, "origenes": list(origenes)}
+        return mod.verificar(json.dumps(s), T03, PAQUETE)
+    dup = con("recepción de los resultados desde el Sistema de planta por cada lote")
+    assert dup["descartados"].get("duplica_interfaz") == 1 and "duplica_interfaz" in mod.MOTIVOS_DESCARTE
+    otro = con("registro de cada acceso al sistema con fecha y hora")
+    assert "duplica_interfaz" not in otro["descartados"]
