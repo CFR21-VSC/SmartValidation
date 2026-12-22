@@ -13,7 +13,7 @@ import re
 
 from . import config, mapeador_almacen as alm, mapeador_contrato as mct, mapeador_conversacion as conv
 from . import mapeador_modelo as mm, mapeador_procesos as mp, redactor_base_bloqueo as bq
-from . import mapeador_citas as citas, mapeador_tramo as mt
+from . import mapeador_asignaciones as asig, mapeador_citas as citas, mapeador_tramo as mt
 from . import bitacora, proveedor as prov_mod
 from .lector_lecturas import ErrorLectura, max_simultaneas, tope_usd
 
@@ -230,8 +230,10 @@ class MapeadorRutas:
                 or not 0 <= version <= 10**9 or not isinstance(ops, list) or not 1 <= len(ops) <= mp.OPERACIONES_MAX):
             return self._send_json(400, {"ok": False, "error": "El cuerpo no tiene el formato esperado."})
         try:
+            funciones = _funciones(db, proj_id)
             res = self._lector_transaccion_proyecto(
-                db, proj_id, lambda d: mp.aplicar(d, proj_id, version, ops, usuario=usuario, max_activos=config.mapeador_procesos_max()))
+                db, proj_id, lambda d: mp.aplicar(d, proj_id, version, ops, usuario=usuario, max_activos=config.mapeador_procesos_max(),
+                                                  funciones=funciones))
         except mp.ErrorProcesos as e:
             extra = {}
             if e.razon == "conflicto_lista":
@@ -496,12 +498,25 @@ class MapeadorRutas:
         return False
 
     def _mp_responder_guardado(self, db, proj_id, user, ip, rev, mapa, tipo, accion_audit, detalle, extra=None, proceso=mp.PRIMERO):
-        """Respuesta comun tras guardar una revision."""
+        """Respuesta comun tras guardar una revision. Tambien asigna al proceso las funciones que ahora enlazan sus pasos."""
         pend = self._mp_auditar(db, user, proj_id, accion_audit, f"{_rotulo(proceso)} r{rev}: {detalle}", ip)
-        resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), **(extra or {})}
+        resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), **(extra or {}),
+                "funciones_asignadas_automaticamente": self._mp_sincronizar(db, proj_id, user, proceso, mapa)}
         if pend:
             resp["auditoria_pendiente"] = True
         return self._send_json(200, resp)
+
+    def _mp_sincronizar(self, db, proj_id, user, proceso, mapa) -> list:
+        """Asigna (origen paso) las funciones que enlazan los pasos del mapa recien guardado. Una falla no tumba la respuesta: la
+        proxima escritura recorre todo el mapa y lo recupera."""
+        if not asig.tabla_disponible():
+            return []
+        try:
+            return asig.sincronizar_desde_mapa(db, proj_id, proceso, mapa, user.get("u") if isinstance(user, dict) else None)
+        except Exception as e:
+            _S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] No se pudieron asignar las funciones de los pasos: {type(e).__name__}")
+            return []
 
     def _mp_sin_modelo(self, db, proj_id, user, usuario, ip, accion, data, proceso=mp.PRIMERO):
         """editar | confirmar | cerrar | reabrir | deshacer: sin modelo, una sola revision nueva condicionada a la vigente."""
@@ -878,6 +893,7 @@ class MapeadorRutas:
                              f"{_rotulo(proceso)} r{guardada}: turno {numero}, {salida['aplicadas']} operaciones aplicadas, "
                              f"{sum(salida['descartadas'].values())} descartadas, {salida['degradadas']} sin origen verificable.", ip)
             return self._send_json(200, {"ok": True, "rev": guardada, "mapa": nuevo, "huecos": mm.huecos(nuevo),
+                                         "funciones_asignadas_automaticamente": self._mp_sincronizar(db, proj_id, user, proceso, nuevo),
                                          "pregunta": salida["pregunta"], "resumen_para_confirmar": salida["resumen"],
                                          "aplicadas": salida["aplicadas"], "descartadas": salida["descartadas"],
                                          "degradadas": salida["degradadas"], "cambios_aplicados": salida.get("cambios", []), "sugeridas": salida.get("sugeridas", 0), **base})

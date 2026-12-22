@@ -157,15 +157,19 @@ def asegurar_primero(db, project_id, usuario, ahora=None) -> str:
 
 # ── operaciones sobre la lista ────────────────────────────────────────────────────────────────────────────────
 OPERACIONES = ("agregar", "renombrar", "archivar", "restaurar", "reordenar", "fuera_alcance", "activar",
-               "area_agregar", "area_renombrar", "area_archivar", "proceso_area")   # E2 suma tres mas
+               "area_agregar", "area_renombrar", "area_archivar", "proceso_area",
+               "asignar_funcion", "quitar_funcion", "confirmar_funciones")
+MAX_FUNCIONES = 200           # funciones activas por proceso
 OPERACIONES_MAX = 60          # alcanza para una seleccion multiple sobre toda la lista
 NOMBRE_MAX = 80
 RE_AREA = re.compile(r"AR[1-9][0-9]{0,2}", re.ASCII)
 _CAMPOS = {"agregar": {"nombre"}, "renombrar": {"codigo", "nombre"}, "archivar": {"codigo"}, "restaurar": {"codigo"},
            "reordenar": {"codigos"}, "fuera_alcance": {"codigo"}, "activar": {"codigo"}, "area_agregar": {"nombre"},
-           "area_renombrar": {"area", "nombre"}, "area_archivar": {"area"}, "proceso_area": {"codigo", "area"}}
+           "area_renombrar": {"area", "nombre"}, "area_archivar": {"area"}, "proceso_area": {"codigo", "area"},
+           "asignar_funcion": {"codigo", "funcion_id"}, "quitar_funcion": {"codigo", "funcion_id"}, "confirmar_funciones": {"codigo"}}
 # Un proceso con estas razones: cerradas. 404 = no existe; 422 = la operacion esta mal formada; el resto, 409 (choca con el estado).
-_ESTADO = {"proceso_inexistente": 404, "area_inexistente": 422, "nombre_invalido": 422, "orden_invalido": 422, "operacion_invalida": 422}
+_ESTADO = {"proceso_inexistente": 404, "area_inexistente": 422, "nombre_invalido": 422, "orden_invalido": 422, "operacion_invalida": 422,
+           "funcion_inexistente": 422, "limite_funciones": 422, "funcion_en_uso_en_paso": 422}
 
 
 # Texto fijo por razon (nunca texto de la persona): lo que ve quien recibe el error.
@@ -186,6 +190,9 @@ MENSAJES = {
     "turno_en_curso": "Mapi está procesando una respuesta de ese proceso. Esperá a que termine.",
     "orden_invalido": "El orden no incluye exactamente los procesos vigentes.",
     "operacion_invalida": "El pedido no tiene el formato esperado.",
+    "funcion_inexistente": "Esa función ya no figura entre las que se usan en el manual.",
+    "limite_funciones": "Se alcanzó el máximo de funciones de un proceso.",
+    "funcion_en_uso_en_paso": "Un paso de este proceso todavía usa esa función. Desvinculala primero en el mapa.",
 }
 
 
@@ -260,6 +267,27 @@ def aplicar(db, project_id, version_esperada, operaciones, *, usuario, max_activ
     sig_codigo = int(lista["sig_codigo"]) if lista else 1
     sig_area = int(lista["sig_area"]) if lista else 1
     nuevos_p, tocados_p, nuevas_a, tocadas_a, aplicadas = [], set(), [], set(), []
+    en_uso = {(f["id"] if isinstance(f, dict) else f) for f in (funciones or ())}
+    activas, efectos = {}, []         # funciones activas por proceso (en memoria, con las operaciones ya hechas) y lo que hay que escribir
+
+    def activas_de(codigo):
+        if codigo not in activas:
+            from . import mapeador_asignaciones as asig
+            activas[codigo] = set(asig.activas_de(db, project_id, codigo))
+        return activas[codigo]
+
+    def en_pasos(codigo):
+        try:
+            a = alm.leer_actual(db, project_id, proceso=codigo)
+        except ValueError:
+            return set()
+        return {f["id"] for p in a["mapa"]["pasos"] for f in p["funciones"]} if a else set()
+
+    def escribible(codigo):
+        p = proceso(codigo)
+        if p["estado"] != "activo":
+            raise _error({"fuera_alcance": "proceso_fuera_alcance"}.get(p["estado"], "proceso_no_activo"))
+        return p
 
     def vivos():
         return [p for p in procesos.values() if p["estado"] != "archivado"]
@@ -383,6 +411,28 @@ def aplicar(db, project_id, version_esperada, operaciones, *, usuario, max_activ
                     tocados_p.add(p["codigo"])
             codigo = a["codigo"]
             tocadas_a.add(codigo)
+        elif op in ("asignar_funcion", "quitar_funcion", "confirmar_funciones"):
+            codigo = escribible(o["codigo"])["codigo"]
+            act = activas_de(codigo)
+            if op == "confirmar_funciones":
+                efectos.append(("confirmar", codigo, None))
+            else:
+                fid = o["funcion_id"]
+                if not isinstance(fid, str) or mm._RE_FUNCION.fullmatch(fid) is None:
+                    raise _error("funcion_inexistente")
+                if op == "asignar_funcion":
+                    if fid not in en_uso:
+                        raise _error("funcion_inexistente")
+                    if fid not in act:
+                        if len(act) >= MAX_FUNCIONES:
+                            raise _error("limite_funciones")
+                        act.add(fid)
+                        efectos.append(("asignar", codigo, fid))
+                elif fid in act:
+                    if fid in en_pasos(codigo):
+                        raise _error("funcion_en_uso_en_paso")      # un paso retirado ya no esta en el mapa: no cuenta
+                    act.discard(fid)
+                    efectos.append(("quitar", codigo, fid))
         else:  # proceso_area
             p = proceso(o["codigo"])
             destino = o["area"]
@@ -422,6 +472,16 @@ def aplicar(db, project_id, version_esperada, operaciones, *, usuario, max_activ
                    "archivado_en = ? WHERE project_id = ? AND codigo = ?",
                    (p["nombre"], p["nombre_norm"], int(p["nombre_provisorio"]), p["orden"], p["area"], p["estado"], p["archivado_en"],
                     project_id, c))
+    if efectos:
+        from . import mapeador_asignaciones as asig
+        for que, c, fid in efectos:
+            if que == "asignar":
+                if not asig.asignar(db, project_id, c, fid, origen="persona", usuario=usuario, ahora=ahora):
+                    raise _error("conflicto_lista")       # alguien la dejo activa o archivo el proceso entre la lectura y la escritura
+            elif que == "quitar":
+                asig.quitar(db, project_id, c, fid, ahora)
+            else:
+                asig.confirmar_proceso(db, project_id, c, usuario, ahora)
     return {"version": version_esperada + 1, "aplicadas": aplicadas}
 
 
