@@ -279,3 +279,41 @@ def test_vista_previa_no_modifica_el_mapa_y_coincide_con_lo_que_aplica_quitar():
         assert vp["despues"]["pasos"] == len(res["pasos"])
         assert [x["id"] for x in vp["despues"]["huecos"]] == [x["id"] for x in mm.huecos(res)]
         assert vp["despues"]["nuevos"] == info["huecos_nuevos"]
+
+
+def test_ningun_paso_confirmado_que_tenia_salida_se_queda_sin_salida_aunque_se_omita_un_enganche():
+    """Propiedad sobre mapas al azar (semilla fija): tras quitar un tramo, un paso que tenia salida y sigue confirmado, sigue teniendo salida
+    (o es final o decision). Los enganches omitidos (consigo mismo, repetido, lleno) no rompen esto."""
+    import random
+    azar, vistos, omitidos = random.Random(5), 0, 0
+    for _ in range(6000):
+        n = azar.randint(3, 7)
+        ids = [f"P{i}" for i in range(1, n + 1)]
+        conex = set()
+        for _k in range(azar.randint(n - 1, n + 3)):
+            a, b = azar.sample(ids, 2)
+            conex.add((a, b))
+        salidas = {}
+        for a, b in conex:
+            salidas.setdefault(a, []).append(b)
+        if any(len(v) > 3 for v in salidas.values()):
+            continue
+        fines = tuple(f for f in azar.sample(ids, azar.randint(0, 2)) if f not in salidas)
+        m = mk(n, sorted(conex), fines=fines)
+        d, h = azar.sample(ids, 2)
+        try:
+            t = mt.calcular(m, d, h, True)
+        except mt.ErrorTramo:
+            continue
+        cand = mt.proponer(m, t)["candidatos"] + [None]
+        en = [{"desde": x, "etiqueta": e, "hacia": azar.choice(cand)} for x, e in mt._claves(t)]
+        try:
+            nn, info = mt.quitar(m, t, enganches=en, nuevo_inicio=azar.choice(ids), nuevo_fin=azar.choice(ids), rev_base=1, usuario="u", ahora=1.0)
+        except mt.ErrorTramo:
+            continue
+        vistos += 1
+        omitidos += info["omitidos"] > 0
+        antes, ahora = {c["desde"] for c in m["conexiones"]}, {c["desde"] for c in nn["conexiones"]}
+        for p in nn["pasos"]:
+            assert not (p["estado"] == "confirmado" and not p["fin"] and not p["decision"] and p["id"] in antes and p["id"] not in ahora), (conex, d, h, en)
+    assert vistos > 1000 and omitidos > 20       # la propiedad se ejercito, incluidos los enganches omitidos
