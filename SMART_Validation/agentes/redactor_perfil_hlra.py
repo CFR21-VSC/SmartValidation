@@ -113,7 +113,41 @@ def fila_publica(item: dict, paquete) -> dict:
     marca = _confirmada_por(item)
     if marca and paquete is not None:
         fila["fuente"] = (fila["fuente"] + " | " if fila["fuente"] else "") + marca
+    verif, pregunta = _verif_publica(item, paquete), _pregunta_publica(item)
+    if verif is not None:
+        fila["verif"] = verif
+    if pregunta is not None:
+        fila["pregunta"] = pregunta
     return fila
+
+
+def _verif_publica(item: dict, paquete):
+    """El veredicto de la segunda lectura tal como lo muestra la pantalla, o None si el item no se verifico. Los desplazamientos de los
+    fragmentos valen para el texto tal como lo vio el verificador (`texto_visto`): si la persona edito el texto despues, el veredicto
+    queda `desactualizado` y no se resalta nada. Las fuentes candidatas las calcula el servidor y solo para lo que espera una decision."""
+    v = (item.get("confirmado") or {}).get("_verif")
+    if not isinstance(v, dict) or not v.get("v"):
+        return None
+    visto = vh.texto_visto(item)
+    vigente = v.get("th") == vh.hash_texto(visto)
+    d = v.get("d") if isinstance(v.get("d"), dict) else None
+    salida = {"v": v["v"], "m": v.get("m", "ninguno"), "c": v.get("c"), "desactualizado": not vigente,
+              "texto_visto": visto if vigente else None, "fragmentos": [list(x) for x in v.get("f") or []] if vigente else [],
+              "fuera": bool(v.get("fuera")), "cascada_de": v.get("cascada_de"),
+              "d": None if d is None else {"salida": d.get("salida"), "por": d.get("por"), "en": d.get("en")},
+              "abierto": v["v"] in ("parcial", "no_sostenido") and d is None and item.get("estado") != "descartado", "candidatas": []}
+    if paquete is not None and v["v"] == "parcial" and d is None and vigente and item.get("estado") == "propuesto":
+        salida["candidatas"] = vh.candidatas(item, paquete)
+    return salida
+
+
+def _pregunta_publica(item: dict):
+    """La pregunta de una brecha que dedujo el modelo y las fuentes no declaran: abierta hasta que la persona responde (si, no, no_se)."""
+    p = (item.get("confirmado") or {}).get("_pregunta")
+    if not isinstance(p, dict) or not p.get("inf"):
+        return None
+    resp = p.get("resp") if p.get("resp") in ("si", "no", "no_se") else None
+    return {"resp": resp, "abierta": resp is None, "por": p.get("por") if resp else None, "en": p.get("en") if resp else None}
 
 
 def campos_documento(paquete=None) -> tuple:

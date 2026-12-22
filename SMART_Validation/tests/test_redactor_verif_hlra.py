@@ -418,3 +418,34 @@ def test_estimar_techo_cubre_el_maximo_de_items():
 
 def test_el_perfil_declara_el_estimador():
     assert redactor_perfil_hlra.PERFIL.verificacion.estimar is vh.estimar
+
+
+# ── T6: fila publica con el veredicto ────────────────────────────────────────────────────────────────
+
+def _item_verificado(texto, th_de=None, **verif):
+    visto = vi._san(texto)
+    v = {"v": "parcial", "m": "termino_de_otra_fuente", "f": [[0, 7]], "th": vh.hash_texto(th_de if th_de is not None else visto), "vv": "x", "en": 1.0, **verif}
+    return {"id": "a" * 32, "tanda": "T01", "orden": 0, "clase": "alcance_incluido", "grupo": "G", "texto": texto, "origenes": [o(R1)], "campos": {},
+            "estado": "propuesto", "confirmado": {"_verif": v}}
+
+
+def test_la_fila_publica_resalta_solo_si_el_texto_es_el_que_vio_el_verificador():
+    item = _item_verificado("Control de acceso del sistema")
+    v = redactor_perfil_hlra.fila_publica(item, None)["verif"]
+    assert v["texto_visto"] == "Control de acceso del sistema" and v["fragmentos"] == [[0, 7]] and v["desactualizado"] is False and v["abierto"] is True
+    editado = {**item, "texto": "Otro texto distinto del anterior"}
+    v2 = redactor_perfil_hlra.fila_publica(editado, None)["verif"]
+    assert v2["desactualizado"] is True and v2["texto_visto"] is None and v2["fragmentos"] == []
+
+
+def test_la_fila_publica_no_trae_veredicto_ni_pregunta_si_no_hubo_segunda_lectura():
+    item = {**_item_verificado("Control de acceso del sistema"), "confirmado": {}}
+    f = redactor_perfil_hlra.fila_publica(item, None)
+    assert "verif" not in f and "pregunta" not in f
+
+
+def test_la_pregunta_abierta_y_respondida():
+    item = {**_item_verificado("Control de acceso del sistema"), "confirmado": {"_pregunta": {"inf": True}}}
+    assert redactor_perfil_hlra.fila_publica(item, None)["pregunta"]["abierta"] is True
+    item["confirmado"] = {"_pregunta": {"inf": True, "resp": "no_se", "por": "ana", "en": 5.0}}
+    assert redactor_perfil_hlra.fila_publica(item, None)["pregunta"] == {"resp": "no_se", "abierta": False, "por": "ana", "en": 5.0}

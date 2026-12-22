@@ -41,6 +41,7 @@ RE_REANUDAR = re.compile(_PT + r"trabajos/" + _ID + r"/reanudar$")
 RE_REVISION = re.compile(_PT + r"trabajos/" + _ID + r"/revision$")
 RE_CONFIRMACIONES = re.compile(_PT + r"trabajos/" + _ID + r"/confirmaciones$")
 RE_GUARDAR = re.compile(_PT + r"trabajos/" + _ID + r"/guardar$")
+RE_VERIFICACION = re.compile(_PT + r"trabajos/" + _ID + r"/verificacion/(estimar|pendientes|decidir)$")
 
 _S = None
 _trabajador = None
@@ -94,6 +95,16 @@ MENSAJES_GUARDAR = {
     "firmas_sin_dato": "No se pudo confirmar con Omega si el {doc} está aprobado. No se guardó; probá de nuevo en unos minutos.",
     "error_escritura": "No se pudo guardar el {doc}.",
 }
+MENSAJES_VERIFICACION = {
+    "verificacion_apagada": "La segunda lectura no está habilitada en este servidor.",
+    "sin_verificacion": "Este trabajo no tiene segunda lectura.",
+    "no_listo": "La segunda lectura se pide cuando el trabajo ya terminó de redactarse.",
+    "nada_que_verificar": "No hay ítems pendientes de segunda lectura.",
+    "no_continuable": "Este trabajo ya no se puede verificar.",
+    "ya_guardado": "El {doc} de este trabajo ya se guardó.",
+    "en_marcha": "El trabajo todavía está en marcha.",
+}
+SALIDAS_DECIDIR = ("confirmar_fuente", "guardar_igual", "quitar", "recuperar", "responder_si", "responder_no", "responder_no_se")
 MENSAJES_BASE = {
     "urs_existente": "El proyecto ya tiene un URS: se le pueden agregar requisitos (modo agregar).",
     "sin_urs_base": "El proyecto no tiene un URS al que agregar.",
@@ -285,6 +296,21 @@ def resumen(t: dict) -> dict:
             "puede": {"cancelar": activo_, "continuar": t["estado"] in alm.CONTINUABLES and not guardado,
                       "revisar": t["estado"] in ("listo", "parcial", "tope", "error", "cancelado") and not guardado,
                       "guardar": t["estado"] == "listo" and not guardado}}
+
+
+def seccion_verificacion(S, perfil, t: dict, filas: list) -> dict | None:
+    """Lo que la pantalla necesita saber de la segunda lectura de un trabajo: los conteos por veredicto, cuantos items quedan por verificar
+    y si se puede pedir. None si el trabajo no la hizo ni la hace (sin `versiones.verificador`: la pantalla es la de siempre)."""
+    ver = getattr(perfil, "verificacion", None)
+    if ver is None or not (t.get("versiones") or {}).get("verificador"):
+        return None
+    por_verificar = len(alm.filas_por_verificar(filas, ver.clases))
+    ultima = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "VERIF"), None)
+    habilitada = habilitada_verificacion(S, perfil)
+    return {**alm.resumen_verificacion(filas), "activa": True, "habilitada": habilitada, "por_verificar": por_verificar,
+            "puede_verificar": bool(habilitada and por_verificar and t["estado"] == "listo" and t["guardado_en"] is None),
+            "ultima": None if ultima is None else {"resultado": ultima.get("resultado"), "lotes": ultima.get("lotes", 0),
+                                                   "costo_usd": ultima.get("costo_usd", 0.0), "causas": ultima.get("causas") or {}}}
 
 
 def _numero(valor) -> bool:
@@ -671,10 +697,18 @@ class RedactorRutas:
             res = fuentes_en_cache(S, db, pid, tipo, t.get("alcance"))
             paquete = res["paquete"] if res["ok"] and fu.huella_paquete(res["paquete"]) == t["huella_fuentes"] else None
             p = alm.propuesta(db, perfil, pid, tid, tanda=tanda, desde=nums["desde"], limite=nums["limite"], paquete=paquete)
-            cobertura = perfil.cobertura(alm.filas_de(db, tid), paquete) if paquete is not None else None
+            todas = alm.filas_de(db, tid)
+            cobertura = perfil.cobertura(todas, paquete) if paquete is not None else None
             p["filas"] = [perfil.fila_publica(f, paquete) for f in p["filas"]]
+            extra = {}
+            sec = seccion_verificacion(S, perfil, t, todas) if getattr(perfil, "verificacion", None) is not None else None
+            if sec is not None:
+                extra["verificacion"] = sec
+                extra["descartados_2l"] = [perfil.fila_publica(f, paquete) for f in todas
+                                           if f["estado"] == "descartado" and (f["confirmado"].get("_verif") or {}).get("fuera")
+                                           or (f["confirmado"].get("_pregunta") or {}).get("resp") == "no_se"]
             return self._send_json(200, {"ok": True, "trabajo": resumen(t), "fuentes_vigentes": paquete is not None, "cobertura": cobertura,
-                                         **p, **_campos_publicos(perfil, paquete)})
+                                         **p, **extra, **_campos_publicos(perfil, paquete)})
         except Exception as e:
             return self._red_error_interno(db, e, "al leer la propuesta", tipo)
 
@@ -908,6 +942,205 @@ class RedactorRutas:
             return self._send_json(202, {"ok": True, "trabajo": resumen(alm.obtener(db, pid, tid))})
         except Exception as e:
             return self._red_error_interno(db, e, "al reanudar", tipo)
+
+    # ── segunda lectura ─────────────────────────────────────────────────────────────────────────────────────────
+    def _red_verif_estado(self, t, perfil, tipo) -> bool:
+        """El trabajo tiene que poder verificarse ahora: de un tipo que la declara, con la segunda lectura anotada al crearse, terminado
+        y sin guardar. True = ya respondio 409."""
+        codigo = None
+        if getattr(perfil, "verificacion", None) is None or not (t.get("versiones") or {}).get("verificador"):
+            codigo = "sin_verificacion"
+        elif t["guardado_en"] is not None:
+            codigo = "ya_guardado"
+        elif t["estado"] in alm.ACTIVOS:
+            codigo = "en_marcha"
+        elif t["estado"] != "listo":
+            codigo = "no_listo"
+        if codigo is None:
+            return False
+        self._send_json(409, {"ok": False, "reason": codigo, "error": _msg(MENSAJES_VERIFICACION, codigo, tipo)})
+        return True
+
+    def _red_verif_calculo(self, db, pid, tipo, t, perfil):
+        """Lo que cuesta verificar lo pendiente: {items, lotes, estimado_usd, maximo_usd, saldo_usd, alcanza, modelo} con las fuentes de ahora
+        (que tienen que ser las del trabajo). None si ya respondio. Una sola cuenta con la reserva por lote del trabajador."""
+        ver = perfil.verificacion
+        res = leer_fuentes(_S, db, pid, tipo, t.get("alcance"))
+        if not res["ok"]:
+            self._send_json(409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
+                                  "error": "Faltan datos del proyecto para verificar."})
+            return None
+        if fu.huella_paquete(res["paquete"]) != t["huella_fuentes"]:
+            self._send_json(409, {"ok": False, "reason": "fuentes_cambiaron", "error": MENSAJES_ERROR["fuentes_cambiaron"]})
+            return None
+        tope, saldo = self._red_saldo(db, pid)
+        if tope is None:
+            self._send_json(503, {"ok": False, "reason": "tope_mal_configurado", "error": MENSAJES_ERROR["tope_mal_configurado"]})
+            return None
+        modelo = config.modelo_de(vi.AGENTE)
+        pendientes = alm.filas_por_verificar(alm.filas_de(db, t["id"]), ver.clases)
+        armables = []
+        for e in ver.items(pendientes, res["paquete"]):
+            try:
+                vi.armar_lote([{"id": "i01", "texto": e["texto"], "fuentes": e["fuentes"]}])
+                armables.append(e)
+            except ValueError:
+                pass            # lo que no se puede armar queda sin verificar, a la vista, con su causa
+        if not armables:
+            self._send_json(409, {"ok": False, "reason": "nada_que_verificar", "error": MENSAJES_VERIFICACION["nada_que_verificar"]})
+            return None
+        estimado = techo = 0.0
+        lotes = 0
+        for k in range(0, len(armables), vi.LOTE_MAX):
+            trozo = armables[k:k + vi.LOTE_MAX]
+            mensaje = vi.armar_lote([{"id": f"i{j:02d}", "texto": e["texto"], "fuentes": e["fuentes"]} for j, e in enumerate(trozo, 1)])["mensaje"]
+            c = llec.costos(vi.AGENTE, modelo, len(mensaje))
+            estimado, techo, lotes = estimado + c["estimado_usd"], techo + c["techo_usd"], lotes + 1
+        estimado, techo = round(estimado, 4), redondear_arriba(techo)
+        maximo = techo if saldo is None else round(min(techo, saldo), 4)
+        return {"items": len(armables), "lotes": lotes, "estimado_usd": estimado, "maximo_usd": maximo, "saldo_usd": saldo,
+                "alcanza": saldo is not None and saldo >= estimado, "modelo": modelo}
+
+    def _red_verificacion(self, pid, tipo, tid, accion, user):
+        """POST .../trabajos/{id}/verificacion/{estimar|pendientes|decidir} -- la segunda lectura de los items del trabajo.
+        `estimar` (cuerpo vacio): cuanto costaria verificar lo pendiente; no gasta. `pendientes` {confirmo_maximo_usd}: lo vuelve a la cola
+        con el maximo confirmado (202). `decidir` {id, salida, origen?}: la salida de la persona ante un hallazgo (una sola vez por item)."""
+        if accion == "decidir":
+            return self._red_verif_decidir(pid, tipo, tid, user)
+        S = _S
+        db = S._get_db()
+        gasta = accion == "pendientes"
+        if gasta:
+            usuario = self._red_puerta_gasto(db, user, pid, tipo)
+            if usuario is None:
+                return
+        else:
+            if not self._red_escritura(db, user, pid):
+                return
+            usuario = user.get("u") if isinstance(user, dict) else None
+            if not isinstance(usuario, str) or not usuario:
+                self._descartar_cuerpo()
+                return self._send_json(401, {"ok": False, "error": "No autenticado"})
+            if not habilitado(S, tipo):
+                return self._red_apagado(tipo, True)
+            if not self._red_limite_edicion():
+                return
+        perfil = self._red_perfil(tipo, True)
+        if perfil is None:
+            return
+        if not habilitada_verificacion(S, perfil):
+            self._descartar_cuerpo()
+            return self._send_json(503, {"ok": False, "reason": "verificacion_apagada", "error": MENSAJES_VERIFICACION["verificacion_apagada"]})
+        data = self._red_cuerpo(("confirmo_maximo_usd",) if gasta else (), vacio_ok=not gasta)
+        if data is None:
+            return
+        confirmo = data.get("confirmo_maximo_usd")
+        if gasta and not _numero(confirmo):
+            return self._send_json(400, {"ok": False, "campo": "confirmo_maximo_usd", "error": "Falta confirmar el máximo."})
+        try:
+            t = self._red_trabajo(db, pid, tid, tipo)
+            if t is None or self._red_bloqueado(db, pid, tipo, perfil, fresh=True) or self._red_verif_estado(t, perfil, tipo):
+                return
+            if gasta and not self._red_consentimiento(db, pid):      # sin consentimiento no sale nada al proveedor
+                return
+            c = self._red_verif_calculo(db, pid, tipo, t, perfil)
+            if c is None:
+                return
+            if not gasta:
+                return self._send_json(200, {"ok": True, **c})
+            if abs(float(confirmo) - c["maximo_usd"]) > 0.00051:
+                return self._send_json(409, {"ok": False, "reason": "estimado_cambio", "estimado": c,
+                                             "error": "El costo máximo cambió desde que lo viste. Revisalo y confirmá de nuevo."})
+            if not c["alcanza"]:
+                return self._send_json(409, {"ok": False, "reason": "saldo_insuficiente", "saldo_usd": c["saldo_usd"], "estimado": c,
+                                             "error": "Al proyecto no le queda tope de gasto para esta segunda lectura. Avisale a quien administra el servidor."})
+            try:
+                cambio = transaccion_proyecto(db, pid, lambda d: alm.reencolar(d, pid, tid, usuario, redondear_arriba(t["gastado_usd"] + c["maximo_usd"]),
+                                                                              desde=("listo",)))
+            except BaseException as e:
+                if isinstance(e, alm.ErrorRedactor):
+                    return self._send_json(e.estado, {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
+                if isinstance(e, llec.ErrorLectura):
+                    return self._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                raise
+            if not cambio:      # otro pedido ya lo tomo: se gasta una sola vez
+                return self._send_json(409, {"ok": False, "reason": "no_continuable", "error": _msg(MENSAJES_VERIFICACION, "no_continuable", tipo),
+                                             "trabajo": resumen(alm.obtener(db, pid, tid))})
+            self._red_auditar(db, user, pid, f"{perfil.agente}_verificar",
+                              f"Trabajo {tid}: segunda lectura pedida para {c['items']} ítem(s), máximo USD {c['maximo_usd']}.")
+            trabajador(S).despertar()
+            return self._send_json(202, {"ok": True, "trabajo": resumen(alm.obtener(db, pid, tid))})
+        except Exception as e:
+            return self._red_error_interno(db, e, "al verificar", tipo)
+
+    def _red_verif_decidir(self, pid, tipo, tid, user):
+        S = _S
+        db = S._get_db()
+        if not self._red_escritura(db, user, pid):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            self._descartar_cuerpo()
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not habilitado(S, tipo):
+            return self._red_apagado(tipo, True)
+        if not self._red_limite_edicion():
+            return
+        perfil = self._red_perfil(tipo, True)
+        if perfil is None:
+            return
+        data = self._red_cuerpo(("id", "salida"), ("origen",))
+        if data is None:
+            return
+        fila_id, salida, origen = data["id"], data["salida"], data.get("origen")
+        if not isinstance(fila_id, str) or alm.RE_ID.fullmatch(fila_id) is None:
+            return self._send_json(400, {"ok": False, "campo": "id", "error": "El ítem elegido no es válido."})
+        if not isinstance(salida, str) or salida not in SALIDAS_DECIDIR:
+            return self._send_json(400, {"ok": False, "campo": "salida", "error": "La salida no es válida."})
+        if (salida == "confirmar_fuente") != ("origen" in data) or (origen is not None and (
+                not isinstance(origen, dict) or set(origen) != {"tipo", "ref"} or not all(isinstance(v, str) and 0 < len(v) <= 200 for v in origen.values()))):
+            return self._send_json(400, {"ok": False, "campo": "origen", "error": "La fuente elegida no es válida."})
+        try:
+            t = self._red_trabajo(db, pid, tid, tipo)
+            if t is None or self._red_bloqueado(db, pid, tipo, perfil, fresh=True):
+                return
+            if getattr(perfil, "verificacion", None) is None or not (t.get("versiones") or {}).get("verificador"):
+                return self._send_json(409, {"ok": False, "reason": "sin_verificacion", "error": _msg(MENSAJES_VERIFICACION, "sin_verificacion", tipo)})
+            paquete = None
+            if salida == "confirmar_fuente":      # los candidatos los calcula el servidor con las fuentes del trabajo
+                res = leer_fuentes(S, db, pid, tipo, t.get("alcance"))
+                if not res["ok"] or fu.huella_paquete(res["paquete"]) != t["huella_fuentes"]:
+                    return self._send_json(409, {"ok": False, "reason": "fuentes_cambiaron", "error": MENSAJES_ERROR["fuentes_cambiaron"]})
+                paquete = res["paquete"]
+            with gu._cerrojo_de(pid):
+                t = self._red_trabajo(db, pid, tid, tipo)
+                if t is None:
+                    return
+                antes = next((f for f in alm.filas_de(db, tid) if f["id"] == fila_id), None)
+                if antes is None:
+                    return self._send_json(404, {"ok": False, "reason": "requisito_no_encontrado", "error": "El ítem no existe."})
+                if salida == "recuperar":
+                    r = alm.recuperar(db, pid, tid, fila_id, usuario)
+                elif salida.startswith("responder_"):
+                    r = alm.responder_pregunta(db, perfil, pid, tid, fila_id, salida[len("responder_"):], usuario)
+                else:
+                    r = alm.decidir_verificacion(db, perfil, pid, tid, fila_id, salida, usuario, origen=origen, paquete=paquete)
+                if r is None:
+                    return self._send_json(404, {"ok": False, "reason": "requisito_no_encontrado", "error": "El ítem no existe."})
+                v = (antes["confirmado"].get("_verif") or {})
+                codigos = f"veredicto {v.get('v', 'ninguno')}/{v.get('m', 'ninguno')} " if v else "pregunta "
+                self._red_auditar(db, user, pid, f"{perfil.agente}_verif_decision", f"Trabajo {tid}: ítem {fila_id} {codigos}salida {salida}.")
+                t = alm.obtener(db, pid, tid)
+                filas = alm.filas_de(db, tid)
+                paq = self._red_paquete_vigente(S, db, pid, t) if _pide_paquete_para_pendientes(perfil) else None
+                return self._send_json(200, {"ok": True, "resultado": r, "verificacion": seccion_verificacion(S, perfil, t, filas),
+                                             "pendientes": alm.pendientes_de_confirmar(db, perfil, tid, paquete=paq), "trabajo": resumen(t)})
+        except alm.ErrorRedactor as e:
+            cuerpo = ({"ok": False, "campo": e.extra.get("campo", e.razon), "reason": e.razon, "error": e.mensaje} if e.estado == 400
+                      else {"ok": False, "reason": e.razon, "error": e.mensaje, **e.extra})
+            return self._send_json(e.estado, cuerpo)
+        except Exception as e:
+            return self._red_error_interno(db, e, "al decidir la segunda lectura", tipo)
 
     # ── revision ────────────────────────────────────────────────────────────────────────────────────────────────
     def _red_revision(self, pid, tipo, tid, user):

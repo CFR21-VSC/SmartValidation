@@ -79,3 +79,275 @@ def test_el_costo_real_entra_en_el_estimado_y_el_gasto_suma_la_segunda_lectura(s
     assert llamadas == 2                                    # la redaccion y un lote de segunda lectura
     reservas = sql(srv_v, "SELECT estado, clave FROM redactor_reservas WHERE trabajo_id = ?", (tid,))
     assert len(reservas) == 2 and all(r["estado"] != "en_curso" for r in reservas) and any(":V1:" in r["clave"] for r in reservas)
+
+
+# ── T6: rutas de la segunda lectura ──────────────────────────────────────────────────────────────────
+
+import sqlite3  # noqa: E402
+import threading  # noqa: E402
+
+FRAG = "control de acceso del sistema"          # un trozo literal del texto del primer item (alcance incluido)
+PARCIAL_1 = {"veredicto": "parcial", "motivo": "termino_de_otra_fuente", "fragmentos": [FRAG]}
+NO_SOST_2 = {"veredicto": "no_sostenido", "motivo": "contradice_la_fuente", "fragmentos": []}
+
+
+def vr(pid, tid, resto):
+    return rh(pid, f"trabajos/{tid}/verificacion/{resto}")
+
+
+def con_guion(s, verif):
+    s.guion = [salida_hlra(), verif]
+
+
+def hecho(s, verif=None):
+    """Un trabajo ya redactado y con su segunda lectura hecha (guion: el verificador devuelve `verif`)."""
+    con_guion(s, verif if verif is not None else salida_verificador(6))
+    pid = listo(s)
+    tid = crear(s, pid)
+    assert esperar(s, pid, tid)["estado"] == "listo"
+    return pid, tid
+
+
+def filas(s, pid, tid):
+    return {f["clase"] + str(k): f for k, f in enumerate(propuesta(s, pid, tid)["filas"])}
+
+
+def por_clase(s, pid, tid, clase):
+    return [f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == clase]
+
+
+def decidir_v(s, pid, tid, fila_id, salida, usuario="adm_a", **extra):
+    return pedir(s, usuario, "POST", vr(pid, tid, "decidir"), json={"id": fila_id, "salida": salida, **extra})
+
+
+def sql_w(s, consulta, args=()):
+    con = sqlite3.connect(s.db_path)
+    con.execute(consulta, args)
+    con.commit()
+    con.close()
+
+
+def estado_de(s, tid, fila_id):
+    return sql(s, "SELECT estado, confirmado_json FROM redactor_items WHERE trabajo_id = ? AND id = ?", (tid, fila_id))[0]
+
+
+def test_la_propuesta_trae_el_veredicto_la_pregunta_y_los_descartados_por_la_segunda_lectura(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1, i2=NO_SOST_2))
+    p = propuesta(srv_v, pid, tid)
+    v = p["verificacion"]
+    assert v["activa"] and v["parcial"] == 1 and v["no_sostenido"] == 1 and v["sostenido"] == 4 and v["fuera"] == 1 and v["puede_verificar"] is False
+    inc = next(f for f in p["filas"] if f["clase"] == "alcance_incluido")
+    assert inc["verif"]["v"] == "parcial" and inc["verif"]["abierto"] is True and inc["verif"]["desactualizado"] is False
+    (a, b), = inc["verif"]["fragmentos"]
+    assert inc["verif"]["texto_visto"][a:b] == FRAG
+    exc = next(f for f in p["filas"] if f["clase"] == "alcance_excluido")
+    assert exc["estado"] == "descartado" and exc["verif"]["fuera"] is True
+    assert [f["id"] for f in p["descartados_2l"]] == [exc["id"]]
+    br = next(f for f in p["filas"] if f["clase"] == "brecha")
+    assert br["pregunta"] == {"resp": None, "abierta": True, "por": None, "en": None}
+    assert "_verif" not in json.dumps(inc["confirmado"])
+
+
+def test_decidir_las_salidas_de_un_parcial_y_recuperar_un_descartado(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1, i2=NO_SOST_2))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    r = decidir_v(srv_v, pid, tid, inc["id"], "guardar_igual")
+    assert r.status_code == 200, r.text
+    assert r.json()["resultado"]["salida"] == "guardar_igual" and r.json()["verificacion"]["abiertos"] == 1       # queda la pregunta de la brecha
+    d = por_clase(srv_v, pid, tid, "alcance_incluido")[0]["verif"]["d"]
+    assert d["salida"] == "guardar_igual" and d["por"] == "adm_a"
+    exc = por_clase(srv_v, pid, tid, "alcance_excluido")[0]
+    r = decidir_v(srv_v, pid, tid, exc["id"], "recuperar")
+    assert r.status_code == 200 and por_clase(srv_v, pid, tid, "alcance_excluido")[0]["estado"] == "propuesto"
+    assert decidir_v(srv_v, pid, tid, exc["id"], "recuperar").status_code == 409          # ya no esta descartado
+    acc = auditoria(srv_v, pid)
+    assert any(a["action"] == "redactor_hlra_verif_decision" and "salida guardar_igual" in a["detail"] and "parcial/termino_de_otra_fuente" in a["detail"]
+               for a in acc)
+
+
+def test_decidir_quitar_y_las_tres_respuestas_de_la_pregunta(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    assert decidir_v(srv_v, pid, tid, inc["id"], "quitar").status_code == 200
+    assert por_clase(srv_v, pid, tid, "alcance_incluido")[0]["estado"] == "descartado"
+    br = por_clase(srv_v, pid, tid, "brecha")[0]
+    est_antes = {f["id"]: f["estado"] for f in propuesta(srv_v, pid, tid)["filas"] if f["clase"] == "estrategia"}
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no_se").status_code == 200
+    p = propuesta(srv_v, pid, tid)
+    assert p["verificacion"]["sin_confirmar"] == 1 and br["id"] in [f["id"] for f in p["descartados_2l"]]
+    assert {f["id"]: f["estado"] for f in p["filas"] if f["clase"] == "estrategia"} != est_antes          # la viñeta que nombra la brecha se arrastro
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200                        # se puede volver a responder
+    assert por_clase(srv_v, pid, tid, "brecha")[0]["estado"] == "propuesto"
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_si").status_code == 200
+    assert por_clase(srv_v, pid, tid, "brecha")[0]["estado"] == "descartado"
+
+
+def test_decision_dos_veces_409(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    assert decidir_v(srv_v, pid, tid, inc["id"], "guardar_igual").status_code == 200
+    r = decidir_v(srv_v, pid, tid, inc["id"], "quitar")
+    assert r.status_code == 409 and r.json()["reason"] == "ya_decidido"
+    assert por_clase(srv_v, pid, tid, "alcance_incluido")[0]["estado"] == "propuesto"          # el segundo pedido no tuvo efecto
+
+
+def test_dos_decisiones_simultaneas_una_sola_escribe(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    codigos = []
+    hilos = [threading.Thread(target=lambda sal=sal: codigos.append(decidir_v(srv_v, pid, tid, inc["id"], sal).status_code))
+             for sal in ("guardar_igual", "quitar")]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert sorted(codigos) == [200, 409]
+
+
+def test_origen_no_candidato_400_y_cuerpo_con_clave_extra_400(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    antes = estado_de(srv_v, tid, inc["id"])
+    for cuerpo in ({"id": inc["id"], "salida": "confirmar_fuente", "origen": {"tipo": "manual", "ref": "inventado:0000"}},
+                   {"id": inc["id"], "salida": "confirmar_fuente", "origen": {"tipo": "manual", "ref": "x", "extra": 1}},
+                   {"id": inc["id"], "salida": "confirmar_fuente"},
+                   {"id": inc["id"], "salida": "guardar_igual", "origen": {"tipo": "manual", "ref": "x"}},
+                   {"id": inc["id"], "salida": "borrar_todo"}, {"id": "no-es-un-id", "salida": "quitar"},
+                   {"id": inc["id"], "salida": "quitar", "estado": "aceptado"}, {"id": inc["id"], "salida": 7}, {"salida": "quitar"}):
+        r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "decidir"), json=cuerpo)
+        assert r.status_code == 400, (cuerpo, r.status_code, r.text)
+    assert estado_de(srv_v, tid, inc["id"]) == antes                       # nada se aplico
+
+
+def test_sin_permiso_403_proyecto_ajeno_404_y_no_gasta(srv_v):
+    from _permisos_helper import dar_acceso, sembrar_usuario
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    sembrar_usuario(srv_v.db_path, "cli_v", "client")
+    dar_acceso(srv_v.db_path, "cli_v", pid)
+    esperado = {"aud_a": 403, "ana_a": 403, "sa": 403, "cli_v": 401, "adm_b": 404}
+    cuerpos = (("estimar", {}), ("pendientes", {"confirmo_maximo_usd": 1.0}), ("decidir", {"id": inc["id"], "salida": "guardar_igual"}))
+    for u, codigo in esperado.items():
+        for accion, cuerpo in cuerpos:
+            r = pedir(srv_v, u, "POST", vr(pid, tid, accion), json=cuerpo)
+            assert r.status_code == codigo, (u, accion, r.status_code)
+    assert "d" not in json.loads(estado_de(srv_v, tid, inc["id"])["confirmado_json"])["_verif"]
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE trabajo_id = ?", (tid,))[0]["n"] == 2
+    # control positivo: el administrador del proyecto si puede
+    assert decidir_v(srv_v, pid, tid, inc["id"], "guardar_igual").status_code == 200
+
+
+def test_trabajo_o_fila_de_otro_proyecto_404(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    pid2, tid2 = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc1 = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    r = decidir_v(srv_v, pid2, tid, inc1["id"], "quitar")                  # trabajo de otro proyecto
+    assert r.status_code == 404
+    r = decidir_v(srv_v, pid2, tid2, inc1["id"], "quitar")                 # fila de otro trabajo
+    assert r.status_code == 404
+    assert pedir(srv_v, "adm_a", "POST", vr(pid2, tid, "estimar"), json={}).status_code == 404
+    assert "d" not in json.loads(estado_de(srv_v, tid, inc1["id"])["confirmado_json"])["_verif"]
+    assert decidir_v(srv_v, pid, tid, inc1["id"], "quitar").status_code == 200       # positivo
+
+
+def test_csrf_sin_origen_propio_rechazado(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    for accion, cuerpo in (("decidir", {"id": inc["id"], "salida": "quitar"}), ("estimar", {}), ("pendientes", {"confirmo_maximo_usd": 1.0})):
+        r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, accion), json=cuerpo, headers={"Origin": "https://sitio-ajeno.example"})
+        assert r.status_code == 403, (accion, r.status_code)
+    assert por_clase(srv_v, pid, tid, "alcance_incluido")[0]["estado"] == "propuesto"
+
+
+def test_proyecto_cerrado_y_documento_firmado_bloquean_sin_salida(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    sql_w(srv_v, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    for accion, cuerpo in (("decidir", {"id": inc["id"], "salida": "guardar_igual"}), ("estimar", {}), ("pendientes", {"confirmo_maximo_usd": 1.0})):
+        r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, accion), json=cuerpo)
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (accion, r.status_code, r.text)
+    assert "d" not in json.loads(estado_de(srv_v, tid, inc["id"])["confirmado_json"])["_verif"]
+    pid2, tid2 = hecho(srv_v, salida_verificador(6, i1=PARCIAL_1))
+    inc2 = por_clase(srv_v, pid2, tid2, "alcance_incluido")[0]
+    sql_w(srv_v, "INSERT INTO documents (id, project_id, doc_type, code, title, version, rev, status, json_data, created_by, created_at, updated_at) "
+                 "VALUES (?, ?, 'HLRA', 'HLRA-001', 'HLRA', 1, 1, 'approved', '{}', 'seed', 1, 1)", (f"{pid2}_HLRA", pid2))
+    r = decidir_v(srv_v, pid2, tid2, inc2["id"], "guardar_igual")
+    assert r.status_code == 409 and r.json()["reason"] in ("documento_firmado", "documento_aprobado"), r.text
+    assert "d" not in json.loads(estado_de(srv_v, tid2, inc2["id"])["confirmado_json"])["_verif"]
+
+
+def test_interruptor_apagado_503_y_el_trabajo_sin_segunda_lectura_se_ve_como_hoy(srv_off, srv_v):
+    pid = listo(srv_off)
+    tid = crear(srv_off, pid)
+    assert esperar(srv_off, pid, tid)["estado"] == "listo"
+    for accion, cuerpo in (("estimar", {}), ("pendientes", {"confirmo_maximo_usd": 1.0})):
+        r = pedir(srv_off, "adm_a", "POST", vr(pid, tid, accion), json=cuerpo)
+        assert r.status_code == 503 and r.json()["reason"] == "verificacion_apagada"
+    fila = propuesta(srv_off, pid, tid)["filas"][0]
+    r = decidir_v(srv_off, pid, tid, fila["id"], "quitar")
+    assert r.status_code == 409 and r.json()["reason"] == "sin_verificacion"
+    p = propuesta(srv_off, pid, tid)
+    assert "verificacion" not in p and "descartados_2l" not in p and all("verif" not in f and "pregunta" not in f for f in p["filas"])
+    assert all(f["estado"] == "propuesto" for f in p["filas"])
+    assert sql(srv_off, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE trabajo_id = ?", (tid,))[0]["n"] == 1      # solo la tanda de redaccion
+
+
+def _con_error_de_proveedor(s):
+    s.guion = [salida_hlra(), {"_error": "limite", "tokens_entrada": 10, "tokens_salida": 1}]
+    pid = listo(s)
+    tid = crear(s, pid)
+    assert esperar(s, pid, tid)["estado"] == "listo"
+    return pid, tid
+
+
+def test_estimar_y_verificar_lo_pendiente_gasta_una_vez_y_completa(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    p = propuesta(srv_v, pid, tid)
+    assert p["verificacion"]["sin_verificar"] == 6 and p["verificacion"]["por_verificar"] == 6 and p["verificacion"]["puede_verificar"] is True
+    assert p["verificacion"]["ultima"]["causas"] == {"error_proveedor": 6}
+    e = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={})
+    assert e.status_code == 200 and e.json()["items"] == 6 and e.json()["lotes"] == 1 and e.json()["alcanza"] is True
+    assert 0 < e.json()["estimado_usd"] <= e.json()["maximo_usd"]
+    antes = sql(srv_v, "SELECT gastado_usd FROM redactor_trabajos WHERE id = ?", (tid,))[0]["gastado_usd"]
+    srv_v.ruta_guion.write_text(json.dumps([salida_verificador(6, i1=PARCIAL_1)]), encoding="utf-8")        # el reintento recibe esta respuesta
+    pend = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": e.json()["maximo_usd"]})
+    assert pend.status_code == 202, pend.text
+    t = esperar(srv_v, pid, tid)
+    assert t["estado"] == "listo" and t["gastado_usd"] > antes
+    v = propuesta(srv_v, pid, tid)["verificacion"]
+    assert v["sin_verificar"] == 0 and v["parcial"] == 1 and v["sostenido"] == 5 and v["por_verificar"] == 0 and v["puede_verificar"] is False
+    r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={})
+    assert r.status_code == 409 and r.json()["reason"] == "nada_que_verificar"
+    assert all(x["estado"] != "en_curso" for x in sql(srv_v, "SELECT estado FROM redactor_reservas WHERE trabajo_id = ?", (tid,)))
+
+
+def test_confirmar_maximo_distinto_409_y_sin_maximo_400(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    antes = sql(srv_v, "SELECT gastado_usd, estado FROM redactor_trabajos WHERE id = ?", (tid,))[0]
+    r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": 0.0001})
+    assert r.status_code == 409 and r.json()["reason"] == "estimado_cambio" and r.json()["estimado"]["maximo_usd"] > 0.0001
+    assert pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={}).status_code == 400
+    assert pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": 1, "otro": 1}).status_code == 400
+    assert pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": "1"}).status_code == 400
+    assert sql(srv_v, "SELECT gastado_usd, estado FROM redactor_trabajos WHERE id = ?", (tid,))[0] == antes
+
+
+def test_dos_pendientes_simultaneos_uno_solo_gasta(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    maximo = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={}).json()["maximo_usd"]
+    srv_v.ruta_guion.write_text(json.dumps([salida_verificador(6)]), encoding="utf-8")
+    codigos = []
+    hilos = [threading.Thread(target=lambda: codigos.append(pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"),
+                                                                   json={"confirmo_maximo_usd": maximo}).status_code)) for _ in range(2)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert sorted(codigos) == [202, 409], codigos
+    assert esperar(srv_v, pid, tid)["estado"] == "listo"
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM redactor_reservas WHERE trabajo_id = ? AND clave LIKE '%:V%'", (tid,))[0]["n"] == 2   # el primer intento y uno solo mas
+
+
+def test_sin_consentimiento_no_se_gasta(srv_v):
+    pid, tid = _con_error_de_proveedor(srv_v)
+    maximo = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={}).json()["maximo_usd"]
+    sql_w(srv_v, "UPDATE projects SET ia_consent_version = NULL WHERE id = ?", (pid,))
+    r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": maximo})
+    assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento"
+    assert sql(srv_v, "SELECT estado FROM redactor_trabajos WHERE id = ?", (tid,))[0]["estado"] == "listo"
