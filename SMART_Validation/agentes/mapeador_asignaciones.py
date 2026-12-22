@@ -28,7 +28,6 @@ _DDL = """CREATE TABLE IF NOT EXISTS mapeador_proceso_funciones (
 CREATE INDEX IF NOT EXISTS idx_mapeador_pf_funcion ON mapeador_proceso_funciones(project_id, funcion_id)"""
 
 _TABLA_OK = True
-_COLUMNAS = "proceso, funcion_id, origen, confirmado_por, confirmado_en, creado_en, quitada_en"
 
 
 def tabla_disponible() -> bool:
@@ -59,7 +58,8 @@ def _ids_del_mapa(mapa) -> list:
 
 def listar(db, pid) -> list:
     """Todas las asignaciones del proyecto, incluidas las quitadas."""
-    filas = db.execute(f"SELECT {_COLUMNAS} FROM mapeador_proceso_funciones WHERE project_id = ? ORDER BY proceso, funcion_id", (pid,)).fetchall()
+    filas = db.execute("SELECT proceso, funcion_id, origen, confirmado_por, confirmado_en, creado_en, quitada_en FROM mapeador_proceso_funciones "
+                       "WHERE project_id = ? ORDER BY proceso, funcion_id", (pid,)).fetchall()
     return [_fila(f) for f in filas]
 
 
