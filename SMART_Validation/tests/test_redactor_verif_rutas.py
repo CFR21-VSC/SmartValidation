@@ -556,3 +556,19 @@ def test_m2_las_vinetas_arrastradas_dicen_de_que_dependen_y_vuelven_cuando_su_or
     estados = {f["id"]: f["estado"] for f in propuesta(srv_v, pid, tid)["filas"]}
     assert estados[br["id"]] == "propuesto" and estados[vinetas[0]["id"]] == "propuesto"
     assert "cascada_de" not in next(f for f in propuesta(srv_v, pid, tid)["filas"] if f["id"] == vinetas[0]["id"])
+
+
+def test_m5_lo_arrastrado_vuelve_al_estado_que_la_persona_le_habia_dado(srv_v):
+    pid, tid = hecho(srv_v)
+    br = por_clase(srv_v, pid, tid, "brecha")[0]
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200
+    aceptar_todo(srv_v, pid, tid)
+    antes = {f["id"]: (f["estado"], f["decidido_por"]) for f in propuesta(srv_v, pid, tid)["filas"]}
+    (vineta,) = [f for f in propuesta(srv_v, pid, tid)["filas"] if f["clase"] == "estrategia" and f["texto"].startswith("Cubrir la brecha")]
+    assert antes[vineta["id"]][0] == "aceptado"
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_si").status_code == 200
+    assert estado_de(srv_v, tid, vineta["id"])["estado"] == "descartado"
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200
+    despues = {f["id"]: (f["estado"], f["decidido_por"]) for f in propuesta(srv_v, pid, tid)["filas"]}
+    assert despues[vineta["id"]] == antes[vineta["id"]] == ("aceptado", "adm_a")          # su decision no se pierde ni se la pisa
+    assert despues[br["id"]][0] == "propuesto"

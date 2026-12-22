@@ -766,10 +766,13 @@ def _anotar_decision(confirmado: dict, salida: str, usuario: str, t: float, **ex
     return {**confirmado, "_verif": {**v, "d": {"salida": salida, "por": usuario, "en": t, **extra}}}
 
 
+_MARCAS_DE_ARRASTRE = ("fuera", "cascada_de", "antes", "antes_por", "antes_en")
+
+
 def _conservar_marcas(confirmado: dict) -> dict:
     """Lo que sobrevive a «volver a pendiente»: el veredicto y la pregunta, sin la decision ni la respuesta (se vuelve a decidir)."""
     out = {}
-    v = {k: x for k, x in _verif_de(confirmado).items() if k not in ("d", "fuera", "cascada_de")}
+    v = {k: x for k, x in _verif_de(confirmado).items() if k not in ("d",) + _MARCAS_DE_ARRASTRE}
     if v.get("v"):
         out["_verif"] = v
     p = {k: x for k, x in _pregunta_de(confirmado).items() if k in ("inf",)}
@@ -834,7 +837,9 @@ def _arrastrar(db, trabajo_id, perfil, fila, filas, quien: str, t: float) -> int
         d = por_id[i]
         if d["estado"] == "descartado":
             continue
-        conf = {**d["confirmado"], "_verif": {**_verif_de(d["confirmado"]), "fuera": True, "cascada_de": fila["id"]}}
+        # se anota como estaba (estado y quien lo decidio) para devolverlo igual si el origen vuelve: una decision humana no se pierde
+        previo = {"antes": d["estado"], "antes_por": d["decidido_por"], "antes_en": d["decidido_en"]}
+        conf = {**d["confirmado"], "_verif": {**_verif_de(d["confirmado"]), "fuera": True, "cascada_de": fila["id"], **previo}}
         n += db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
                         "WHERE id = ? AND trabajo_id = ? AND estado <> 'descartado'", (_json(conf), quien, t, i, trabajo_id)).rowcount
     return n
@@ -847,14 +852,16 @@ def _restaurar(db, trabajo_id, origen_id: str, filas: list) -> int:
         v = _verif_de(d["confirmado"])
         if d["estado"] != "descartado" or v.get("cascada_de") != origen_id:
             continue
-        resto = {k: x for k, x in v.items() if k not in ("fuera", "cascada_de")}
+        resto = {k: x for k, x in v.items() if k not in _MARCAS_DE_ARRASTRE}
         conf = {**d["confirmado"]}
         if resto.get("v"):
             conf["_verif"] = resto
         else:
             conf.pop("_verif", None)
-        n += db.execute("UPDATE redactor_items SET estado = 'propuesto', confirmado_json = ?, decidido_por = NULL, decidido_en = NULL "
-                        "WHERE id = ? AND trabajo_id = ? AND estado = 'descartado'", (_json(conf), d["id"], trabajo_id)).rowcount
+        antes = v.get("antes") if v.get("antes") in ESTADOS_VERIFICABLES else "propuesto"
+        por, en = (v.get("antes_por"), v.get("antes_en")) if antes != "propuesto" else (None, None)
+        n += db.execute("UPDATE redactor_items SET estado = ?, confirmado_json = ?, decidido_por = ?, decidido_en = ? "
+                        "WHERE id = ? AND trabajo_id = ? AND estado = 'descartado'", (antes, _json(conf), por, en, d["id"], trabajo_id)).rowcount
     return n
 
 
