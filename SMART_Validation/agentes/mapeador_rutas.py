@@ -192,6 +192,8 @@ class MapeadorRutas:
             return self._mp_lista(proj_id, user)
         if partes == ["editar"] and metodo == "POST":
             return self._mp_procesos_editar(proj_id, user)
+        if partes in (["contrato"], ["contrato.csv"]) and metodo == "GET":
+            return self._mp_contrato_proyecto(proj_id, user, partes[0].endswith(".csv"))
         if len(partes) == 2 and partes[1] and mp.RE_CODIGO.fullmatch(partes[0]) and partes[1] not in ACCIONES_TRAMO:
             return self._api_mapeador(proj_id, partes[1], user, metodo, proceso=partes[0])
         if metodo == "POST" and mp.RE_CODIGO.fullmatch(partes[0] if partes else ""):
@@ -224,6 +226,34 @@ class MapeadorRutas:
             print(f"[MAPEADOR] Error al leer los procesos: {type(e).__name__}")
             return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
         return self._send_json(200, resp)
+
+    def _mp_contrato_proyecto(self, proj_id, user, como_csv):
+        """GET procesos/contrato[.csv]: el contrato del proyecto (`mapa-proceso/2`) con el `/1` de cada proceso activo. Solo lee
+        (ver_ficha). El nombre del archivo no lleva nombres de procesos."""
+        S = _S
+        db = S._get_db()
+        if not self._exigir(db, user, "ver_ficha", proj_id):
+            return
+        if not self._mp_activo():
+            return self._mp_no_habilitado()
+        if not self._mp_procesos_activo():
+            return self._mp_procesos_no_habilitados()
+        try:
+            ilegibles = []
+            actuales = alm.leer_actuales(db, proj_id, ilegibles)
+            if ilegibles:
+                return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado de algún proceso no se pudo leer."})
+            filas = db.execute("SELECT codigo, nombre FROM mapeador_areas WHERE project_id = ? AND estado = 'activa'", (proj_id,)).fetchall()
+            c = mct.para_proyecto(mp.leer_lista(db, proj_id)["procesos"], {k: {"rev": v["rev"], "mapa": v["mapa"]} for k, v in actuales.items()},
+                                  asig.listar(db, proj_id) if asig.tabla_disponible() else [], _funciones_o_none(db, proj_id),
+                                  areas={f["codigo"]: {"nombre": f["nombre"]} for f in filas})
+        except Exception as e:
+            S._db_rollback_quiet(db)
+            print(f"[MAPEADOR] Error al armar el contrato del proyecto: {type(e).__name__}")
+            return self._send_json(500, {"ok": False, "error": ETIQUETA_ERROR})
+        if como_csv:
+            return self._mp_csv(mct.csv_proyecto(c), "mapa-proyecto-contrato.csv")
+        return self._send_json(200, {"ok": True, "contrato": c})
 
     def _mp_procesos_editar(self, proj_id, user):
         """POST procesos/editar {version, operaciones}: altas, renombres, archivado, orden, areas. Sin modelo. Todo o nada, con

@@ -255,6 +255,11 @@ def test_permisos_por_subruta(srv):
     # la lista y su edicion: mismos permisos
     for u, lectura, escritura in casos:
         assert _clase(pedir(srv, u, "GET", BASE.format(p=pid) + "/procesos")) == lectura, (u, "lista")
+        for ruta in ("/procesos/contrato", "/procesos/contrato.csv"):                  # el contrato del proyecto: lectura (ver_ficha)
+            r = pedir(srv, u, "GET", BASE.format(p=pid) + ruta)
+            assert _clase(r) == lectura, (u, ruta, r.status_code, r.text[:120])
+        for ruta in ("/procesos/contrato", "/procesos/contrato.csv", "/procesos/contrato/x"):
+            assert pedir(srv, "adm_a", "POST", BASE.format(p=pid) + ruta, json={}).status_code == 404       # nunca se escribe por ahi
         r = pedir(srv, u, "POST", BASE.format(p=pid) + "/procesos/editar", json={"version": 0, "operaciones": [{"op": "agregar", "nombre": "x"}]})
         assert _clase(r) == escritura, (u, "editar", r.status_code, r.text[:120])
     # el consentimiento solo lo exige el turno (que llama al modelo): las demas escrituras no

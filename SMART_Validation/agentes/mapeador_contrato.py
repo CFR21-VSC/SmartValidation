@@ -9,6 +9,7 @@ import io
 from . import mapeador_modelo as mm
 
 FORMATO_CONTRATO = "mapa-proceso/1"
+FORMATO_PROYECTO = "mapa-proceso/2"
 _TIPO_ORIGEN = {"persona": "la persona", "ficha": "ficha del sistema", "manual": "manual", "propuesto": "propuesto por el agente",
                 "pendiente": "pendiente"}
 
@@ -136,4 +137,58 @@ def csv_contrato(contrato) -> str:
                                         p["donde"], p["fuera_sistema"], p["dato"], p["dato_accion"], texto,
                                         " ".join(p["siguientes"]), " ".join(p["funciones"]), p["confirmado_por"],
                                         p["confirmado_en"])])
+    return sal.getvalue()
+
+
+def para_proyecto(procesos, mapas, asignaciones, funciones, areas=None) -> dict:
+    """Contrato del proyecto (`mapa-proceso/2`): el `/1` de cada proceso activo, sin cambios, mas lo que falta cubrir. Funcion pura.
+    `procesos`: filas de la lista ({codigo, nombre, orden, estado, area, nombre_provisorio}); `mapas`: {codigo: {rev, mapa}}
+    (la vigente); `asignaciones`: filas de mapeador_asignaciones.listar; `funciones`: las en uso en Reedi ([{id, nombre, pagina}]) o
+    None si no se pudieron leer; `areas`: {codigo: {nombre}}. Un proceso fuera de alcance o archivado no entra en `procesos` (se
+    lista aparte por codigo)."""
+    from . import mapeador_procesos as mp          # import tardio: mapeador_procesos importa modulos que dependen de este
+    en_uso = {f["id"]: f for f in (funciones or ())}
+    activos = [p for p in procesos if p["estado"] in ("activo", "propuesto")]
+    cod_activos = {p["codigo"] for p in procesos if p["estado"] == "activo"}
+    vivas = {}
+    for x in asignaciones:
+        if x["quitada_en"] is None:
+            vivas.setdefault(x["proceso"], []).append(x["funcion_id"])
+    salida, sin_mapa = [], []
+    for p in sorted(activos, key=lambda x: (x["orden"], int(x["codigo"][2:]))):
+        m = mapas.get(p["codigo"])
+        mapa, rev = (m["mapa"], m["rev"]) if m else (mm.mapa_vacio(), 0)
+        estado = mp.estado_mapa(m["mapa"] if m else None, mm.huecos(mapa))
+        ids = sorted(vivas.get(p["codigo"], ()))
+        propias = [en_uso[i] for i in ids if i in en_uso]
+        area = (areas or {}).get(p.get("area"))
+        salida.append({"codigo": p["codigo"], "nombre": p["nombre"], "orden": p["orden"], "estado_mapa": estado, "rev": rev,
+                       "nombre_provisorio": bool(p.get("nombre_provisorio")), "funciones": ids,
+                       "area": {"codigo": p["area"], "nombre": area["nombre"]} if area else None,
+                       "contrato": para_agentes(mapa, rev, propias)})
+        if p["estado"] == "activo" and estado != "cerrado":
+            sin_mapa.append(p["codigo"])
+    con_proceso = {i for c in cod_activos for i in vivas.get(c, ())}
+    return {"formato": FORMATO_PROYECTO, "procesos": salida,
+            "funciones_sin_proceso": [{"id": f["id"], "nombre": f.get("nombre"), "pagina": f.get("pagina")}
+                                      for f in sorted(en_uso.values(), key=lambda x: x["id"]) if f["id"] not in con_proceso] if cod_activos else [],
+            "procesos_sin_mapa_confirmado": sin_mapa,
+            "procesos_archivados": sorted((p["codigo"] for p in procesos if p["estado"] == "archivado"), key=lambda c: int(c[2:])),
+            "procesos_fuera_de_alcance": sorted((p["codigo"] for p in procesos if p["estado"] == "fuera_alcance"), key=lambda c: int(c[2:]))}
+
+
+def csv_proyecto(contrato) -> str:
+    """El contrato del proyecto en CSV plano: un paso confirmado por fila, con el proceso al que pertenece."""
+    sal = io.StringIO()
+    w = csv.writer(sal, lineterminator="\r\n")
+    w.writerow(["formato", "proceso_codigo", "proceso_nombre", "rev", "paso", "orden", "proceso", "quien", "donde", "fuera_sistema", "dato",
+                "dato_accion", "decision", "siguientes", "funciones", "confirmado_por", "confirmado_en"])
+    for pr in contrato["procesos"]:
+        c = pr["contrato"]
+        for p in c["pasos"]:
+            dec = p["decision"]
+            texto = "" if not dec else dec["pregunta"] + " → " + "; ".join(f"{s['etiqueta']}: {s['destino']}" for s in dec["salidas"])
+            w.writerow([_celda(x) for x in (contrato["formato"], pr["codigo"], pr["nombre"], c["rev"], p["id"], p["orden"], p["proceso"], p["quien"],
+                                            p["donde"], p["fuera_sistema"], p["dato"], p["dato_accion"], texto, " ".join(p["siguientes"]),
+                                            " ".join(p["funciones"]), p["confirmado_por"], p["confirmado_en"])])
     return sal.getvalue()

@@ -311,3 +311,37 @@ def test_la_estimacion_refleja_el_mensaje_restringido(srvg):
         assert e["funciones_asignadas"] == 1 and e["funciones_conocidas"] == 60 and e["estimado_usd"] < todas
     finally:
         srvg.funciones(FUNCIONES)
+
+
+# ── T19: contrato del proyecto (mapa-proceso/2) ──────────────────────────────────────────────────────────────
+def contrato(s, pid, ruta="/contrato"):
+    return pedir(s, "adm_a", "GET", BASE.format(p=pid) + "/procesos" + ruta)
+
+
+def test_contrato_del_proyecto_por_http_y_el_1_no_cambia(srvf):
+    pid, v = armar(srvf, 3)
+    ed(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"}, {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-02"},
+       {"op": "fuera_alcance", "codigo": "PR3"})
+    j = con_paso_y_funcion(srvf, pid, "PR1", "F-01")
+    c = contrato(srvf, pid).json()["contrato"]
+    assert c["formato"] == "mapa-proceso/2" and [p["codigo"] for p in c["procesos"]] == ["PR1", "PR2"] and c["procesos_fuera_de_alcance"] == ["PR3"]
+    assert c["funciones_sin_proceso"] == [{"id": "F-03", "nombre": f"Revisión <b>{CANARIO}</b>", "pagina": 41}]
+    assert c["procesos"][0]["rev"] == j["rev"] and c["procesos"][0]["funciones"] == ["F-01"]
+    # el contrato /1 de cada proceso es el mismo que da la ruta por proceso
+    uno = pedir(srvf, "adm_a", "GET", rp_(pid, "PR1", "/contrato")).json()["contrato"]
+    assert uno["formato"] == "mapa-proceso/1" and c["procesos"][0]["contrato"]["pasos"] == uno["pasos"] and c["procesos"][0]["contrato"]["rev"] == uno["rev"]
+    csv = contrato(srvf, pid, "/contrato.csv")
+    assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv")
+    assert "filename=\"mapa-proyecto-contrato.csv\"" in csv.headers.get("content-disposition", "") and csv.text.lstrip("\ufeff").startswith("formato,proceso_codigo,proceso_nombre")
+
+
+def rp_(pid, codigo, ruta):
+    return BASE.format(p=pid) + f"/procesos/{codigo}{ruta}"
+
+
+def test_el_contrato_del_proyecto_no_escribe_y_pide_el_interruptor(srvf):
+    pid, v = armar(srvf, 2)
+    from test_mapeador_rutas import _huella
+    antes = _huella(srvf, pid)
+    assert contrato(srvf, pid).status_code == 200 and _huella(srvf, pid) == antes
+    assert asignaciones(srvf, pid) == []
