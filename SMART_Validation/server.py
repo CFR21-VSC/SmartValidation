@@ -5858,12 +5858,20 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             "error": "El proyecto está cerrado: no se reabre ni se cambian sus datos. Una corrección va por adenda."
             if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
 
-    def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False):
+    def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False, salvo_snapshot=False):
         """True (y ya respondio 409 proyecto_cerrado, o 503 si no hay dato) cuando el proyecto esta cerrado (status, snapshot
         finalizado o VSR sellado en Omega, en fresco). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
         todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir."""
         if not _proyecto_existe(db, proj_id):
             return False
+        if salvo_snapshot:
+            # Ejecuciones y evidencia: el proyecto finalizado en el snapshot ya lo decide _evidencia_bloqueada (con su excepcion
+            # de la primera subida de una imagen referenciada); aca solo se agrega el cierre por estado o por VSR sellado.
+            try:
+                if _estado_finalizado(db, proj_id)["proyecto"]:
+                    return False
+            except Exception:
+                pass
         codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
         if codigo is None:
             return False
@@ -6431,6 +6439,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         if not _is_valid_doc_type(test_id):
             return self._send_json(400, {"ok": False, "error": "test_id inválido"})
         data = self._read_json_body()
@@ -6547,6 +6557,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
         if not _evidencia_es_del_proyecto(proj_id, compound_id) or self._evidence_owned_by_other(db, compound_id, proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
@@ -6647,6 +6659,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         """DELETE /api/projects/{id}/evidence — borra TODAS las imágenes del proyecto."""
         db = _get_db()
         if not self._exigir(db, user, "borrar_ejecuciones", proj_id):   # borrado masivo: solo administrador
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         estado = _estado_finalizado(db, proj_id)
         if estado["proyecto"] or estado["pruebas"]:
@@ -6969,6 +6983,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         _contar_evidencia("post_json_masivo")
         body = self._read_json_body()
         if body is None:
@@ -7064,6 +7080,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual (JSON con data URI)."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         _contar_evidencia("post_json_una")
         if (not _evidencia_es_del_proyecto(proj_id, str(compound_id)[:300])
@@ -7162,6 +7180,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         Idempotente: la misma huella para el mismo id no escribe ni audita de nuevo."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         _contar_evidencia("put_binario")
         cid = str(compound_id)[:300]
@@ -11655,6 +11675,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         cid = f"{evidence_store.limpiar(proj)}_{evidence_store.limpiar(test_id)}_evidence_mov_{client_id}"
         if len(cid) > 300:
             return self._err_foto(400, "prueba_requerida", "El identificador de la prueba es demasiado largo.")
+        if self._proyecto_cerrado_rechaza(db, proj, salvo_snapshot=True):   # lo cerrado no recibe fotos: el celular las marca rechazadas, sin reintento
+            return
         estado = _estado_finalizado(db, proj)
         bloqueo = _evidencia_bloqueada(estado, proj, cid, False)
         if bloqueo:
@@ -11738,6 +11760,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         id de evidencia que la PC adopta; solo se marca. Descartar: se borra la imagen. Ambas quedan en la auditoria."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         r = db.execute("SELECT * FROM mobile_photos WHERE photo_id=? AND project_id=?", (photo_id, proj_id)).fetchone()
         if not r:

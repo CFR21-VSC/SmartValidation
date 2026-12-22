@@ -192,6 +192,17 @@ def test_prueba_finalizada_rechaza_la_foto(ent):
     assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE compound_id LIKE '%_evidence_mov_%'")["n"] == 0
 
 
+def test_proyecto_cerrado_por_estado_rechaza_la_foto_y_el_celular_no_reintenta(ent):
+    tok = ent.sesion()
+    c = ent.con()
+    c.execute("UPDATE projects SET status='closed' WHERE id=?", (P,))
+    c.commit()
+    c.close()
+    b, r = ent.foto(tok, 12)
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado" and r.json()["error"], r.text    # 409: el celular la marca rechazada, sin reintento
+    assert ent.pendientes() == [] and ent.fila("SELECT COUNT(*) n FROM evidence_images WHERE compound_id LIKE '%_evidence_mov_%'")["n"] == 0
+
+
 def test_prueba_que_no_esta_en_la_sesion_o_sin_prueba(ent):
     tok = ent.sesion()
     _, r = ent.foto(tok, 12, test="NO-EXISTE")
