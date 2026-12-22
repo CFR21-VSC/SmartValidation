@@ -721,22 +721,36 @@ function _proyectoCerradoConocido() {
     } catch (_) { return false; }
 }
 
-/** Descarta la copia local (con respaldo) y trae la versión del servidor del proyecto. Lo usan el aviso de copia atrasada y el de proyecto cerrado. */
+/** Descarta la copia local (con respaldo) y trae la versión del servidor del proyecto. Lo usan el aviso de copia atrasada y el de proyecto cerrado.
+ *  Devuelve true solo si la versión del servidor quedó traída; false si no (o si la persona prefirió no descartar su copia sin respaldo). */
 async function _vsTraerVersionServidor(pid, btn, etiqueta) {
+    const restaurar = () => { btn.textContent = etiqueta; btn.disabled = false; };
     btn.textContent = 'Actualizando…'; btn.disabled = true;
     try {
-        // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar).
-        try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse((window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
+        // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar). Nunca se descarta en silencio:
+        // si ya hay un respaldo anterior se avisa que se reemplaza, y si no se puede guardar el nuevo se pregunta.
+        const clave = '_localBackup_' + pid;
+        let previo = null;
+        try { previo = localStorage.getItem(clave); } catch (_) {}
+        if (previo && !confirm('Ya hay un respaldo anterior de la copia de este navegador. Se va a reemplazar por la copia actual. ¿Continuar?')) { restaurar(); return false; }
+        let respaldado = false;
+        try {
+            localStorage.setItem(clave, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse((window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3') || 'null') }));
+            respaldado = true;
+        } catch (_) {}
+        if (!respaldado && !confirm('No se pudo guardar un respaldo de la copia de este navegador (no hay lugar). Si seguís, esa copia se descarta SIN respaldo y se reemplaza por la del servidor. ¿Descartarla igual?')) { restaurar(); return false; }
         await window.ValidationSuite.projects.downloadFromServer(pid);
         // La base de sincronizacion de esta copia ya no sirve y ocupa lugar que hace falta para la nueva.
         try { window.VS.Storage.liberarBase(pid); } catch (_) {}
         await window.ValidationSuite.projects.switchTo(pid);
+        return true;
     } catch (e) {
         const sinLugar = e && (e.name === 'QuotaExceededError' || /sin lugar/i.test(String(e.message)));
         alert(sinLugar
             ? 'No se pudo actualizar: el navegador no tiene lugar para guardar la versión del servidor (el proyecto es grande). No se perdió nada del servidor. Liberá espacio (cerrá otras pestañas de la aplicación, borrá datos del sitio en el navegador o usá otro navegador) y volvé a intentar.'
             : 'Error al actualizar: ' + e.message);
-        btn.textContent = etiqueta; btn.disabled = false;
+        restaurar();
+        return false;
     }
 }
 
@@ -2380,7 +2394,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         const btn = document.createElement('button');
         btn.id = '_btnCerradoTraer'; btn.textContent = 'Traer la versión del servidor';
         btn.style.cssText = 'background:var(--sv-superficie);color:var(--sv-error);border:none;border-radius:5px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;';
-        btn.onclick = async () => { await _vsTraerVersionServidor(pid, btn, 'Traer la versión del servidor'); _cerradosAvisados.delete(pid); cb.remove(); };
+        btn.onclick = async () => { if (await _vsTraerVersionServidor(pid, btn, 'Traer la versión del servidor')) { _cerradosAvisados.delete(pid); cb.remove(); } };   // el aviso se va solo si la versión del servidor se trajo
         cb.appendChild(msg); cb.appendChild(btn);
         document.body.appendChild(cb);
     });
