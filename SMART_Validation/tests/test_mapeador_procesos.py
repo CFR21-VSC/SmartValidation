@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agentes import bitacora, lector_lecturas, mapeador_almacen as alm, mapeador_modelo as mm, mapeador_procesos as mp
+from agentes import bitacora, lector_lecturas, mapeador_almacen as alm, mapeador_asignaciones as asig, mapeador_modelo as mm, mapeador_procesos as mp
 
 # DDL de «antes» (sin procesos): copia literal de lo que creaba mapeador_almacen antes de esta version.
 DDL_VIEJO = """CREATE TABLE IF NOT EXISTS mapeador_revisiones (
@@ -65,6 +65,7 @@ def antes():
 def db():
     c = _conexion()
     alm.crear_tabla(c)
+    asig.crear_tabla(c)
     return c
 
 
@@ -463,6 +464,7 @@ def test_avisos_cerrados_sin_texto(db):
 
 def test_lista_vacia_y_con_migrados(antes):
     alm.crear_tabla(antes)
+    asig.crear_tabla(antes)
     v = mp.vista_lista(antes, "p2", max_activos=60)
     assert v["version"] == 0 and v["procesos"] == [] and v["avisos"] == [] and v["resumen"] == {"activos": 0, "cerrados": 0, "fuera_de_alcance": 0}
     v = mp.vista_lista(antes, "p1", max_activos=60)

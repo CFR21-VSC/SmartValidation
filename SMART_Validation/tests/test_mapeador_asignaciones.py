@@ -143,3 +143,18 @@ def test_no_se_asigna_a_un_proceso_archivado_ni_inexistente_ni_con_ids_raros(db)
     with pytest.raises(ValueError):
         asig.asignar(db, "p1", "PR1", "F-1", origen="otro")
     assert asig.listar(db, "p1") == []
+
+
+# ── T17: calculo de avisos (funcion pura) ───────────────────────────────────────────────────────────────────
+def fila(proceso, fid, quitada=None, conf=None):
+    return {"proceso": proceso, "funcion_id": fid, "origen": "persona", "confirmado_por": conf, "confirmado_en": None, "creado_en": 1.0, "quitada_en": quitada}
+
+
+def test_avisos_puros():
+    a = [fila("PR1", "F-1"), fila("PR1", "F-9"), fila("PR2", "F-2", quitada=3.0), fila("PR3", "F-1")]
+    r = asig.avisos(a, ["F-1", "F-2", "F-3"], ["PR1", "PR2"])
+    assert r == [{"codigo": "funcion_sin_proceso", "ids": ["F-2", "F-3"]}, {"codigo": "proceso_sin_funciones", "procesos": ["PR2"]},
+                 {"codigo": "funcion_huerfana", "ids": ["F-9"], "procesos": ["PR1"]}]          # PR3 no esta activo: no cuenta
+    assert asig.avisos([], [], ["PR1"]) == []                                                   # sin funciones en uso no hay nada que asignar
+    assert asig.avisos([], ["F-1"], []) == []                                                   # sin procesos activos tampoco
+    assert asig.avisos(a, None, ["PR1", "PR2"]) == []                                          # funciones ilegibles: ningun aviso inventado

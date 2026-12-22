@@ -150,3 +150,87 @@ def test_dos_pedidos_con_la_misma_version_no_pierden_ninguna_asignacion(srvf):
     assert len(asignaciones(srvf, pid)) == 1                                  # la perdedora no escribio nada
     b = op(srvf, pid, b.json()["version"], {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-02"})
     assert b.status_code == 200 and len(asignaciones(srvf, pid)) == 2
+
+
+# ── T17: avisos y funciones en GET procesos ─────────────────────────────────────────────────────────────────
+def avisos(s, pid):
+    return {a["codigo"]: a for a in lista(s, pid).json()["avisos"]}
+
+
+def test_funcion_sin_proceso_aparece_y_desaparece_al_asignar(srvf):
+    pid, v = armar(srvf)
+    j = lista(srvf, pid).json()
+    assert avisos(srvf, pid)["funcion_sin_proceso"]["ids"] == ["F-01", "F-02", "F-03"]
+    assert [(f["id"], f["pagina"], f["procesos"]) for f in j["funciones"]] == [("F-01", 12, []), ("F-02", 30, []), ("F-03", 41, [])]
+    op(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"}, {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-02"},
+       {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-03"})
+    j = lista(srvf, pid).json()
+    assert "funcion_sin_proceso" not in avisos(srvf, pid)
+    assert {f["id"]: f["procesos"] for f in j["funciones"]} == {"F-01": ["PR1"], "F-02": ["PR2"], "F-03": ["PR2"]}
+    assert [(p["codigo"], p["funciones"], p["funciones_confirmadas"]) for p in j["procesos"]] == [("PR1", ["F-01"], False), ("PR2", ["F-02", "F-03"], False)]
+    srvf.funciones(FUNCIONES + [{"id": "F-04", "nombre": "Nueva", "pagina": 50}])                  # se suma una funcion en uso
+    assert avisos(srvf, pid)["funcion_sin_proceso"]["ids"] == ["F-04"]
+
+
+def test_proceso_sin_funciones_no_bloquea(srvf):
+    pid, v = armar(srvf)
+    op(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"})
+    assert avisos(srvf, pid)["proceso_sin_funciones"]["procesos"] == ["PR2"]
+    r = postp(srvf, pid, "PR2", "editar", {"rev": 0, "operaciones": [{"op": "agregar_paso", "valor": "Se mapea igual"}]})
+    assert r.status_code == 200
+
+
+def test_proceso_sin_funciones_no_avisa_si_no_hay_funciones_en_uso(srvf):
+    pid, v = armar(srvf)
+    srvf.funciones([])
+    assert "proceso_sin_funciones" not in avisos(srvf, pid) and "funcion_sin_proceso" not in avisos(srvf, pid)
+
+
+def test_huerfana_se_calcula_sin_borrar(srvf):
+    pid, v = armar(srvf)
+    op(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"}, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-02"})
+    srvf.funciones([f for f in FUNCIONES if f["id"] != "F-01"])                      # F-01 sale del manual
+    a = avisos(srvf, pid)
+    assert a["funcion_huerfana"]["ids"] == ["F-01"] and a["funcion_huerfana"]["procesos"] == ["PR1"]
+    assert len(asignaciones(srvf, pid)) == 2                                             # la fila sigue
+    assert lista(srvf, pid).json()["procesos"][0]["funciones"] == ["F-01", "F-02"]
+
+
+def test_funcion_en_paso_confirmado_cuenta_como_confirmada(srvf):
+    pid, v = armar(srvf, 1)
+    j = con_paso_y_funcion(srvf, pid, "PR1", "F-01")
+    assert lista(srvf, pid).json()["procesos"][0]["funciones_confirmadas"] is False
+    m = postp(srvf, pid, "PR1", "editar", {"rev": j["rev"], "operaciones": [
+        {"op": "modificar_paso", "paso": "P1", "campo": "quien", "valor": "Calidad"}, {"op": "modificar_paso", "paso": "P1", "campo": "donde", "valor": "LIMS"},
+        {"op": "modificar_paso", "paso": "P1", "campo": "dato", "valor": "Muestra", "accion_dato": "crea"}]})
+    assert m.status_code == 200, m.text
+    c = postp(srvf, pid, "PR1", "confirmar", {"rev": m.json()["rev"], "paso": "P1", "accion": "campos"})
+    c = postp(srvf, pid, "PR1", "confirmar", {"rev": c.json()["rev"], "paso": "P1", "accion": "paso"})
+    assert c.status_code == 200, c.text
+    j = lista(srvf, pid).json()
+    assert j["procesos"][0]["funciones_confirmadas"] is True
+    assert {f["id"]: f["confirmada_en"] for f in j["funciones"]}["F-01"] == {"PR1": True}
+    assert {f["id"]: f["confirmada_en"] for f in j["funciones"]}["F-02"] == {}
+    # una asignada sin paso queda sin confirmar hasta que alguien confirme
+    op(srvf, pid, j["version"], {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-02"})
+    assert lista(srvf, pid).json()["procesos"][0]["funciones_confirmadas"] is False
+    v2 = lista(srvf, pid).json()["version"]
+    op(srvf, pid, v2, {"op": "confirmar_funciones", "codigo": "PR1"})
+    assert lista(srvf, pid).json()["procesos"][0]["funciones_confirmadas"] is True
+
+
+def test_archivar_un_proceso_deja_sus_funciones_sin_proceso(srvf):
+    pid, v = armar(srvf)
+    op(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-01"}, {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-01"},
+       {"op": "asignar_funcion", "codigo": "PR2", "funcion_id": "F-02"})
+    assert avisos(srvf, pid)["funcion_sin_proceso"]["ids"] == ["F-03"]
+    op(srvf, pid, v + 1, {"op": "archivar", "codigo": "PR2"})
+    a = avisos(srvf, pid)
+    assert a["funcion_sin_proceso"]["ids"] == ["F-02", "F-03"] and "funcion_huerfana" not in a
+
+
+def test_los_avisos_traen_solo_codigos_e_ids(srvf):
+    pid, v = armar(srvf)
+    op(srvf, pid, v, {"op": "asignar_funcion", "codigo": "PR1", "funcion_id": "F-03"})
+    for a in lista(srvf, pid).json()["avisos"]:
+        assert CANARIO not in json.dumps(a) and "Revisión" not in json.dumps(a), a

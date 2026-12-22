@@ -93,6 +93,16 @@ def _funciones(db, proj_id) -> list:
     return out
 
 
+def _funciones_o_none(db, proj_id):
+    """Como `_funciones`, pero una falla de la fuente da None (no se pudo leer) en vez de «no hay funciones»: los avisos de
+    cobertura no se inventan cuando Reedi no responde."""
+    try:
+        lista = FUNCIONES_PROVIDER(db, proj_id)
+    except Exception:
+        return None
+    return _funciones(db, proj_id) if isinstance(lista, list) else None
+
+
 def _hojas(obj, salida, nivel=0):
     if len(salida) >= 200 or nivel > 8:
         return
@@ -175,7 +185,7 @@ class MapeadorRutas:
 
     @staticmethod
     def _mp_vista(db, proj_id) -> dict:
-        return mp.vista_lista(db, proj_id, max_activos=config.mapeador_procesos_max())
+        return mp.vista_lista(db, proj_id, max_activos=config.mapeador_procesos_max(), funciones=_funciones_o_none(db, proj_id))
 
     def _mp_lista(self, proj_id, user):
         """GET procesos: la lista con el estado de cada mapa, calculado por codigo. Permiso ver_ficha."""

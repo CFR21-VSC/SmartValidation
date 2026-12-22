@@ -111,6 +111,39 @@ def sincronizar_desde_mapa(db, pid, proceso, mapa, usuario, ahora=None, *, orige
     return nuevas
 
 
+# ── avisos y confirmacion (se calculan al leer; no se guardan) ────────────────────────────────────────────────
+def avisos(asignaciones, funciones_en_uso, procesos_activos) -> list:
+    """Avisos de cobertura, con codigos e ids (nunca nombres): `funcion_sin_proceso` (en uso sin asignacion activa en un proceso
+    activo), `proceso_sin_funciones` (activo, sin ninguna) y `funcion_huerfana` (asignada y activa, pero ya no se usa en Reedi).
+    Sin funciones en uso o sin procesos activos no hay nada que asignar; con `funciones_en_uso` None (no se pudieron leer) no se
+    inventa ningun aviso."""
+    if funciones_en_uso is None:
+        return []
+    uso, activos = set(funciones_en_uso), set(procesos_activos)
+    vivas = [a for a in asignaciones if a["quitada_en"] is None and a["proceso"] in activos]
+    con_proceso = {a["funcion_id"] for a in vivas}
+    salida = []
+    sin_proceso = sorted(uso - con_proceso) if activos else []
+    if sin_proceso:
+        salida.append({"codigo": "funcion_sin_proceso", "ids": sin_proceso})
+    sin_funciones = sorted(activos - {a["proceso"] for a in vivas}) if uso else []
+    if sin_funciones:
+        salida.append({"codigo": "proceso_sin_funciones", "procesos": sin_funciones})
+    huerfanas = [a for a in vivas if a["funcion_id"] not in uso]
+    if huerfanas:
+        salida.append({"codigo": "funcion_huerfana", "ids": sorted({a["funcion_id"] for a in huerfanas}),
+                       "procesos": sorted({a["proceso"] for a in huerfanas})})
+    return salida
+
+
+def confirmadas(asignaciones, mapas) -> dict:
+    """{(proceso, funcion_id): True} de las asignaciones activas confirmadas: o alguien las confirmo, o un paso CONFIRMADO del mapa
+    vigente de ese proceso (`mapas`: {proceso: mapa}) la enlaza."""
+    en_pasos = {c: {f["id"] for p in m["pasos"] if p.get("estado") == "confirmado" for f in p["funciones"]} for c, m in mapas.items()}
+    return {(a["proceso"], a["funcion_id"]): bool(a["confirmado_por"]) or a["funcion_id"] in en_pasos.get(a["proceso"], ())
+            for a in asignaciones if a["quitada_en"] is None}
+
+
 # ── tabla y semilla ───────────────────────────────────────────────────────────────────────────────────────────
 def crear_tabla(db) -> None:
     """Idempotente y aditiva. Siembra: cada proyecto con procesos y SIN ninguna asignacion recibe las funciones que ya enlazan

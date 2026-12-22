@@ -501,10 +501,12 @@ def resolver_alias(db, project_id) -> str:
 AVISOS = ("proceso_sin_mapa_confirmado", "nombre_provisorio", "redactores_usan_solo_pr1")
 
 
-def vista_lista(db, project_id, *, max_activos: int) -> dict:
+def vista_lista(db, project_id, *, max_activos: int, funciones=None) -> dict:
     """Todo lo que muestra el nivel 1 de la pantalla, calculado por codigo y con un numero FIJO de consultas (no una por proceso):
     la lista y sus areas, la revision vigente de cada proceso y los turnos en curso. Nunca lleva texto de las fuentes: solo
-    nombres de procesos y areas (texto de la persona) y codigos. Los avisos son codigos cerrados."""
+    nombres de procesos y areas (texto de la persona) y codigos. Los avisos son codigos cerrados. `funciones`: las que Reedi marco
+    «se usa» ([{id, nombre, pagina}]); None = no se pudieron leer (no se calculan avisos de funciones)."""
+    from . import mapeador_asignaciones as asig
     lista = leer_lista(db, project_id)
     ilegibles: list = []
     actuales = alm.leer_actuales(db, project_id, ilegibles)
@@ -526,6 +528,22 @@ def vista_lista(db, project_id, *, max_activos: int) -> dict:
               "activos": sum(1 for f in activos if f["area"] == a["codigo"]),
               "cerrados": sum(1 for f in activos if f["area"] == a["codigo"] and f["estado_mapa"] == "cerrado")}
              for a in sorted(areas_f, key=lambda x: (x["orden"], int(x["codigo"][2:])))]
+    asignaciones = asig.listar(db, project_id) if asig.tabla_disponible() else []
+    confirmada = asig.confirmadas(asignaciones, {c: a["mapa"] for c, a in actuales.items()})
+    vivas = {}
+    for a in asignaciones:
+        if a["quitada_en"] is None:
+            vivas.setdefault(a["proceso"], []).append(a["funcion_id"])
+    for f in filas:
+        ids = sorted(vivas.get(f["codigo"], ()))
+        f["funciones"] = ids
+        f["funciones_confirmadas"] = bool(ids) and all(confirmada.get((f["codigo"], i)) for i in ids)
+    en_uso = None if funciones is None else sorted(funciones, key=lambda x: x["id"])
+    activos_cod = [f["codigo"] for f in filas if f["estado"] == "activo"]
+    lista_funciones = [{"id": x["id"], "nombre": x.get("nombre"), "pagina": x.get("pagina"),
+                        "procesos": sorted(c for c in activos_cod if x["id"] in vivas.get(c, ())),
+                        "confirmada_en": {c: bool(confirmada.get((c, x["id"]))) for c in activos_cod if x["id"] in vivas.get(c, ())}}
+                       for x in en_uso or ()]
     avisos = []
     sin_mapa = [f["codigo"] for f in activos if f["estado"] == "activo" and f["estado_mapa"] != "cerrado"]
     if sin_mapa:
@@ -535,7 +553,8 @@ def vista_lista(db, project_id, *, max_activos: int) -> dict:
         avisos.append({"codigo": "nombre_provisorio", "procesos": provisorios})
     if sum(1 for f in activos if f["estado"] == "activo") >= 2:
         avisos.append({"codigo": "redactores_usan_solo_pr1", "procesos": [f["codigo"] for f in activos if f["estado"] == "activo" and f["codigo"] != PRIMERO]})
-    return {"version": lista["version"],
+    avisos += asig.avisos(asignaciones, None if en_uso is None else [x["id"] for x in en_uso], activos_cod)
+    return {"version": lista["version"], "funciones": lista_funciones, "funciones_sin_lectura": en_uso is None,
             "procesos": [f for f in filas if f["estado"] in ("activo", "propuesto")],
             "fuera_de_alcance": [f for f in filas if f["estado"] == "fuera_alcance"],
             "archivados": [f for f in filas if f["estado"] == "archivado"],
