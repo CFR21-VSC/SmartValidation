@@ -92,6 +92,10 @@ const DEP = { repetidos: [], modulos: [{ nombre: 'Muestras', ids: ['L-001', 'L-0
 
     const PID = await crearProyecto('Planilla de lotes');
     ok(!!PID, 'proyecto creado');
+    // Reedi solo lee con el consentimiento vigente del proyecto (exigido desde 445ee55): se da por la ruta de siempre, con la version que informa el servidor.
+    const llamarAgentes = (m, r, c) => fetch(s.base + '/api/projects/' + PID + r, { method: m, headers: { 'Content-Type': 'application/json' }, body: c ? JSON.stringify(c) : undefined }).then((x) => x.json());
+    const estadoAg = await llamarAgentes('GET', '/agentes/estado');
+    ok((await llamarAgentes('POST', '/agentes/consentimiento', { version: estadoAg.consentimiento.version_actual })).ok === true, 'el proyecto da el consentimiento vigente para que Reedi pueda leer');
     let p = await abrirProyectoEnPanel(PID);
     ok(await p.locator('.ap-btn-levantar').count() === 1, 'el panel de Reedi ofrece «Levantar el manual» (el servidor lo informa habilitado)');
 

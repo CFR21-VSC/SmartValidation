@@ -116,6 +116,9 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     // ── Proyecto 1: recorrido completo ─────────────────────────────────
     const PID = await crearProyecto('Planilla de lotes');
     ok(!!PID, 'proyecto creado');
+    // Reedi solo lee con el consentimiento vigente del proyecto (exigido desde 445ee55): se da por la ruta de siempre, con la version que informa el servidor.
+    const estadoAg = await api('GET', PID + '/agentes/estado');
+    ok((await api('POST', PID + '/agentes/consentimiento', { version: estadoAg.consentimiento.version_actual })).ok === true, 'el proyecto da el consentimiento vigente para que Reedi pueda proponer');
     let p = await abrirProyectoEnPanel(PID);
 
     const ids = await p.evaluate(() => Array.from(document.querySelectorAll('#agentsPanelBody .ap-bloque')).map((b) => b.getAttribute('data-agente')));
@@ -189,6 +192,8 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     await p.fill('.lm-desc-area', armado + ' Si el sistema falla, la persona de calidad decide el impacto en el proceso.');
     // Respuesta demorada: con el guardado en vuelo no se puede volver ni cerrar, y el resultado se atiende igual.
     await p.route('**/aceptar-descripcion', async (ruta) => { await esperar(2500); await ruta.continue(); });
+    // La persona retira el consentimiento antes de aceptar: aceptar la descripcion no envia nada al proveedor, y Gampi vuelve a pedirlo.
+    ok((await api('DELETE', PID + '/agentes/consentimiento')).ok === true, 'la persona retira el consentimiento antes de aceptar la descripcion');
     await p.click('.lm-guardar-desc');
     ok(await p.locator('.lm-cerrar').isDisabled() && await p.locator('.lm-volver-prop').isDisabled(), 'guardado en vuelo: «Cerrar» y «Volver» deshabilitados');
     await p.keyboard.press('Escape');
@@ -343,6 +348,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
 
     // ── Proyecto 2: la descripción cambia mientras se revisa (foco 4) ──
     const PID2 = await crearProyecto('Planilla de estabilidad');
+    await api('POST', PID2 + '/agentes/consentimiento', { version: (await api('GET', PID2 + '/agentes/estado')).consentimiento.version_actual });      // Reedi solo propone con el consentimiento vigente
     ok(!!PID2 && PID2 !== PID, 'segundo proyecto creado');
     await p.close(); await p.context().close();
     p = await abrirProyectoEnPanel(PID2);
@@ -383,6 +389,7 @@ const volcado = (dbPath, aguja) => execFileSync(A.PY, ['-I', '-c', [
     s2 = await A.arrancar({ auth: false, env: { AGENTES_HABILITADOS: '1', LECTOR_HABILITADO: '1', AGENTES_GUION: guion2, ANTHROPIC_API_KEY: '', LECTOR_REDUCIR_POR_MIN: '1000', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
     cur = s2;
     const PID3 = await crearProyecto('Planilla de insumos');
+    await api('POST', PID3 + '/agentes/consentimiento', { version: (await api('GET', PID3 + '/agentes/estado')).consentimiento.version_actual });      // Reedi solo propone con el consentimiento vigente
     p = await abrirProyectoEnPanel(PID3);
     await p.click('[data-agente="lector"] .ap-bloque-cab');
     await p.click('[data-agente="lector"] .ap-btn-lector');
