@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.9", "R-HLRA-VER-0.28"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.29"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -35,7 +35,7 @@ TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proc
 MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
                     "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
                     "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen", "juicio_de_aptitud",
-                    "estrategia_sin_referencia", "termino_sin_fuente")
+                    "estrategia_sin_referencia", "termino_sin_fuente", "elemento_en_otra_fuente")
 # La estrategia no la escribe el modelo: elige un tipo de esta lista y la funcion o brecha del documento a la que se refiere; el texto lo arma el codigo.
 PLANTILLAS_ESTRATEGIA = {"verificar_funcion": "Verificar en la calificación la función: {}.",
                          "verificar_interfaz": "Verificar en la calificación la interfaz: {}.",
@@ -290,6 +290,44 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
     return paquete["descripcion"]
 
 
+_RAIZ_ELEMENTO = 6            # letras de la raiz con que se compara un termino con una fuente (portal, notifi, aplica...)
+_FUENTES_MAX_ELEMENTO = 2     # un termino que esta en mas fuentes que estas es de uso corriente, no un elemento propio de una
+
+
+def _unidades_de_fuente(paquete: dict) -> dict:
+    """{(tipo, ref): texto}: cada fuente que un item puede citar (items de manual con su nombre, grupos de la ficha, descripcion)."""
+    u = {("manual", r): _texto_del_origen({"tipo": "manual", "ref": r}, paquete) + " " + str(um._por_ref(paquete)[r][1].get("nombre") or "")
+         for r in um._por_ref(paquete)}
+    for k, v in (paquete.get("ficha") or {}).items():
+        u[("ficha", k)] = um._texto_de_ficha(v) + " " + k
+    u[("descripcion", "")] = paquete["descripcion"]
+    return u
+
+
+def elementos_de_otra_fuente(texto: str, origenes: list, paquete: dict):
+    """(fuentes a sumar, ambiguo). Los terminos del texto (raiz de 6 letras) que ninguna fuente citada trae, ni la descripcion del proyecto ni el nombre del sistema y que solo estan en una o dos
+    fuentes del paquete son elementos propios de esas fuentes: si todos estan en una sola fuente cada uno, se devuelven esas fuentes; si
+    alguno esta en dos, `ambiguo` (no se elige una por la persona). Sin ningun termino asi, ([], False)."""
+    unidades = _unidades_de_fuente(paquete)
+    citado = " ".join(unidades.get((o["tipo"], "" if o["tipo"] == "descripcion" else o["ref"]), "") for o in origenes if isinstance(o, dict))
+    raices = lambda t: {w[:_RAIZ_ELEMENTO] for w in re.findall(r"[a-z0-9]{%d,}" % _RAIZ_ELEMENTO, af.norm(t))}      # noqa: E731
+    propias = raices(citado) | raices(paquete["descripcion"]) | raices(str((paquete.get("sistema") or {}).get("nombre") or ""))      # lo de todo el proyecto no es de una fuente
+    donde = {}
+    for k, t in unidades.items():
+        for r in raices(t):
+            donde.setdefault(r, []).append(k)
+    sumar, ambiguo = [], False
+    for r in sorted(raices(texto) - propias):
+        fuentes = donde.get(r) or []
+        if not fuentes or len(fuentes) > _FUENTES_MAX_ELEMENTO:
+            continue
+        if len(fuentes) > 1:
+            ambiguo = True
+        elif fuentes[0] not in sumar:
+            sumar.append(fuentes[0])
+    return sumar, ambiguo
+
+
 def _texto_de_todo(paquete: dict) -> str:
     """Todo lo que respalda cifras en el paquete: detalle y citas de cada item, la ficha y la descripcion."""
     partes = [_texto_del_origen({"tipo": "manual", "ref": r}, paquete) for r in um._por_ref(paquete)]
@@ -438,18 +476,26 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 descartar("ref_fuera_de_tanda", len(crudo[k]))      # lo que no es de esta tanda no se usa, pero se cuenta
     elif con_tandas_de_procesos and crudo["procesos"]:
         descartar("ref_fuera_de_tanda", len(crudo["procesos"]))    # los procesos salen de las tandas de procesos
-    def termino_ajeno(r):
+    def termino_ajeno(r, clase):
         """El alcance no trae siglas, cifras ni terminos entre marcas que las fuentes que cita no tengan: se descarta antes de mostrarse. Es poco
         riesgo quedarse sin alcance: el documento siempre agrega sus dos lineas fijas de alcance incluido y la de excluido."""
         base = _base_de_origenes(r["origenes"], paquete) + " " + _fuente_norma(r["origenes"], paquete)
         if _motivo_texto(r["texto"], LARGO_TEXTO, _base_de_origenes(r["origenes"], paquete), False, _fuente_norma(r["origenes"], paquete)):
             return None                       # ids, normas, cifras y largo se juzgan primero, con su propio motivo
-        return "termino_sin_fuente" if af.terminos_sin_fuente(r["texto"], base, [str((paquete.get("sistema") or {}).get("nombre") or "")]) else None
+        if af.terminos_sin_fuente(r["texto"], base, [str((paquete.get("sistema") or {}).get("nombre") or "")]):
+            return "termino_sin_fuente"
+        if clase != "alcance_incluido":
+            return None
+        sumar, ambiguo = elementos_de_otra_fuente(r["texto"], r["origenes"], paquete)      # nombra algo que esta en una fuente que no cita
+        if ambiguo:
+            return "elemento_en_otra_fuente"
+        r["origenes"] = list(r["origenes"]) + [{"tipo": t, "ref": ref} for t, ref in sumar]
+        return None
 
     for clase in () if en_procesos else ("alcance_incluido", "alcance_excluido"):
         aceptados, vistos = [], []
         for r in crudo[clase]:
-            if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)], termino_ajeno) and not duplicado(vistos, limpio(r["texto"])):
+            if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)], lambda x, c=clase: termino_ajeno(x, c)) and not duplicado(vistos, limpio(r["texto"])):
                 aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": limpio(r["texto"]), "campos": {},
                                   "origenes": [dict(o) for o in r["origenes"]]})
         items += tope(aceptados, clase)

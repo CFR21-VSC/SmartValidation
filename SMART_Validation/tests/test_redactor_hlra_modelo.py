@@ -65,7 +65,7 @@ def contexto():
 
 
 def salida(**kw):
-    s = {"alcance_incluido": [{"texto": "Registro de muestras y control de acceso del sistema", "origenes": [o(R2)]}],
+    s = {"alcance_incluido": [{"texto": "Registro de muestras y control de acceso del sistema", "origenes": [o(R2), o(R1)]}],
          "alcance_excluido": [], "procesos": [{"proceso": "Recepción de muestras", "funcion_sistema": "Registra cada muestra recibida con código",
                                                 "criticidad": "alta", "origenes": [o(R2)]}],
          "funciones": [funcion(), funcion("Registro de muestras", "alta", "no", "Garantiza la trazabilidad de cada muestra", (R2,))],
@@ -653,3 +653,22 @@ def test_un_alcance_con_un_termino_que_la_fuente_no_trae_se_descarta_con_motivo_
     excl["alcance_excluido"] = [{"texto": "Conexión con el sistema QRX de la planta", "origenes": [o(R3)]}]
     assert ver(excl)["descartados"] == {"termino_sin_fuente": 1}
     assert "termino_sin_fuente" in mod.MOTIVOS_DESCARTE
+
+
+# ── lo que el alcance nombra y solo esta en otra fuente: se agrega esa fuente (una) o se descarta (ambigua) ────────────
+def test_un_alcance_que_nombra_un_elemento_de_otra_fuente_la_suma_a_sus_origenes_y_si_es_ambiguo_se_descarta():
+    def alcance(texto, ref=R2):
+        s = salida()
+        s["alcance_incluido"] = [{"texto": texto, "origenes": [o(ref)]}]
+        return s
+    v = ver(alcance("Registro de muestras con su copia nocturna"))
+    (a,) = [i for i in v["items"] if i["clase"] == "alcance_incluido"]
+    assert v["descartados"] == {} and [(x["tipo"], x["ref"]) for x in a["origenes"]] == [("manual", R2), ("manual", R3)]
+    amb = ver(alcance("Registro de muestras con respaldo"))              # «respaldo» esta en dos fuentes no citadas: no se elige una
+    assert amb["descartados"] == {"elemento_en_otra_fuente": 1} and not any(i["clase"] == "alcance_incluido" for i in amb["items"])
+    ok = ver(alcance("Registro de muestras con su codigo unico"))
+    assert ok["descartados"] == {} and [x["ref"] for x in next(i for i in ok["items"] if i["clase"] == "alcance_incluido")["origenes"]] == [R2]
+    excl = salida()
+    excl["alcance_excluido"] = [{"texto": "Copia nocturna de las muestras", "origenes": [o(R2)]}]
+    assert ver(excl)["descartados"] == {}              # solo el alcance incluido: una exclusion no afirma lo que el sistema hace
+    assert "elemento_en_otra_fuente" in mod.MOTIVOS_DESCARTE
