@@ -98,6 +98,7 @@ const FUNCIONES = [{ id: 'F-01', nombre: 'Alta de muestra', pagina: 12 }, { id: 
     ok(r.ok === true, 'se archiva PR5');
     await p.goto(s.base + '/#proyecto/' + P1 + '/mapa/PR5', { waitUntil: 'domcontentloaded' });
     await p.locator('.sv-mapa-chat').waitFor({ timeout: 20000 });
+    await p.locator('.sv-procs__barra:has-text("archivado")').waitFor({ timeout: 20000 }).catch(() => {});      // el aviso llega con la lectura del proceso: se espera, no se supone
     ok((await p.locator('.sv-mapa-chat textarea').isDisabled()) && (await p.locator('.sv-procs__barra').textContent()).includes('archivado'), 'un proceso archivado se ve en solo lectura con su aviso');
     // dos pestañas: la segunda tiene la lista vieja y recibe el aviso de conflicto con la lista vigente
     await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
