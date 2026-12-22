@@ -476,3 +476,14 @@ def test_cada_categoria_que_nombra_la_conclusion_tiene_un_origen_de_esa_categori
             assert r["origenes"] == []          # la frase neutra no nombra nada
         assert any(x[1].startswith("d1:f") for x in refs) == con_f and any(x[1].startswith("d1:b") for x in refs) == con_b
         assert (("ficha", "interfaces") in refs) == con_i
+
+
+def test_el_proveedor_de_un_desarrollo_a_medida_no_baja_de_media():
+    from agentes import redactor_perfil_hlra as pf
+    nombres = lambda g: {c.nombre: c for c in pf.campos_documento({"gamp": g})}      # noqa: E731
+    assert nombres("5")["ctx_proveedor"].opciones == ("Media", "Alta") and nombres("4")["ctx_proveedor"].opciones == ("Baja", "Media", "Alta")
+    assert not nombres("5")["ctx_proveedor"].valido("Baja") and nombres("5")["ctx_proveedor"].valido("Alta")
+    bajo = conf(ctx_proveedor="Baja")
+    with pytest.raises(do.ErrorDocumento):
+        armar(gamp="5", confirmaciones=bajo)
+    assert armar(gamp="4", confirmaciones=bajo)["documento"]

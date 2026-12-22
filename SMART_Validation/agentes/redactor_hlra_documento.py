@@ -388,7 +388,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
     niveles = {}
     for factor, campo in CAMPO_CONTEXTO.items():
         n = conf.get(campo)
-        if n not in ("Baja", "Media", "Alta"):
+        if n not in ("Baja", "Media", "Alta") or (factor == "Proveedor" and gamp == "5" and n == "Baja"):      # piso regulatorio: a medida = Media como minimo
             raise ErrorDocumento("confirmacion_faltante")
         propio = (prop.get("contexto") or {}).get(factor) or {}
         niveles[factor] = {"nivel": n, "descripcion": propio.get("descripcion", "") if propio.get("nivel") == n else ""}

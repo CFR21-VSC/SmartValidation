@@ -100,7 +100,9 @@ def campos_documento(paquete=None) -> tuple:
     gamp = (paquete or {}).get("gamp") if isinstance(paquete, dict) else None
     campos = [CampoConfirmar("S", "Severidad (S)", "entero", minimo=1, maximo=5), CampoConfirmar("P", "Probabilidad (P)", "entero", minimo=1, maximo=3),
               CampoConfirmar("D", "Detectabilidad (D)", "entero", minimo=1, maximo=3)]
-    campos += [CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion", mod.NIVELES) for factor, nombre in doc.CAMPO_CONTEXTO.items()]
+    piso = mod.PISO_PROVEEDOR_GAMP.get(gamp)           # el piso de un nivel lo fija el codigo: la lista que ve y valida el servidor ya no trae los de abajo
+    campos += [CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion",
+                              mod.NIVELES[mod.NIVELES.index(piso):] if factor == "Proveedor" and piso else mod.NIVELES) for factor, nombre in doc.CAMPO_CONTEXTO.items()]
     if gamp in ("3", "4"):
         campos.append(CampoConfirmar("juicio_ppq", "Protocolo, informe y reporte de PQ", "opcion", doc.ESTADOS_JUICIO))
     if gamp == "4":

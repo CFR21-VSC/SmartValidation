@@ -15,9 +15,11 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.30"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.31"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
+NOTA_PISO_PROVEEDOR = "Nivel mínimo Media por regla para un desarrollo a medida (GAMP 5): el código subió la propuesta."
+PISO_PROVEEDOR_GAMP = {"5": "Media"}          # el proveedor de un desarrollo a medida no es de nivel Baja: lo decide el código, la persona solo puede subirlo
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
 NIVELES = ("Baja", "Media", "Alta")
 INFORMA_A = {"Proceso": "S", "Dato GxP": "S", "Impacto": "S", "GAMP": "P", "Proveedor": "P", "Servicio": "D"}
@@ -597,7 +599,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         it["tanda"] = tanda["id"]
 
     forma_ok = bool(any(i["clase"] == "funcion" for i in items))
-    documento = _documento(crudo, todo, descartar)
+    documento = _documento(crudo, todo, descartar, paquete.get("gamp"))
     if documento is None:
         forma_ok = False
         documento = {}
@@ -606,7 +608,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     return {"forma_ok": forma_ok, "items": items if forma_ok else [], "documento": documento, "descartados": descartados}
 
 
-def _documento(crudo: dict, todo: str, descartar):
+def _documento(crudo: dict, todo: str, descartar, gamp=None):
     """Lo que se propone a nivel documento: factores de contexto y S, P, D. None si la forma no cierra (dispara el reintento)."""
     contexto, vistos = {}, set()
     for c in crudo["contexto"]:
@@ -618,7 +620,10 @@ def _documento(crudo: dict, todo: str, descartar):
         motivo = _motivo_texto(c["descripcion"], LARGO_TEXTO, todo)
         if motivo:
             descartar(motivo)
-        contexto[c["factor"]] = {"nivel": c["nivel"], "descripcion": "" if motivo else " ".join(c["descripcion"].split())}
+        nivel, desc = c["nivel"], "" if motivo else " ".join(c["descripcion"].split())
+        if c["factor"] == "Proveedor" and gamp in PISO_PROVEEDOR_GAMP and NIVELES.index(nivel) < NIVELES.index(PISO_PROVEEDOR_GAMP[gamp]):
+            nivel, desc = PISO_PROVEEDOR_GAMP[gamp], (desc + " " + NOTA_PISO_PROVEEDOR).strip()
+        contexto[c["factor"]] = {"nivel": nivel, "descripcion": desc}
     if vistos != set(FACTORES_CONTEXTO):
         return None
     indice = crudo["indice"]

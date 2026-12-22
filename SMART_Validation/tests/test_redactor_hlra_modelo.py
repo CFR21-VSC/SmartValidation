@@ -672,3 +672,17 @@ def test_un_alcance_que_nombra_un_elemento_de_otra_fuente_la_suma_a_sus_origenes
     excl["alcance_excluido"] = [{"texto": "Copia nocturna de las muestras", "origenes": [o(R2)]}]
     assert ver(excl)["descartados"] == {}              # solo el alcance incluido: una exclusion no afirma lo que el sistema hace
     assert "elemento_en_otra_fuente" in mod.MOTIVOS_DESCARTE
+
+
+def test_la_propuesta_de_contexto_sube_el_proveedor_a_media_en_gamp_5_con_una_nota_visible():
+    def doc(gamp, nivel):
+        p = paquete()
+        p["gamp"] = gamp
+        s = salida()
+        for c in s["contexto"]:
+            if c["factor"] == "Proveedor":
+                c["nivel"] = nivel
+        return ver(s, p)["documento"]["contexto"]["Proveedor"]
+    asi = doc("5", "Baja")
+    assert asi["nivel"] == "Media" and mod.NOTA_PISO_PROVEEDOR in asi["descripcion"]
+    assert doc("5", "Alta")["nivel"] == "Alta" and doc("4", "Baja")["nivel"] == "Baja" and mod.NOTA_PISO_PROVEEDOR not in doc("4", "Baja")["descripcion"]
