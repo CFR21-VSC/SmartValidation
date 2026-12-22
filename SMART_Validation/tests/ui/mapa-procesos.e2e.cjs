@@ -1,18 +1,26 @@
 // Prueba e2e de la pantalla «Procesos del sistema» (#proyecto/<id>/mapa con el interruptor de procesos encendido).
 // Login real, base aislada, proveedor SIMULADO. Datos inventados. El servidor se detiene siempre al terminar.
 const A = require('./_ayuda-pantallas.cjs');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
 const P1 = '11111111-1111-4111-8111-111111111111';
 const XSS = 'Control <img src=x onerror=window.__xss=1>';
+const FUN_XSS = 'Informe <img src=x onerror=window.__xss=2>';
+const FUNCIONES = [{ id: 'F-01', nombre: 'Alta de muestra', pagina: 12 }, { id: 'F-02', nombre: FUN_XSS, pagina: 30 }];
 
 (async () => {
-  let s = null, browser = null, p = null;
+  let s = null, browser = null, p = null, carpetaFun = null;
   try {
     const malos = A.archivosLimpios(['ui/mapa-procesos-logica.js', 'ui/screens/mapa-procesos.js']);
     ok(malos.length === 0, 'archivos nuevos limpios' + (malos.length ? ': ' + malos : ''));
-    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '1', ANTHROPIC_API_KEY: '' } });
+    carpetaFun = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_e2e_fun_'));
+    const archivoFun = path.join(carpetaFun, 'funciones.json');
+    fs.writeFileSync(archivoFun, JSON.stringify(FUNCIONES));
+    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '1', ANTHROPIC_API_KEY: '', MAPEADOR_FUNCIONES_SIMULADAS: archivoFun } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
       users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }, { u: 'ana', d: 'Analista', role: 'analyst', projects: [P1] }], docs: [], exec: [] });
     browser = await A.chromium.launch();
@@ -114,13 +122,73 @@ const XSS = 'Control <img src=x onerror=window.__xss=1>';
     await p.click('.sv-procs__agregar button[type=submit]');
     await p.locator('.sv-aviso--error:has-text("máximo de procesos")').waitFor({ timeout: 20000 });
     ok(true, 'pasado el tope aparece el mensaje del maximo');
+    // ── funciones de cada proceso (E2): sin proceso, asignar a dos procesos, «tambien en», confirmar, quitar la vinculada ─────────
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__sin-proceso').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-procs__sin-proceso summary').textContent()).includes('(2)') && (await p.locator('.sv-procs__avisos').textContent()).includes('2 funciones en uso no están en ningún proceso'),
+      'el aviso y el panel muestran las 2 funciones en uso sin proceso');
+    ok((await p.locator('.sv-procs__sin-proceso img').count()) === 0 && (await p.evaluate(() => window.__xss)) === undefined
+      && (await p.locator('.sv-procs__sin-proceso').textContent()).includes('<img src=x'), 'el nombre de una funcion con marcado se ve como texto');
+    await p.selectOption('li[data-funcion="F-01"] select', 'PR1');
+    await p.click('li[data-funcion="F-01"] button:has-text("Asignar")');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    ok(await p.locator('dialog input[data-funcion="F-01"]').isChecked(), 'el dialogo abre con la funcion elegida marcada');
+    await p.click('dialog button:has-text("Guardar")');
+    await p.locator('dialog[open]').waitFor({ state: 'detached', timeout: 20000 });
+    await p.waitForFunction(() => document.querySelector('tr[data-proceso="PR1"] .sv-procs__funciones').textContent.includes('1 función · sin confirmar'), null, { timeout: 20000 });
+    ok((await p.locator('.sv-procs__sin-proceso summary').textContent()).includes('(1)'), 'asignar una funcion la saca del panel de sin proceso');
+    await p.click('button[aria-label="Funciones de PR2"]');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    ok((await p.locator('dialog li[data-funcion="F-01"]').textContent()).includes('también en PR1'), 'en el dialogo de PR2 la funcion de PR1 dice «también en PR1»');
+    await p.locator('dialog input[data-funcion="F-01"]').check();
+    await p.locator('dialog input[data-funcion="F-02"]').check();
+    await p.fill('dialog input[type=search]', 'alta');
+    ok((await p.locator('dialog li[data-funcion="F-02"]').isHidden()) && (await p.locator('dialog li[data-funcion="F-01"]').isVisible()), 'el buscador filtra las funciones en memoria');
+    await p.click('dialog button:has-text("Guardar")');
+    await p.locator('dialog[open]').waitFor({ state: 'detached', timeout: 20000 });
+    await p.waitForFunction(() => document.querySelector('tr[data-proceso="PR2"] .sv-procs__funciones').textContent.includes('2 funciones'), null, { timeout: 20000 });
+    ok(await p.locator('.sv-procs__sin-proceso').count() === 0, 'sin funciones sueltas el panel desaparece');
+    await p.click('button[aria-label="Funciones de PR1"]');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    ok((await p.locator('dialog li[data-funcion="F-01"]').textContent()).includes('también en PR2'), 'el dialogo de PR1 dice «también en PR2»');
+    await p.locator('dialog label:has-text("Confirmo las funciones") input').check();
+    await p.click('dialog button:has-text("Guardar")');
+    await p.locator('dialog[open]').waitFor({ state: 'detached', timeout: 20000 });
+    await p.waitForFunction(() => document.querySelector('tr[data-proceso="PR1"] .sv-procs__funciones').textContent.includes('1 función · confirmadas'), null, { timeout: 20000 });
+    ok(true, 'confirmar las funciones de un proceso fija la marca');
+    // una funcion vinculada a un paso no se puede quitar: «desvinculala primero»
+    const rv = await p.evaluate(async (pid) => {
+      const r = await fetch('/api/projects/' + pid + '/mapeador/procesos/PR1/editar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ rev: 0, operaciones: [{ op: 'agregar_paso', valor: 'Paso con funcion' }, { op: 'vincular_funcion', paso: 'P1', funcion_id: 'F-01' }] }) });
+      return r.status;
+    }, P1);
+    ok(rv === 200, 'se vincula F-01 a un paso de PR1');
+    await p.click('button[aria-label="Funciones de PR1"]');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    await p.locator('dialog input[data-funcion="F-01"]').uncheck();
+    await p.click('dialog button:has-text("Guardar")');
+    await p.locator('dialog .sv-aviso--error:has-text("Desvinculala primero")').waitFor({ timeout: 20000 });
+    ok(true, 'quitar una funcion vinculada a un paso muestra «Desvinculala primero»');
+    await p.click('dialog button:has-text("Cancelar")');
+    // una funcion nueva en el manual aparece como aviso y desaparece al asignarla
+    fs.writeFileSync(path.join(carpetaFun, 'funciones.json'), JSON.stringify([...FUNCIONES, { id: 'F-03', nombre: 'Baja de muestra', pagina: 40 }]));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__sin-proceso').waitFor({ timeout: 20000 });
+    ok((await p.locator('.sv-procs__avisos').textContent()).includes('1 función en uso no está en ningún proceso'), 'una funcion nueva del manual dispara el aviso de funcion sin proceso');
+    await p.selectOption('li[data-funcion="F-03"] select', 'PR2');
+    await p.click('li[data-funcion="F-03"] button:has-text("Asignar")');
+    await p.locator('dialog[open]').waitFor({ timeout: 20000 });
+    await p.click('dialog button:has-text("Guardar")');
+    await p.locator('dialog[open]').waitFor({ state: 'detached', timeout: 20000 });
+    await p.waitForFunction(() => !document.querySelector('.sv-procs__sin-proceso'), null, { timeout: 20000 });
+    ok(!(await p.locator('.sv-procs__avisos').textContent()).includes('no está en ningún proceso'), 'asignarla hace desaparecer el aviso');
     // analista: ve la lista sin controles de edicion
     const ca = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await ca.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'ana'), url: s.base }]);
     const pa = await ca.newPage();
     await pa.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
     await pa.locator('.sv-procs tr[data-proceso]').first().waitFor({ timeout: 20000 });
-    ok((await pa.locator('.sv-procs__agregar, .sv-procs button:has-text("Archivar"), .sv-procs input[type=checkbox]').count()) === 0, 'el analista ve la lista sin controles de edicion');
+    ok((await pa.locator('.sv-procs__agregar, .sv-procs button:has-text("Archivar"), .sv-procs input[type=checkbox], .sv-procs button[aria-label^="Funciones de"], .sv-procs__sin-proceso').count()) === 0, 'el analista ve la lista sin controles de edicion');
     await ca.close();
     ok(p.errores.length === 0, 'sin errores de consola' + (p.errores.length ? ': ' + p.errores : ''));
   } catch (e) {
@@ -129,6 +197,7 @@ const XSS = 'Control <img src=x onerror=window.__xss=1>';
   } finally {
     if (browser) await browser.close();
     if (s) await s.detener();
+    if (carpetaFun) fs.rmSync(carpetaFun, { recursive: true, force: true });
   }
   console.log(fallos ? fallos + ' FALLOS' : 'TODO OK');
   process.exit(fallos ? 1 : 0);

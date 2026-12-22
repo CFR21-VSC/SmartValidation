@@ -92,6 +92,9 @@
 .sv-procs__lateral { background: var(--sv-superficie); border: 1px solid var(--sv-linea); border-radius: var(--sv-radio); padding: .75rem 1rem; }
 .sv-procs__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
 .sv-procs__lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sv-procs__funciones-lista { max-height: 50vh; overflow-y: auto; }
+.sv-procs__fila-funcion label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sv-procs__funciones { white-space: normal; }
 
 /* ── Quitar un tramo ── */
 .sv-mapa-nodo.sv-mapa-tramo .sv-mapa-forma { fill: var(--sv-error-fondo); stroke: var(--sv-error); stroke-width: 3.5; }

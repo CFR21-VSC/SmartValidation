@@ -118,6 +118,66 @@ const cargar = (f) => import('data:text/javascript;base64,' + Buffer.from(fs.rea
     assert.throws(() => L.operacionesMasivas('asignar_area', ['PR1']), RangeError);          // area ausente no es «sin area»: hay que decirlo con null
   });
 
+  // ── E2: funciones de cada proceso ─────────────────────────────────────────────────────────────────────────
+  caso('textoAviso de funciones: por codigo y con conteo de ids o de procesos', () => {
+    assert.match(L.textoAviso({ codigo: 'funcion_sin_proceso', ids: ['F-1'] }), /^1 función en uso no está en ningún proceso/);
+    assert.match(L.textoAviso({ codigo: 'funcion_sin_proceso', ids: ['F-1', 'F-2'] }), /^2 funciones en uso no están en ningún proceso/);
+    assert.match(L.textoAviso({ codigo: 'proceso_sin_funciones', procesos: ['PR3'] }), /^1 proceso no tiene funciones/);
+    assert.match(L.textoAviso({ codigo: 'proceso_sin_funciones', procesos: ['PR3', 'PR4'] }), /^2 procesos no tienen funciones/);
+    assert.match(L.textoAviso({ codigo: 'funcion_huerfana', ids: ['F-9'], procesos: ['PR1'] }), /ya no (está|figura)/);
+    assert.ok(!L.textoAviso({ codigo: 'funcion_sin_proceso', ids: ['<b>x</b>'] }).includes('<'));
+  });
+
+  caso('mensajeDeErrorProcesos conoce los errores de funciones', () => {
+    assert.match(L.mensajeDeErrorProcesos({ datos: { reason: 'funcion_en_uso_en_paso' } }), /Desvinculala primero/);
+    assert.match(L.mensajeDeErrorProcesos({ datos: { reason: 'funcion_inexistente' } }), /manual/);
+    assert.match(L.mensajeDeErrorProcesos({ datos: { reason: 'limite_funciones' } }), /máximo/);
+  });
+
+  caso('marcaOtrosProcesos: «también en PR3, PR4» sin el proceso actual', () => {
+    assert.strictEqual(L.marcaOtrosProcesos({ procesos: ['PR1', 'PR3', 'PR4'] }, 'PR1'), 'también en PR3, PR4');
+    assert.strictEqual(L.marcaOtrosProcesos({ procesos: ['PR1'] }, 'PR1'), '');
+    assert.strictEqual(L.marcaOtrosProcesos({ procesos: [] }, 'PR1'), '');
+    assert.strictEqual(L.marcaOtrosProcesos({}, 'PR1'), '');
+    assert.strictEqual(L.marcaOtrosProcesos({ procesos: ['PR2', '<b>', 'PR10'] }, 'PR1'), 'también en PR2, PR10');       // lo que no es un codigo no se muestra
+  });
+
+  caso('diferenciaDeSeleccion: lo que hay que asignar y quitar, ordenado y sin repetir', () => {
+    assert.deepStrictEqual(L.diferenciaDeSeleccion(['F-1', 'F-2'], ['F-2', 'F-3', 'F-3']), { asignar: ['F-3'], quitar: ['F-1'] });
+    assert.deepStrictEqual(L.diferenciaDeSeleccion([], []), { asignar: [], quitar: [] });
+    assert.deepStrictEqual(L.diferenciaDeSeleccion(['F-2'], ['F-2']), { asignar: [], quitar: [] });
+    assert.deepStrictEqual(L.diferenciaDeSeleccion(null, ['F-1']), { asignar: ['F-1'], quitar: [] });
+  });
+
+  caso('operacionesDeSeleccion: quitar primero, validar ids y partir en lotes de 10', () => {
+    const ops = L.operacionesDeSeleccion('PR2', { asignar: ['F-3'], quitar: ['F-1'] });
+    assert.deepStrictEqual(ops, [{ op: 'quitar_funcion', codigo: 'PR2', funcion_id: 'F-1' }, { op: 'asignar_funcion', codigo: 'PR2', funcion_id: 'F-3' }]);
+    assert.deepStrictEqual(L.operacionesDeSeleccion('PR2', { asignar: [], quitar: [] }), []);
+    assert.throws(() => L.operacionesDeSeleccion('pr2', { asignar: ['F-1'], quitar: [] }), RangeError);
+    assert.throws(() => L.operacionesDeSeleccion('PR2', { asignar: ['<x>'], quitar: [] }), RangeError);
+    assert.throws(() => L.operacionesDeSeleccion('PR2', { asignar: ['a'.repeat(41)], quitar: [] }), RangeError);
+    const muchas = L.operacionesDeSeleccion('PR2', { asignar: Array.from({ length: 25 }, (_, i) => 'F-' + i), quitar: [] });
+    const lotes = L.enLotes(muchas, 10);
+    assert.deepStrictEqual(lotes.map((l) => l.length), [10, 10, 5]);
+    assert.deepStrictEqual(lotes.flat(), muchas);
+    assert.deepStrictEqual(L.enLotes([], 10), []);
+  });
+
+  caso('filtrarFunciones: busqueda local por nombre sin tildes ni mayusculas, o por id', () => {
+    const fs_ = [{ id: 'F-1', nombre: 'Alta de muestra' }, { id: 'F-2', nombre: 'Emisión de informe' }, { id: 'F-3', nombre: null }];
+    assert.deepStrictEqual(L.filtrarFunciones(fs_, 'emision').map((f) => f.id), ['F-2']);
+    assert.deepStrictEqual(L.filtrarFunciones(fs_, 'F-3').map((f) => f.id), ['F-3']);
+    assert.deepStrictEqual(L.filtrarFunciones(fs_, '').map((f) => f.id), ['F-1', 'F-2', 'F-3']);
+    assert.deepStrictEqual(L.filtrarFunciones(null, 'x'), []);
+  });
+
+  caso('textoFunciones: resumen de la fila del proceso', () => {
+    assert.strictEqual(L.textoFunciones({ funciones: [], funciones_confirmadas: false }), 'Sin funciones');
+    assert.strictEqual(L.textoFunciones({ funciones: ['F-1'], funciones_confirmadas: false }), '1 función · sin confirmar');
+    assert.strictEqual(L.textoFunciones({ funciones: ['F-1', 'F-2'], funciones_confirmadas: true }), '2 funciones · confirmadas');
+    assert.strictEqual(L.textoFunciones({}), 'Sin funciones');
+  });
+
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
   process.exit(fallos ? 1 : 0);
 })();
