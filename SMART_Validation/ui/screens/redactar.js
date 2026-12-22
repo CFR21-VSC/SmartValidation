@@ -13,7 +13,8 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, salidasDeHallazgo, TEXTO_SIN_SALIDA
+  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -23,7 +24,7 @@ const RE_ID_DOC = /^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-?\d{1,4}$/;
 const DESTINOS = { mapa: 'Ir al mapa del proceso', ficha: 'Ir a la ficha del sistema', documentos: 'Ir a documentos' };
 
 const flujoNuevo = (tipo = null) => ({ tipo, pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
-  errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0 });
+  errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null });
 
 export async function renderRedactar(ctx) {
   const pid = encodeURIComponent(ctx.proyectoId);
@@ -106,7 +107,7 @@ export async function renderRedactar(ctx) {
     f.trabajo = r.trabajo;
     f.prop = { filas, estados: r.estados, pendientes: r.pendientes, cobertura: r.cobertura, vigentes: r.fuentes_vigentes === true, total: r.total,
       confirmaciones: r.confirmaciones || {}, propuestaDoc: r.propuesta_doc || {}, camposItem: r.campos_item || [], camposDoc: r.campos_documento || [],
-      largos: r.largos || {} };
+      largos: r.largos || {}, verificacion: r.verificacion || null, descartados2l: Array.isArray(r.descartados_2l) ? r.descartados_2l : [] };
     for (const fila of filas) {
       const s = f.sel[fila.id] || (f.sel[fila.id] = {});
       for (const c of controlesDeConfirmacion(f.prop.camposItem, fila, f.tipo)) {
@@ -152,7 +153,8 @@ export async function renderRedactar(ctx) {
       if (estadoVisible(f.trabajo).puede.revisar) await cargarPropuesta(f);
     } catch (e) { fallar(e, f); }
     if (!vivo() || S.f !== f) return;
-    avisar('Terminó la redacción: ' + estadoVisible(f.trabajo).rotulo.toLowerCase() + '.', f.trabajo.estado === 'listo' ? 'bien' : 'atencion');
+    avisar(f.verificando ? 'Terminó la segunda lectura.' : 'Terminó la redacción: ' + estadoVisible(f.trabajo).rotulo.toLowerCase() + '.', f.trabajo.estado === 'listo' ? 'bien' : 'atencion');
+    f.verificando = false;
     refrescarSelector();
     pintar('revision');
   }
@@ -219,6 +221,47 @@ export async function renderRedactar(ctx) {
       throw e;
     }
   }, 'continuar');
+
+  // Segunda lectura: el costo de lo pendiente (no gasta), la confirmación del máximo (gasta una sola vez) y la salida de cada hallazgo.
+  const rutaVerif = (f, accion) => 'trabajos/' + encodeURIComponent(f.trabajo.id) + '/verificacion/' + accion;
+  const estimarVerificacion = () => conOcupado(async (f) => {
+    avisar('');
+    f.verifEstim = await post(rutaVerif(f, 'estimar'), {}, f);
+  }, 'verificar-estimar');
+
+  const verificarPendientes = () => conOcupado(async (f) => {
+    try {
+      const r = await post(rutaVerif(f, 'pendientes'), { confirmo_maximo_usd: f.verifEstim.maximo_usd }, f);
+      f.trabajo = r.trabajo; f.verifEstim = null; f.prop = null; f.verificando = true;
+      avisar('Quedó en cola: la segunda lectura corre en segundo plano.', 'bien');
+      programar();
+    } catch (e) {
+      const d = e.datos || {};
+      if (e.estado === 409 && d.reason === 'estimado_cambio' && d.estimado && f.verifEstim) { f.verifEstim = { ...f.verifEstim, ...d.estimado }; throw e; }
+      if (e.estado === 409) { f.verifEstim = null; try { await cargarPropuesta(f); } catch (_) { /* queda lo último que se vio */ } }
+      throw e;
+    }
+  }, 'verificar-confirmar');
+
+  async function decidirVerif(fl, salida, origen, foco) {
+    if (S.ocupado) return false;
+    const f = F();
+    let ok = false;
+    ocupar(true); f.errorFila = null; pintar(foco);
+    try {
+      await post(rutaVerif(f, 'decidir'), { id: fl.id, salida, ...(origen ? { origen: { tipo: origen.tipo, ref: origen.ref } } : {}) }, f);
+      f.elegirFuente = null;
+      await cargarPropuesta(f);
+      ok = true;
+    } catch (e) {
+      f.errorFila = { id: fl.id, texto: mensaje(e, f) || mensajeDeError(null, null, f.tipo) };
+      try { await cargarPropuesta(f); } catch (_) { /* queda lo último que se vio */ }
+    } finally {
+      ocupar(false);
+      if (vivo() && S.f === f) pintar(foco);
+    }
+    return ok;
+  }
 
   // Lo que se confirma con una decisión: los campos que el perfil exige a la clase del elemento, con lo que se ve en cada selector.
   function confirmarDe(fila, f = F()) {
@@ -604,7 +647,8 @@ export async function renderRedactar(ctx) {
     if (f.reanudar) hijos.push(el('div', { class: 'sv-aviso sv-aviso--atencion' },
       el('p', null, 'Lo que falta redactar cuesta unos ' + formatoUsd(f.reanudar.estimado) + ', con un máximo de ' + formatoUsd(f.reanudar.maximo) + '. Saldo del proyecto: ' + formatoUsd(f.reanudar.saldo) + '. Lo ya redactado no se vuelve a cobrar.'),
       el('button', { type: 'button', class: 'sv-btn sv-btn--primario', dataset: { foco: 'confirmar-continuar' }, disabled: S.ocupado, on: { click: () => continuar(f.reanudar.maximo) } }, 'Confirmar máximo y continuar')));
-    if (activo) hijos.push(el('p', { class: 'sv-sub' }, 'Esta pantalla se actualiza sola mientras se redacta.'));
+    if (activo && f.verificando) hijos.push(el('p', { class: 'sv-sub', role: 'status' }, 'Se está haciendo la segunda lectura de los ítems pendientes.'));
+    if (activo) hijos.push(el('p', { class: 'sv-sub' }, 'Esta pantalla se actualiza sola mientras se ' + (f.verificando ? 'verifica.' : 'redacta.')));
     return el('section', { class: 'sv-redactor-panel', 'aria-labelledby': 'sv-rur-avance' }, hijos);
   }
 
@@ -639,21 +683,24 @@ export async function renderRedactar(ctx) {
     hijos.push(el('p', { class: 'sv-sub' }, 'Cada ' + U(1) + ' trae su fuente. Lo que se pide confirmar lo elegís vos en cada selector: el agente solo lo sugiere al lado. Aceptar'
       + (permiteFuera ? ', editar o mandar a fuera de alcance' : ' o editar') + ' confirma lo que elegiste.'));
     const sinConf = sinConfirmarPorCampo(p.pendientes, p.camposItem);
+    const rv = resumenVerificacion(p.verificacion);
     hijos.push(el('ul', { class: 'sv-redactor-contadores', 'aria-label': 'Resumen de la revisión' },
       [['Aceptados', cont.aceptados, 'bien'], ['Pendientes de decidir', cont.pendientes, cont.pendientes ? 'atencion' : 'neutro'], ['Descartados', cont.descartados, 'neutro'],
         ...(permiteFuera ? [['Fuera de alcance', cont.fuera, 'neutro']] : []),
-        ...sinConf.map((c) => ['Sin confirmar ' + c.rotulo.charAt(0).toLowerCase() + c.rotulo.slice(1), c.n, c.n ? 'atencion' : 'neutro'])]
+        ...sinConf.map((c) => ['Sin confirmar ' + c.rotulo.charAt(0).toLowerCase() + c.rotulo.slice(1), c.n, c.n ? 'atencion' : 'neutro']),
+        ...(rv ? [['Sin resolver de la segunda lectura', rv.abiertos, rv.abiertos ? 'atencion' : 'neutro']] : [])]
         .map(([k, n, tono]) => el('li', { class: 'sv-redactor-contador' }, el('span', { class: 'sv-pildora sv-pildora--' + tono }, String(n)), ' ' + k))));
     if (!p.vigentes) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, mensajeDeError('fuentes_cambiaron', null, S.tipo) + ' Por eso no se puede calcular la cobertura ni guardar.'));
     const des = descartesPorMotivo(t.descartados);
     if (des.length) hijos.push(el('details', { class: 'sv-redactor-detalles' }, el('summary', null, 'Descartados automáticamente (' + des.reduce((a, d) => a + d.n, 0) + ')'),
       el('ul', { class: 'sv-redactor-lista' }, des.map((d) => el('li', null, d.n + ' · ' + d.texto)))));
     hijos.push(coberturaPanel(p.cobertura));
+    if (rv) hijos.push(panelVerificacion(rv));
     if (p.camposDoc.length) hijos.push(panelDocumento());
     if (!p.filas.length) hijos.push(el('p', { class: 'sv-sub' }, 'La redacción no dejó ningún ' + U(1) + ' para revisar.'));
     let n = 0;
-    for (const g of agruparPropuesta(p.filas, p.camposItem)) {
-      const idsPend = g.filas.filter((x) => x.estado === 'propuesto').map((x) => x.id);
+    for (const g of agruparPropuesta(p.filas.filter((x) => !filaEnPanelAparte(x)), p.camposItem)) {
+      const idsPend = g.filas.filter((x) => x.estado === 'propuesto' && !filaConHallazgoAbierto(x)).map((x) => x.id);       // «confirmar todos» deja afuera lo que tiene algo por resolver
       // «Confirmar todos» solo existe donde a la clase no se le pide ningún dato regulatorio por elemento: ese dato lo elige la persona una por una.
       const juntos = grupoSeConfirmaJunto(p.camposItem, g.clase);
       hijos.push(el('section', { class: 'sv-redactor-grupo' },
@@ -668,6 +715,7 @@ export async function renderRedactar(ctx) {
           : 'Cada ' + U(1) + ' de este grupo se confirma eligiendo sus datos: no hay confirmación en bloque.'),
         g.filas.map((x) => fila(x, ++n))));
     }
+    if (rv) hijos.push(...panelesAparte());
     hijos.push(panelGuardar(cont, v));
     return el('section', { class: 'sv-redactor-panel', 'aria-labelledby': 'sv-rur-rev' }, hijos);
   }
@@ -745,7 +793,10 @@ export async function renderRedactar(ctx) {
           } } }, 'Guardar texto'),
           el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', disabled: S.ocupado, 'aria-label': 'Cancelar la edición del' + etiqueta, on: { click: () => { f.editando = null; f.errorFila = null; pintar(foco + '-Editar'); } } }, 'Cancelar edición'))));
     } else {
-      hijos.push(el('p', { class: 'sv-redactor-req__texto' + (descartado ? ' sv-redactor-req__texto--descartado' : '') }, fl.texto));
+      const ev0 = estadoVerif(fl);
+      const resaltar = ev0.hay && !ev0.desactualizado && fl.verif.texto_visto && Array.isArray(fl.verif.fragmentos) && fl.verif.fragmentos.length && !descartado;
+      hijos.push(el('p', { class: 'sv-redactor-req__texto' + (descartado ? ' sv-redactor-req__texto--descartado' : '') },
+        resaltar ? partesResaltadas(fl.verif.texto_visto, fl.verif.fragmentos).map((x) => (x.resaltado ? el('mark', { class: 'sv-verif-marca' }, x.texto) : x.texto)) : fl.texto));
     }
     for (const d of detalleDeFila(S.tipo, fl)) hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, d.texto === null ? d.rotulo + '.' : d.rotulo + ': ' + d.texto));
     hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, 'Fuente: ' + textoFuente(fl)));
@@ -762,18 +813,129 @@ export async function renderRedactar(ctx) {
       return el('label', { class: 'sv-redactor-etiqueta' }, c.rotulo + ' ', caja, ' ', el('span', { class: 'sv-redactor-marca' + (c.confirmado ? ' sv-redactor-marca--ok' : '') }, c.confirmado ? 'confirmado' : 'sin confirmar'),
         sugerencia ? ' ' : null, sugerencia);
     })));
+    hijos.push(...bloqueVerificacion(fl, etiqueta, bt, foco));
     if (f.errorFila && f.errorFila.id === fl.id && f.editando !== fl.id) hijos.push(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto));
     if (f.editando !== fl.id) {
       const permitidas = decisiones();
+      const abierta = filaConHallazgoAbierto(fl);
       const acc = descartado ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')]
-        : [permitidas.includes('aceptar') ? bt('Aceptar', () => decidir([fl.id], 'aceptar', null, foco + '-Aceptar'), fl.estado === 'propuesto' ? 'sv-btn--primario' : 'sv-btn--secundario') : null,
+        : [permitidas.includes('aceptar') && !abierta ? bt('Aceptar', () => decidir([fl.id], 'aceptar', null, foco + '-Aceptar'), fl.estado === 'propuesto' ? 'sv-btn--primario' : 'sv-btn--secundario') : null,
           permitidas.includes('editar') ? bt('Editar', () => { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }) : null,
           permitidas.includes('descartar') ? bt('Descartar', () => decidir([fl.id], 'descartar', null, foco + '-Descartar'), 'sv-btn--discreto') : null,
-          permitidas.includes('fuera_alcance') ? bt('Fuera de alcance', () => decidir([fl.id], 'fuera_alcance', null, foco + '-Fuera'), 'sv-btn--discreto') : null,
+          permitidas.includes('fuera_alcance') && !abierta ? bt('Fuera de alcance', () => decidir([fl.id], 'fuera_alcance', null, foco + '-Fuera'), 'sv-btn--discreto') : null,
           ...(fl.estado !== 'propuesto' ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')] : [])].filter(Boolean);
       hijos.push(el('div', { class: 'sv-redactor-acciones' }, acc));
     }
     return el('article', { class: 'sv-redactor-req sv-redactor-req--' + fl.estado, dataset: { req: fl.id } }, hijos);
+  }
+
+  // Lo que la segunda lectura le dice a la persona de un ítem: la marca discreta, el hallazgo con sus salidas y la pregunta de una brecha.
+  // Todo sale con nodos de texto; los botones solo piden una salida y el servidor decide si vale.
+  function bloqueVerificacion(fl, etiqueta, bt, foco) {
+    const f = F();
+    const ev = estadoVerif(fl);
+    const q = preguntaDeBrecha(fl);
+    const out = [];
+    if (ev.hay) {
+      const partes = [el('span', { class: 'sv-pildora sv-pildora--' + ev.tono, dataset: { verif: fl.verif.v } }, ev.rotulo)];
+      if (ev.decision) partes.push(' ', el('span', { class: 'sv-sub', dataset: { verifDecision: '1' } }, ev.decision));
+      out.push(el('p', { class: 'sv-verif-marca-fila' }, partes));
+    }
+    const salidas = salidasDeParcial(fl);
+    if (salidas.length && fl.estado === 'propuesto') {
+      const botones = salidas.map((x) => bt(x.rotulo, () => {
+        if (x.salida === 'corregir') { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }
+        else if (x.salida === 'confirmar_fuente') { f.elegirFuente = f.elegirFuente === fl.id ? null : fl.id; pintar(foco + '-Confirmar'); }
+        else decidirVerif(fl, x.salida, null, foco + '-' + x.rotulo.split(' ')[0]);
+      }, x.salida === 'guardar_igual' || x.salida === 'quitar' ? 'sv-btn--discreto' : 'sv-btn--secundario'));
+      const elegir = salidas.find((x) => x.salida === 'confirmar_fuente');
+      out.push(el('div', { class: 'sv-verif-hallazgo', role: 'group', 'aria-label': 'Segunda lectura del' + etiqueta, dataset: { hallazgo: fl.verif.v } },
+        el('p', { class: 'sv-verif-motivo' }, ev.motivo),
+        fl.verif.v === 'parcial' ? el('p', { class: 'sv-sub' }, 'Lo marcado en el texto no se pudo respaldar con las fuentes que cita este ítem. Elegí qué hacer: ninguna opción cambia el texto por su cuenta.')
+          : el('p', { class: 'sv-sub' }, 'Este ítem no pasó por la segunda lectura. Podés verificarlo, quitarlo o dejarlo igual.'),
+        ev.desactualizado ? el('p', { class: 'sv-sub' }, 'El texto cambió después de la segunda lectura: por eso no se resalta nada.') : null,
+        el('div', { class: 'sv-redactor-acciones' }, botones),
+        elegir && f.elegirFuente === fl.id ? el('ul', { class: 'sv-redactor-lista sv-verif-fuentes', 'aria-label': 'Fuentes que se pueden agregar al' + etiqueta },
+          elegir.candidatas.map((c) => el('li', null, el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: S.ocupado, dataset: { foco: foco + '-fuente' },
+            'aria-label': 'Agregar la fuente ' + c.rotulo, on: { click: () => decidirVerif(fl, 'confirmar_fuente', c, foco + '-Confirmar') } }, c.rotulo)))) : null));
+    } else if (ev.hay && ev.motivo && ev.fuera) {
+      out.push(el('p', { class: 'sv-sub' }, 'La segunda lectura lo dejó fuera. ' + ev.motivo));
+    }
+    if (q && (fl.estado !== 'descartado' || q.resp)) {
+      out.push(el('div', { class: 'sv-verif-pregunta', role: 'group', 'aria-label': 'Pregunta sobre la brecha' + etiqueta, dataset: { pregunta: q.resp || 'abierta' } },
+        el('p', { class: 'sv-verif-pregunta__texto' }, q.texto),
+        q.abierta ? el('p', { class: 'sv-sub' }, 'Esta brecha la dedujo el sistema y ninguna fuente la declara. Hasta que respondas, no entra al documento.') : el('p', { class: 'sv-sub' }, q.nota),
+        el('div', { class: 'sv-redactor-acciones' }, q.opciones.map((o) => el('button', { type: 'button', class: 'sv-btn ' + (q.resp === o.valor ? 'sv-btn--primario' : 'sv-btn--secundario'),
+          'aria-pressed': q.resp === o.valor ? 'true' : 'false', disabled: S.ocupado, 'aria-label': o.rotulo + ': ' + q.texto,
+          dataset: { foco: 'req-' + fl.id + '-resp-' + o.valor, respuesta: o.valor }, on: { click: () => decidirVerif(fl, 'responder_' + o.valor, null, 'req-' + fl.id + '-resp-' + o.valor) } }, o.rotulo)))));
+    }
+    return out;
+  }
+
+  // El resumen de la segunda lectura y, si quedaron ítems sin verificar, cómo completarla (con el costo a la vista antes de gastar).
+  function panelVerificacion(rv) {
+    const f = F();
+    const e = f.verifEstim;
+    const hijos = [el('h3', { class: 'sv-redactor-grupo__titulo', id: 'sv-red-verif-t' }, 'Segunda lectura'),
+      el('p', { class: 'sv-sub' }, 'Terminada la redacción, el sistema vuelve a leer cada ítem contra las fuentes que cita y marca lo que no pudo respaldar. No cambia ningún texto: '
+        + 'vos decidís qué hacer con cada marca. Lo que dejó fuera queda a la vista y se puede recuperar.'),
+      el('ul', { class: 'sv-redactor-contadores', 'aria-label': 'Resultado de la segunda lectura' }, [['Respaldados', rv.sostenido, 'bien'], ['Para revisar', rv.parcial, rv.parcial ? 'atencion' : 'neutro'],
+        ['Dejados fuera', rv.fuera, 'neutro'], ['Sin verificar', rv.sinVerificar, rv.sinVerificar ? 'atencion' : 'neutro']]
+        .map(([k, n, tono]) => el('li', { class: 'sv-redactor-contador' }, el('span', { class: 'sv-pildora sv-pildora--' + tono }, String(n)), ' ' + k)))];
+    if (rv.sinVerificar > 0) {
+      hijos.push(el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { banner: 'sin-verificar' } },
+        el('p', null, rv.sinVerificar + (rv.sinVerificar === 1 ? ' ítem quedó sin verificar.' : ' ítems quedaron sin verificar.')),
+        rv.causas.length ? el('ul', { class: 'sv-redactor-lista' }, rv.causas.map((c) => el('li', null, c.n + ' · ' + c.texto))) : null,
+        rv.puedeVerificar
+          ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'verificar-estimar' }, disabled: S.ocupado, on: { click: estimarVerificacion } }, e ? 'Calcular de nuevo' : 'Verificar lo pendiente')
+          : el('p', { class: 'sv-sub' }, rv.habilitada ? 'Ahora no se puede pedir la segunda lectura. Cada ítem se puede quitar o dejar igual.' : 'La segunda lectura no está disponible en este servidor. Cada ítem se puede quitar o dejar igual.')));
+    }
+    if (e && rv.puedeVerificar) {
+      hijos.push(el('div', { class: 'sv-redactor-panel', dataset: { estimado: 'verificacion' } },
+        el('dl', { class: 'sv-redactor-datos' }, ...[['Ítems por verificar', String(e.items)], ['Costo estimado', formatoUsd(e.estimado_usd)], ['Máximo que se podría cobrar', formatoUsd(e.maximo_usd)],
+          ['Saldo del proyecto', formatoUsd(e.saldo_usd)]].flatMap(([k, v]) => [el('dt', null, k), el('dd', null, v)])),
+        e.alcanza === false ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, mensajeDeError('saldo_insuficiente', null, S.tipo)) : null,
+        el('p', { class: 'sv-redactor-maximo' }, 'Al confirmar autorizás un gasto de hasta ', el('strong', null, formatoUsd(e.maximo_usd)), ' en esta segunda lectura.'),
+        el('button', { type: 'button', class: 'sv-btn sv-btn--primario', dataset: { foco: 'verificar-confirmar' }, disabled: S.ocupado || e.alcanza === false, on: { click: verificarPendientes } },
+          'Confirmar máximo y verificar')));
+    }
+    return el('section', { class: 'sv-redactor-detalles sv-verif-panel', 'aria-labelledby': 'sv-red-verif-t' }, hijos);
+  }
+
+  // Lo que la segunda lectura dejó fuera (con su motivo y «Recuperar») y las brechas que quedaron en «no sé» (con la pregunta, para volver a responderla).
+  function panelesAparte() {
+    const f = F(), lista = f.prop.descartados2l || [];
+    const fuera = lista.filter((x) => x.verif && x.verif.fuera === true);
+    const sinConfirmar = lista.filter((x) => x.pregunta && x.pregunta.resp === 'no_se' && !(x.verif && x.verif.fuera));
+    const out = [];
+    const bt = (fl, texto, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'), disabled: S.ocupado, 'aria-label': texto + ': ' + fl.texto,
+      dataset: { foco: 'aparte-' + fl.id + '-' + texto.split(' ')[0] }, on: { click: fn } }, texto);
+    if (fuera.length) {
+      out.push(el('details', { class: 'sv-redactor-detalles sv-verif-aparte', dataset: { panel: 'descartados-2l' }, open: f.abrirAparte === 'fuera' },
+        el('summary', null, 'Descartados por la segunda lectura (' + fuera.length + ')'),
+        el('ul', { class: 'sv-redactor-lista' }, fuera.map((fl) => {
+          const ev = estadoVerif(fl);
+          return el('li', { dataset: { req: fl.id } },
+            el('p', { class: 'sv-redactor-req__texto' }, fl.texto),
+            el('p', { class: 'sv-sub' }, fl.verif.cascada_de ? 'Se descartó junto con el ítem del que depende.' : ev.motivo),
+            f.errorFila && f.errorFila.id === fl.id ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto) : null,
+            fl.verif.cascada_de ? null : bt(fl, 'Recuperar', () => { f.abrirAparte = 'fuera'; decidirVerif(fl, 'recuperar', null, 'aparte-' + fl.id + '-Recuperar'); }));
+        }))));
+    }
+    if (sinConfirmar.length) {
+      out.push(el('details', { class: 'sv-redactor-detalles sv-verif-aparte', dataset: { panel: 'brechas-sin-confirmar' }, open: f.abrirAparte === 'brechas' },
+        el('summary', null, 'Brechas sin confirmar (' + sinConfirmar.length + ')'),
+        el('p', { class: 'sv-sub' }, 'Estas brechas no entran al documento mientras no las confirmes. Podés volver a responder hasta guardar.'),
+        el('ul', { class: 'sv-redactor-lista' }, sinConfirmar.map((fl) => {
+          const q = preguntaDeBrecha(fl);
+          return el('li', { dataset: { req: fl.id } }, el('p', { class: 'sv-redactor-req__texto' }, fl.texto), el('p', { class: 'sv-verif-pregunta__texto' }, q.texto),
+            f.errorFila && f.errorFila.id === fl.id ? el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto) : null,
+            el('div', { class: 'sv-redactor-acciones' }, q.opciones.map((o) => el('button', { type: 'button', class: 'sv-btn ' + (q.resp === o.valor ? 'sv-btn--primario' : 'sv-btn--secundario'),
+              'aria-pressed': q.resp === o.valor ? 'true' : 'false', disabled: S.ocupado, 'aria-label': o.rotulo + ': ' + q.texto, dataset: { respuesta: o.valor, foco: 'aparte-' + fl.id + '-' + o.valor },
+              on: { click: () => { f.abrirAparte = 'brechas'; decidirVerif(fl, 'responder_' + o.valor, null, 'aparte-' + fl.id + '-' + o.valor); } } }, o.rotulo))));
+        }))));
+    }
+    return out;
   }
 
   function panelGuardar(cont, v) {

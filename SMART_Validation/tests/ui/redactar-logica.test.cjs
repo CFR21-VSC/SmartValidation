@@ -359,6 +359,77 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(L.resumenTanda({ tanda: 'T09', resultado: 'redactado', requisitos: 0, sin_aceptados: true, descartados: { tema: 2, cifra_sin_origen: 1 } }), 'T09: sin elementos aceptados (3 descartados)');
     assert.strictEqual(L.resumenTanda({ tanda: 'T09', resultado: 'redactado', requisitos: 0, sin_aceptados: false, descartados: {} }), 'T09: redactada (0 requisitos)');
   });
+  // ── segunda lectura ─────────────────────────────────────────────────────────────────────────────────────────
+  caso('partesResaltadas: un fragmento, varios, pisados, fuera de rango, invertidos y tipos raros', () => {
+    const t = 'Registra cada muestra con su código único';
+    assert.deepStrictEqual(L.partesResaltadas(t, [[9, 15]]), [{ texto: 'Registra ', resaltado: false }, { texto: 'cada m', resaltado: true }, { texto: 'uestra con su código único', resaltado: false }]);
+    assert.deepStrictEqual(L.partesResaltadas(t, [[0, 8], [30, 41]]).map((x) => x.resaltado), [true, false, true]);
+    assert.deepStrictEqual(L.partesResaltadas(t, [[2, 6], [4, 10]]).filter((x) => x.resaltado).map((x) => x.texto), [t.slice(2, 10)]);
+    assert.deepStrictEqual(L.partesResaltadas(t, [[2, 4], [4, 6]]).filter((x) => x.resaltado).map((x) => x.texto), [t.slice(2, 6)]);
+    for (const malo of [[[5, 500]], [[-1, 4]], [[6, 6]], [[8, 3]], [['a', 'b']], [[1.5, 3]], [[1]], null, undefined, 'x', [null]]) {
+      assert.deepStrictEqual(L.partesResaltadas(t, malo), [{ texto: t, resaltado: false }]);
+    }
+    assert.deepStrictEqual(L.partesResaltadas('', [[0, 1]]), [{ texto: '', resaltado: false }]);
+    assert.strictEqual(L.partesResaltadas(t, [[0, 3], [10, 20]]).map((x) => x.texto).join(''), t);
+  });
+  caso('estadoVerif: sostenido, parcial abierto, decidido, pendiente, fuera y sin segunda lectura', () => {
+    assert.strictEqual(L.estadoVerif({}).hay, false);
+    assert.strictEqual(L.estadoVerif({ verif: { v: 'sostenido', m: 'ninguno' } }).rotulo, 'Segunda lectura: sí');
+    const p = L.estadoVerif({ verif: { v: 'parcial', m: 'termino_de_otra_fuente', abierto: true, d: null } });
+    assert.strictEqual(p.abierto, true); assert.match(p.motivo, /otra fuente/);
+    const d = L.estadoVerif({ verif: { v: 'parcial', m: 'valor_distinto', abierto: false, d: { salida: 'guardar_igual', por: 'ana' } } });
+    assert.strictEqual(d.abierto, false); assert.strictEqual(d.decision, 'Se dejó igual, por ana.');
+    const s = L.estadoVerif({ verif: { v: 'sin_verificar', c: 'tope' } });
+    assert.strictEqual(s.sinVerificar, true); assert.match(s.motivo, /costo máximo/);
+    assert.strictEqual(L.estadoVerif({ verif: { v: 'no_sostenido', m: 'contradice_la_fuente', fuera: true } }).fuera, true);
+    assert.strictEqual(L.textoDecision({ salida: 'inventada', por: 'x' }), '');
+  });
+  caso('textoMotivo y textoCausa: frases en español sin jerga interna ni la palabra IA', () => {
+    for (const m of ['termino_de_otra_fuente', 'juicio_o_generalizacion', 'ausencia_o_exclusividad', 'valor_distinto', 'contradice_la_fuente', 'otro', undefined]) {
+      const t = L.textoMotivo(m);
+      assert.ok(t.length > 20 && !/\bIA\b|modelo|verificador|Claude|sonnet/i.test(t), String(m));
+    }
+    for (const c of ['tope', 'error_proveedor', 'respuesta_invalida', 'no_juzgable', 'apagado', 'sin_consentimiento', 'fuentes_cambiaron', 'sin_reserva', 'lote_invalido', 'x']) {
+      assert.ok(!/\bIA\b|modelo|verificador|proveedor/i.test(L.textoCausa(c)), c);
+    }
+  });
+  caso('salidasDeParcial: un parcial siempre tiene salida; confirmar solo si el servidor trae candidatas; sin decision previa', () => {
+    const base = { verif: { v: 'parcial', m: 'valor_distinto', abierto: true, d: null, candidatas: [] } };
+    assert.deepStrictEqual(L.salidasDeParcial(base).map((x) => x.salida), ['corregir', 'quitar', 'guardar_igual']);
+    const con = { verif: { ...base.verif, candidatas: [{ tipo: 'manual', ref: 'd:i1', rotulo: 'MAN-1: Registro' }] } };
+    assert.deepStrictEqual(L.salidasDeParcial(con).map((x) => x.salida), ['confirmar_fuente', 'corregir', 'quitar', 'guardar_igual']);
+    assert.strictEqual(L.salidasDeParcial(con)[0].candidatas.length, 1);
+    assert.deepStrictEqual(L.salidasDeParcial({ verif: { v: 'sin_verificar', c: 'tope', abierto: false, d: null } }).map((x) => x.salida), ['quitar', 'guardar_igual']);
+    assert.deepStrictEqual(L.salidasDeParcial({ verif: { ...base.verif, abierto: false, d: { salida: 'quitar' } } }), []);
+    assert.deepStrictEqual(L.salidasDeParcial({ verif: { v: 'sostenido' } }), []);
+    assert.deepStrictEqual(L.salidasDeParcial({}), []);
+  });
+  caso('preguntaDeBrecha: abierta, respondida y sin pregunta', () => {
+    assert.strictEqual(L.preguntaDeBrecha({ clase: 'funcion' }), null);
+    const q = L.preguntaDeBrecha({ campos: { titulo: 'Respaldo sin evidencia' }, pregunta: { resp: null, abierta: true } });
+    assert.strictEqual(q.abierta, true); assert.strictEqual(q.texto, '¿El sistema tiene resuelto «Respaldo sin evidencia»?'); assert.deepStrictEqual(q.opciones.map((o) => o.valor), ['si', 'no', 'no_se']);
+    assert.strictEqual(L.preguntaDeBrecha({ texto: 'X', pregunta: { resp: 'no_se' } }).abierta, false);
+    assert.match(L.preguntaDeBrecha({ texto: 'X', pregunta: { resp: 'no_se' } }).nota, /queda fuera/);
+    assert.strictEqual(L.preguntaDeBrecha({ texto: 'X', pregunta: { resp: 'raro' } }).abierta, true);
+    assert.strictEqual(L.filaConHallazgoAbierto({ verif: { v: 'parcial', abierto: true } }), true);
+    assert.strictEqual(L.filaConHallazgoAbierto({ pregunta: { resp: null }, texto: 'x' }), true);
+    assert.strictEqual(L.filaConHallazgoAbierto({ pregunta: { resp: 'no' }, texto: 'x' }), false);
+    assert.strictEqual(L.filaEnPanelAparte({ estado: 'descartado', verif: { fuera: true } }), true);
+    assert.strictEqual(L.filaEnPanelAparte({ estado: 'descartado', pregunta: { resp: 'no_se' } }), true);
+    assert.strictEqual(L.filaEnPanelAparte({ estado: 'descartado', pregunta: { resp: 'si' } }), false);
+    assert.strictEqual(L.filaEnPanelAparte({ estado: 'propuesto', verif: { fuera: true } }), false);
+  });
+  caso('resumenVerificacion y los hallazgos verif_* de la autoverificacion', () => {
+    assert.strictEqual(L.resumenVerificacion(null), null); assert.strictEqual(L.resumenVerificacion({ activa: false }), null);
+    const r = L.resumenVerificacion({ activa: true, sin_verificar: 3, por_verificar: 3, puede_verificar: true, habilitada: true, parcial: -1, ultima: { causas: { error_proveedor: 3, rara: 2 } } });
+    assert.strictEqual(r.sinVerificar, 3); assert.strictEqual(r.parcial, 0); assert.strictEqual(r.puedeVerificar, true); assert.deepStrictEqual(r.causas, [{ texto: 'El servicio no respondió.', n: 3 }]);
+    for (const c of ['verif_parcial', 'verif_no_sostenido', 'verif_sin_verificar']) {
+      const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'a'.repeat(32) });
+      assert.notStrictEqual(t, 'una inconsistencia'); assert.ok(!t.includes('aaaa') && !/\bIA\b/.test(t));
+    }
+    assert.match(L.mensajeDeError('verif_pendiente', null, 'HLRA'), /segunda lectura/);
+    assert.match(L.mensajeDeError('ya_decidido', null, 'HLRA'), /ya se decidió/);
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

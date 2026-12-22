@@ -85,3 +85,13 @@
 .sv-redactar-doc__cab { display: flex; align-items: center; gap: var(--sv-e-2); }
 .sv-redactar-encabezado { display: flex; align-items: center; gap: 44px; }
 .sv-redactar-encabezado .sv-redactor__subtitulo { margin: 0; }
+
+/* Segunda lectura de los ítems: marca discreta, fragmento resaltado, hallazgo con sus salidas, pregunta de una brecha y paneles aparte */
+.sv-verif-marca { background: var(--sv-atencion-fondo); color: var(--sv-texto); border-bottom: 2px solid var(--sv-dorado); padding: 0 2px; }
+.sv-verif-marca-fila { margin: var(--sv-e-1) 0; }
+.sv-verif-hallazgo, .sv-verif-pregunta { margin: var(--sv-e-2) 0; padding: var(--sv-e-2) var(--sv-e-3); border-left: 4px solid var(--sv-dorado); background: var(--sv-atencion-fondo); border-radius: var(--sv-radio); }
+.sv-verif-hallazgo p, .sv-verif-pregunta p { margin: var(--sv-e-1) 0; overflow-wrap: anywhere; }
+.sv-verif-pregunta__texto { font-weight: 600; }
+.sv-verif-fuentes { list-style: none; padding: 0; margin: var(--sv-e-2) 0 0; display: flex; flex-direction: column; gap: var(--sv-e-1); }
+.sv-verif-panel, .sv-verif-aparte { margin-top: var(--sv-e-3); }
+.sv-verif-aparte li { list-style: none; margin: var(--sv-e-2) 0; padding-bottom: var(--sv-e-2); border-bottom: 1px solid var(--sv-linea); }

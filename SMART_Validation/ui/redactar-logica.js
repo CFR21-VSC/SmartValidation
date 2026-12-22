@@ -52,12 +52,16 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   origen_en_punto_abierto: 'una fuente que un punto abierto da por contradictoria y que además respalda un requisito',
   proceso_no_incluido_citado: 'una cita a un proceso que no está incluido en este documento', transversal_sin_paso_de_proceso: 'una función de varios procesos que no cita un paso de cada uno',
   paso_de_otro_proceso: 'una cita a un paso de un proceso que no usa esa función', proceso_sin_requisitos: 'un proceso incluido sin ningún requisito',
-  proceso_no_reflejado: 'un proceso incluido que no aparece en el documento'
+  proceso_no_reflejado: 'un proceso incluido que no aparece en el documento',
+  verif_parcial: 'un ítem aceptado con una parte que la segunda lectura no pudo respaldar y que nadie decidió',
+  verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
+  verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura'
 });
 export function textoHallazgoAutoverificacion(h) {
   if (!h || typeof h !== 'object' || typeof h.codigo !== 'string') return '';
   let t = Object.hasOwn(HALLAZGOS_AUTOVERIFICACION, h.codigo) ? HALLAZGOS_AUTOVERIFICACION[h.codigo]
     : /^(?:afirmacion_|total_|resumen_|frs_generados|ratio_|pendientes_|interfaces_|brechas_|iro_|filas_de_|documento_base|celda_)/.test(h.codigo) ? 'una cifra o dato que no coincide con el recuento real' : 'una inconsistencia';
+  if (/^verif_/.test(h.codigo)) return t;       // el «dónde» de estos hallazgos es el id interno de un ítem: no le dice nada a la persona
   if (typeof h.donde === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}$/.test(h.donde) && h.donde !== '0') t += ' (' + (/^\d+(?:\.\d+)?$/.test(h.donde) ? 'sección ' : '') + h.donde + ')';
   return t;
 }
@@ -677,6 +681,14 @@ const ERRORES = (doc, u) => ({
   ya_guardado: 'El ' + doc + ' de este trabajo ya se guardó.',
   en_marcha: 'El trabajo todavía está en marcha.',
   no_listo: 'Solo se guarda un trabajo que terminó de redactarse.',
+  verif_pendiente: 'Primero resolvé la segunda lectura de este ítem, o respondé su pregunta, y recién después aceptalo.',
+  ya_decidido: 'Este ítem ya se decidió. Recargá la propuesta para ver el estado actual.',
+  sin_verificacion: 'Este ítem no tiene un resultado de la segunda lectura para decidir.',
+  sin_pregunta: 'Este ítem no tiene una pregunta para responder.',
+  no_recuperable: 'Este ítem no se puede recuperar.',
+  nada_que_verificar: 'No quedan ítems pendientes de segunda lectura.',
+  verificacion_apagada: 'La segunda lectura no está habilitada en este servidor.',
+  origen: 'La fuente elegida no es válida para este ítem.',
   faltan_confirmaciones: 'Falta decidir o confirmar algunos datos de la propuesta.',
   total_distinto: 'La cantidad de ' + u + ' cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.',
   urs_aprobado: 'El URS está aprobado y no se puede modificar.',
@@ -783,4 +795,112 @@ export function mensajeDeErrorApi(e, tipo, camposItem, camposDoc) {
     m += ' Nuevo máximo: ' + formatoUsd(d.estimado.maximo_usd) + '.';
   }
   return m;
+}
+
+
+// ── segunda lectura de los ítems ─────────────────────────────────────────────────────────────────────────────────
+// El servidor manda el veredicto de cada ítem en `fila.verif` y la pregunta de una brecha en `fila.pregunta`; acá solo se lo traduce a lo que
+// se ve. Nada de esto nombra modelos ni reglas internas: se le dice a la persona «segunda lectura».
+const MOTIVOS_VERIF = Object.freeze({
+  termino_de_otra_fuente: 'Menciona algo que figura en otra fuente y no en las que cita este ítem.',
+  juicio_o_generalizacion: 'Afirma un juicio o generaliza más de lo que dicen las fuentes.',
+  ausencia_o_exclusividad: 'Afirma que algo falta o que es exclusivo, y las fuentes no lo dicen así.',
+  valor_distinto: 'Trae un valor que no coincide con el de la fuente.',
+  contradice_la_fuente: 'Dice algo que contradice a la fuente.'
+});
+export function textoMotivo(motivo) {
+  return typeof motivo === 'string' && Object.hasOwn(MOTIVOS_VERIF, motivo) ? MOTIVOS_VERIF[motivo] : 'La segunda lectura no pudo respaldar este ítem con las fuentes que cita.';
+}
+const CAUSAS_VERIF = Object.freeze({
+  tope: 'No alcanzó el costo máximo confirmado.', error_proveedor: 'El servicio no respondió.', respuesta_invalida: 'La respuesta no tuvo el formato esperado.',
+  no_juzgable: 'No se pudo juzgar con las fuentes que cita.', apagado: 'La segunda lectura se apagó mientras se hacía.', sin_consentimiento: 'Faltaba el consentimiento del proyecto.',
+  fuentes_cambiaron: 'Las fuentes cambiaron mientras tanto.', sin_reserva: 'No se pudo reservar el costo.', lote_invalido: 'El ítem o sus fuentes son demasiado largos para la segunda lectura.'
+});
+export function textoCausa(causa) {
+  return typeof causa === 'string' && Object.hasOwn(CAUSAS_VERIF, causa) ? CAUSAS_VERIF[causa] : 'No se pudo hacer la segunda lectura de este ítem.';
+}
+const DECISIONES_VERIF = Object.freeze({ guardar_igual: 'Se dejó igual', confirmar_fuente: 'Se confirmó con la fuente', quitar: 'Se quitó', recuperado: 'Se recuperó', corregido: 'Se corrigió el texto', quitado: 'Se quitó' });
+export function textoDecision(d) {
+  if (!d || typeof d !== 'object' || typeof d.salida !== 'string' || !Object.hasOwn(DECISIONES_VERIF, d.salida)) return '';
+  return DECISIONES_VERIF[d.salida] + (typeof d.por === 'string' && d.por.length <= 80 ? ', por ' + d.por : '') + '.';
+}
+
+// El texto en partes, con lo que marcó la segunda lectura resaltado. Los desplazamientos son sobre ese mismo texto; los que no valen
+// (fuera de rango, invertidos o con tipo raro) se ignoran y los que se pisan se unen. Sin nada válido, una sola parte sin resaltar.
+export function partesResaltadas(texto, desplazamientos) {
+  const t = typeof texto === 'string' ? texto : '';
+  const validos = (Array.isArray(desplazamientos) ? desplazamientos : [])
+    .filter((d) => Array.isArray(d) && d.length === 2 && d.every((n) => Number.isInteger(n)) && d[0] >= 0 && d[0] < d[1] && d[1] <= t.length)
+    .map((d) => [d[0], d[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const unidos = [];
+  for (const d of validos) {
+    const ult = unidos[unidos.length - 1];
+    if (ult && d[0] <= ult[1]) ult[1] = Math.max(ult[1], d[1]); else unidos.push(d);
+  }
+  const partes = [];
+  let pos = 0;
+  for (const [i, f] of unidos) {
+    if (i > pos) partes.push({ texto: t.slice(pos, i), resaltado: false });
+    partes.push({ texto: t.slice(i, f), resaltado: true });
+    pos = f;
+  }
+  if (pos < t.length || !partes.length) partes.push({ texto: t.slice(pos), resaltado: false });
+  return partes;
+}
+
+// Lo que se muestra de la segunda lectura de un ítem: {hay, rotulo, tono, abierto, sinVerificar, decision, fuera, desactualizado, motivo}.
+export function estadoVerif(fila) {
+  const v = fila && typeof fila.verif === 'object' && fila.verif ? fila.verif : null;
+  if (!v || typeof v.v !== 'string') return { hay: false, rotulo: '', tono: 'neutro', abierto: false, sinVerificar: false, decision: '', fuera: false, desactualizado: false, motivo: '' };
+  const decision = textoDecision(v.d);
+  const abierto = v.abierto === true && !v.d;
+  const sinVerificar = v.v === 'sin_verificar';
+  let rotulo, tono;
+  if (v.fuera) { rotulo = 'Segunda lectura: lo dejó fuera'; tono = 'atencion'; }
+  else if (sinVerificar) { rotulo = 'Segunda lectura: pendiente'; tono = 'atencion'; }
+  else if (v.v === 'sostenido') { rotulo = 'Segunda lectura: sí'; tono = 'bien'; }
+  else if (v.d) { rotulo = 'Segunda lectura: decidido'; tono = 'neutro'; }
+  else { rotulo = 'Segunda lectura: para revisar'; tono = 'atencion'; }
+  return { hay: true, rotulo, tono, abierto, sinVerificar, decision, fuera: v.fuera === true, desactualizado: v.desactualizado === true,
+    motivo: sinVerificar ? textoCausa(v.c) : (v.v === 'sostenido' ? '' : textoMotivo(v.m)) };
+}
+
+// Las salidas de un ítem con un hallazgo abierto (siempre hay al menos una): confirmar con una fuente que calculó el servidor (si la hay),
+// corregir el texto, quitarlo o dejarlo igual. Un ítem sin verificar no tiene «confirmar» ni «corregir» sobre un fragmento: solo quitar o dejar igual.
+export function salidasDeParcial(fila) {
+  const e = estadoVerif(fila);
+  if (!e.hay || !e.abierto && !e.sinVerificar || (fila.verif.d)) return [];
+  const salidas = [];
+  const cand = Array.isArray(fila.verif.candidatas) ? fila.verif.candidatas.filter((c) => c && typeof c.tipo === 'string' && typeof c.ref === 'string' && typeof c.rotulo === 'string') : [];
+  if (fila.verif.v === 'parcial' && cand.length) salidas.push({ salida: 'confirmar_fuente', rotulo: 'Confirmar con la fuente…', candidatas: cand.slice(0, 3) });
+  if (fila.verif.v === 'parcial') salidas.push({ salida: 'corregir', rotulo: 'Corregir' });
+  salidas.push({ salida: 'quitar', rotulo: 'Quitar' }, { salida: 'guardar_igual', rotulo: 'Guardar igual' });
+  return salidas;
+}
+
+// La pregunta de una brecha que deduce el sistema y las fuentes no declaran: {abierta, resp, texto, opciones}. null si el ítem no la tiene.
+export function preguntaDeBrecha(fila) {
+  const p = fila && typeof fila.pregunta === 'object' && fila.pregunta ? fila.pregunta : null;
+  if (!p) return null;
+  const titulo = fila.campos && typeof fila.campos.titulo === 'string' && fila.campos.titulo ? fila.campos.titulo : fila.texto;
+  const resp = ['si', 'no', 'no_se'].includes(p.resp) ? p.resp : null;
+  return { abierta: resp === null, resp, texto: '¿El sistema tiene resuelto «' + String(titulo || 'esto').slice(0, 160) + '»?',
+    opciones: [{ valor: 'si', rotulo: 'Sí' }, { valor: 'no', rotulo: 'No' }, { valor: 'no_se', rotulo: 'No sé' }],
+    nota: resp === 'si' ? 'Respondiste que ya está resuelto: no entra al documento.' : resp === 'no' ? 'Respondiste que no está resuelto: la brecha entra al documento si la aceptás.'
+      : resp === 'no_se' ? 'Dijiste que no sabés: queda fuera del documento hasta que lo confirmes.' : '' };
+}
+
+// ¿Tiene algo que resolver antes de aceptarse? (un hallazgo sin decisión o una pregunta sin responder). El servidor lo exige igual.
+export const filaConHallazgoAbierto = (fila) => estadoVerif(fila).abierto || (preguntaDeBrecha(fila) || {}).abierta === true;
+// ¿Se muestra en un panel aparte y no en su grupo? (lo dejó fuera la segunda lectura o la brecha quedó en «no sé»)
+export const filaEnPanelAparte = (fila) => !!fila && fila.estado === 'descartado' && ((fila.verif && fila.verif.fuera === true) || (fila.pregunta && fila.pregunta.resp === 'no_se'));
+
+// El resumen que manda el servidor (`verificacion`), solo con enteros no negativos; null si el trabajo no tiene segunda lectura.
+export function resumenVerificacion(v) {
+  if (!v || typeof v !== 'object' || v.activa !== true) return null;
+  const n = (k) => (Number.isInteger(v[k]) && v[k] >= 0 ? v[k] : 0);
+  const ultima = v.ultima && typeof v.ultima === 'object' ? v.ultima : null;
+  return { sostenido: n('sostenido'), parcial: n('parcial'), noSostenido: n('no_sostenido'), sinVerificar: n('sin_verificar'), fuera: n('fuera'), cascada: n('cascada'),
+    preguntas: n('preguntas'), sinConfirmar: n('sin_confirmar'), abiertos: n('abiertos'), porVerificar: n('por_verificar'), puedeVerificar: v.puede_verificar === true,
+    habilitada: v.habilitada === true, causas: ultima && ultima.causas && typeof ultima.causas === 'object' ? Object.entries(ultima.causas).filter(([c, k]) => Object.hasOwn(CAUSAS_VERIF, c) && Number.isInteger(k) && k > 0).map(([c, k]) => ({ texto: textoCausa(c), n: k })) : [] };
 }

@@ -23,7 +23,7 @@ async function memoriaLibreGb() {
   } catch (_) { return 99; }
 }
 const envServidor = (guion, extra) => ({ AGENTES_HABILITADOS: '1', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
-  AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', ...extra });
+  AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', VERIFICADOR_HABILITADO: '0', ...extra });      // la segunda lectura apagada: esta prueba ve la pantalla de siempre
 const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PU, PH, PX, PF, PG, PS] }, { u: 'adm2', d: 'Otro administrador', role: 'admin', projects: [PU, PH, PX, PF, PG, PS] }];   // una sola sesión por usuario
 const proyectos = [[PU, 'Planilla de estabilidad', 'LAB-014'], [PH, 'Sistema de muestras', 'LAB-015'], [PX, 'Sistema con HLRA', 'LAB-016'], [PF, 'Sistema de requisitos', 'LAB-017'], [PG, 'Planilla simple', 'LAB-018'], [PS, 'Sistema sin URS', 'LAB-019']];
 const ir = async (p, base, pid, doc) => { await p.goto('about:blank'); await p.goto(base + '/#proyecto/' + pid + '/redactar' + (doc ? '?doc=' + doc : ''), { waitUntil: 'domcontentloaded' }); };
