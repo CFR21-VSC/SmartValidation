@@ -91,3 +91,14 @@ def test_un_vsr_sellado_en_omega_tambien_cierra_estas_escrituras(entorno_firmas)
     r = _llamar(s, pid, "involucrados")
     assert r.status_code == 503, r.text
     f.reset()
+
+
+def test_un_proyecto_cerrado_no_confirma_dictamenes_ni_envia_documentos_a_firmas(srv):
+    pid = proyecto(srv)
+    assert put(srv, pid, "URS", contrato("URS-DOC")).status_code == 200
+    _sql(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    r = requests.post(f"{srv.base}/api/projects/{pid}/dictamenes/PROT-1", json={"estado": "aprobado"}, timeout=10)
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    r = requests.post(f"{srv.base}/api/projects/{pid}/documents/URS/send-to-firmas", json={}, timeout=10)
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert _fila(srv, pid)["status"] == "closed"

@@ -7325,6 +7325,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "confirmar_dictamen", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         if not _dictamen.id_protocolo_valido(protocol_id):
             return self._send_json(400, {"ok": False, "error": "Protocolo inválido"})
         body = self._read_json_body(max_bytes=8192)
@@ -9626,6 +9628,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
         db = _get_db()
         if not self._exigir(db, user, "enviar_a_firmas", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
