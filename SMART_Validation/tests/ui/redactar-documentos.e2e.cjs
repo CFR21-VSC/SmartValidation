@@ -237,7 +237,7 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await filaConc.locator('textarea').fill('Muy corto');
     await filaConc.locator('button:has-text("Guardar texto")').click();
     ok(/entre 60 y 600 caracteres/.test(await filaConc.locator('[role="alert"]').innerText()), 'HLRA: un texto demasiado corto se rechaza con un mensaje claro');
-    await filaConc.locator('textarea').fill('El sistema es viable de validar con un enfoque proporcional al riesgo, porque sus funciones críticas se verifican y la brecha del respaldo se compensa con un control documentado.');
+    await filaConc.locator('textarea').fill('El sistema se valida con un enfoque proporcional al riesgo, porque sus funciones críticas se verifican y la brecha del respaldo se compensa con un control documentado.');
     await filaConc.locator('button:has-text("Guardar texto")').click();
     await filaConc.locator('.sv-pildora:has-text("Editado")').waitFor({ timeout: 15000 });
     ok(/Editado y aceptado/.test(await filaConc.innerText()) && /enfoque proporcional al riesgo, porque/.test(await filaConc.innerText()), 'HLRA: la conclusión se edita y queda aceptada');
@@ -250,9 +250,8 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => !/falta confirmar «Severidad \(S\)»/.test((document.querySelector('.sv-redactor-motivos') || { textContent: '' }).textContent), null, { timeout: 15000 });
     const m2 = await p.locator('.sv-redactor-motivos').innerText();
-    ok(/Protocolo, informe y reporte de PQ/.test(m2) && /Especificación de diseño/.test(m2), 'HLRA: confirmar lo sugerido deja pendientes solo los juicios de PQ y DS, que no traen sugerencia');
-    ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: sigue bloqueado hasta que se elijan los juicios');
-    await p.locator('select[aria-label="Protocolo, informe y reporte de PQ"]').selectOption('No aplica');
+    ok(!/Protocolo, informe y reporte de PQ/.test(m2) && /Especificación de diseño/.test(m2), 'HLRA: confirmar lo sugerido deja pendiente solo el juicio de DS (el PPQ ya es Obligatorio por defecto en GAMP 4), que no trae sugerencia');
+    ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: sigue bloqueado hasta que se elija el juicio');
     await p.locator('select[aria-label="Especificación de diseño (DS)"]').selectOption('Opcional');
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar HLRA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
