@@ -716,8 +716,8 @@ window._vsHandleDocsPull = function (pid, rep) {
 function _vsMotivoTexto(reason) {
     switch (reason) {
         case 'aprobado': return 'Está aprobado y sellado en Omega. No se puede modificar.';
-        case 'proyecto_cerrado_datos': return 'El proyecto está cerrado: el servidor no reabre ni cambia sus datos, y estos últimos cambios no se guardaron. Una corrección va por adenda (un documento nuevo).';
-        case 'proyecto_cerrado': return 'El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo).';
+        case 'proyecto_cerrado_datos': return 'El proyecto está cerrado y no admite cambios: lo último que cambiaste en esta pantalla no se guardó en el servidor. La corrección se documenta por adenda, fuera de este proyecto.';
+        case 'proyecto_cerrado': return 'El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto.';
         case 'too_large': return 'Es demasiado grande para el servidor.';
         case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
         case 'invalid_code': return 'El código del documento no es válido.';
@@ -12448,7 +12448,7 @@ function reopenProtocol(protocolId) {
         return;
     }
     if (projectData && projectData.finalized) {
-        showNotification('No se puede reabrir un protocolo con el proyecto finalizado. Reabrí el proyecto primero.', 'error');
+        showNotification('No se puede reabrir un protocolo: el proyecto está finalizado y no admite cambios.', 'error');
         return;
     }
     protocol.finalized = false;

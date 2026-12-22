@@ -976,7 +976,7 @@ def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str, existe=No
     segundo plano y la persona pudo finalizar antes). Reemplazar (True) o agregar una no referenciada se rechaza."""
     cid = str(compound_id)[:300]
     if estado["proyecto"]:
-        msg = "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia. Reabrilo primero."
+        msg = "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia."
     else:
         tid = _evidencia_test_id(proj_id, cid)
         if tid is None or tid not in estado["pruebas"]:
@@ -3765,7 +3765,7 @@ def _doc_write(db, proj_id: str, doc_type: str, payload, *, code=None, expected_
         cierre = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
         if cierre is not None:
             return _doc_err(_red_bloqueo.ESTADO_HTTP[cierre], cierre,
-                            "El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo)."
+                            "El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto."
                             if cierre == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(cierre))
         return _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, username, ip, source,
                                 requested_status, action)
@@ -5855,7 +5855,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
     def _send_json_cierre(self, codigo):
         return self._send_json(_red_bloqueo.ESTADO_HTTP[codigo], {
             "ok": False, "reason": codigo,
-            "error": "El proyecto está cerrado: no se reabre ni se cambian sus datos. Una corrección va por adenda."
+            "error": "El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto."
             if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
 
     def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False, salvo_snapshot=False):
@@ -6665,7 +6665,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         estado = _estado_finalizado(db, proj_id)
         if estado["proyecto"] or estado["pruebas"]:
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": (
-                "El proyecto está finalizado: no se puede borrar su evidencia. Reabrilo primero." if estado["proyecto"]
+                "El proyecto está finalizado: no se puede borrar su evidencia." if estado["proyecto"]
                 else "Hay pruebas finalizadas: no se puede borrar toda la evidencia. Reabrí esas pruebas primero.")})
         n_img = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE project_id=?", (proj_id,)).fetchone()["n"]
         n_ej = db.execute("SELECT COUNT(*) AS n FROM test_executions WHERE project_id=?", (proj_id,)).fetchone()["n"]
