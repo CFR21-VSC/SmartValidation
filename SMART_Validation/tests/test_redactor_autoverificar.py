@@ -802,3 +802,30 @@ def test_punto_abierto_cuyas_fuentes_no_comparten_el_tema_es_hallazgo_con_salida
         hs, _ = av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"] + [punto],
                              ids=c["ids"], documentos=c["documentos"], confirmaciones={})
         assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "punto_sin_tema_comun"] == esperado
+
+
+def _hlra_con_brecha(texto):
+    import test_redactor_hlra_documento as th
+    its = th.items_base(1)
+    for it in its:
+        if it["clase"] == "brecha":
+            it["texto"] = texto
+    return H.caso_hlra(its)["documento"]
+
+
+def test_requisito_que_pide_lo_que_una_brecha_del_hlra_guardado_dice_que_falta_es_carencia_sin_marcar(monkeypatch):
+    from agentes import redactor_urs_modelo as um
+    monkeypatch.setattr(um, "_texto_del_origen", lambda o, p: "El alta se hace con un formulario del sistema.")
+    texto = "registrar cada cambio de configuración del sistema"
+
+    def correr(hlra, marcado=False):
+        c = _urs_con_carencia(marcado, texto)
+        return av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"],
+                            ids=c["ids"], documentos={"HLRA": hlra}, confirmaciones={})
+    hs, fx = correr(_hlra_con_brecha("El manual no describe un registro de los cambios de configuración del sistema."))
+    assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "carencia_sin_marcar"] == [("carencia_sin_marcar", "URS-001")]
+    assert fx[("carencia_sin_marcar", "URS-001")]["a"] == "marcar como carencia"
+    sin, _ = correr(_hlra_con_brecha("El manual y el procedimiento no coinciden en la frecuencia del respaldo."))
+    assert "carencia_sin_marcar" not in {h["codigo"] for h in sin}
+    marcado, _ = correr(_hlra_con_brecha("El manual no describe un registro de los cambios de configuración del sistema."), marcado=True)
+    assert "carencia_sin_marcar" not in {h["codigo"] for h in marcado}

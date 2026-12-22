@@ -108,8 +108,19 @@ def _ya_marcada(ctx, ident):
     return any(i == ident and len(f) > 1 and _af.FRASE_CARENCIA in g._texto_celda(f[1]) for i, f, _fu, _s in filas_req(ctx))
 
 
+def _descripciones_de_brechas(ctx) -> str:
+    """El texto de las brechas del HLRA guardado: el documento no guarda los origenes de cada brecha, asi que se compara por lo que dicen."""
+    hlra = (ctx.get("documentos") or {}).get("HLRA")
+    textos = []
+    for s in (hlra.get("secciones") or []) if isinstance(hlra, dict) else []:
+        if isinstance(s, dict) and s.get("tipo") == "tarjeta-gap" and isinstance(s.get("descripcion"), str):
+            textos.append(s["descripcion"])
+    return " ".join(textos)
+
+
 def carencias(ctx):
-    out = _af.hallazgos_de_carencias(ctx, _base_de_item, _ya_marcada)
+    brechas = _descripciones_de_brechas(ctx)
+    out = _af.hallazgos_de_carencias(ctx, lambda it, pq: _base_de_item(it, pq) + " " + brechas, _ya_marcada)
     for codigo, ident in out:
         for i, f, _fu, _s in filas_req(ctx):
             if i == ident:

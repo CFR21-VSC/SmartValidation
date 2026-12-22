@@ -165,7 +165,7 @@ def hallazgos_de_controles(ctx, base_de) -> list:
 CODIGO_CARENCIA = "carencia_sin_marcar"
 FRASE_CARENCIA = "Surge de una carencia documentada"
 _RE_AUSENCIA = re.compile(r"\b(?:no\s+(?:tiene|tienen|posee|poseen|hay|existe|existen|cuenta\s+con|se\s+(?:conserva|conservan|cifra|cifran|registra|registran|"
-                          r"guarda|guardan|almacena|almacenan))|sin|carece\w*\s+de|falta\w*\s+de|ausencia\s+de)\b")
+                          r"guarda|guardan|almacena|almacenan))|no\s+(?:describe|describen|documenta|documentan|define|definen|especifica|especifican|menciona|mencionan|incluye|incluyen)|sin|carece\w*\s+de|falta\w*\s+de|ausencia\s+de)\b")
 _RE_NEGATIVO = re.compile(r"\b(?:no|sin|nunca|evitar|impedir|prohibir)\b|impid\w*|imped\w*|prohib\w*|restring\w*|bloque(?!s?\b)\w*")
 
 
