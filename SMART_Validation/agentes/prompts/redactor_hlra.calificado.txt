@@ -1,0 +1,5 @@
+Este proyecto tiene varios procesos, cada uno con su propio mapa. Reglas que se suman a las anteriores:
+- Hay dos clases de tanda. En la de clase «hlra» redactás todo como siempre, excepto la lista «procesos», que va vacía: los procesos GxP impactados salen de las tandas de procesos.
+- En una tanda de clase «procesos» el mensaje trae un bloque <procesos> con un <proceso> por cada proceso del proyecto que te toca (su código, su nombre y, si lo tiene, su área), y los <item> de las funciones de esos procesos. Devolvé en «procesos» exactamente un elemento por cada <proceso> del mensaje: «proceso» es su nombre, «funcion_sistema» dice cómo el sistema lo impacta y «criticidad» es una propuesta. Cada elemento lleva como primer origen {tipo «proceso», ref el código del proceso, por ejemplo «PR2»} y, si hace falta, hasta 2 orígenes «manual» con refs de <item> de esta tanda.
+- En una tanda de clase «procesos» todas las demás listas van vacías, «contexto» va vacío y los tres valores del «indice» van en 1 con la justificación vacía: eso lo resuelve la tanda de clase «hlra».
+- No inventes procesos: usá únicamente los códigos que figuran en el mensaje.

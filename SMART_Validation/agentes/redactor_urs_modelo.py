@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.7"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.1", "R-URS-VER-0.8"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -33,6 +33,7 @@ PALABRAS_VACIAS = frozenset(("el", "la", "los", "las", "un", "una", "unos", "una
 _EPS = 1e-9
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_urs.sistema.txt")
+_RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_urs.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|grupos|fuente|item|cita|paso|ficha|hlra|funcion|gap|vp|limitacion|existente)\b",
                           re.IGNORECASE)
 _CLAVES_SALIDA = frozenset(("requisitos",))
@@ -65,7 +66,14 @@ def texto_sistema() -> str:
         return f.read().rstrip("\n")
 
 
+def texto_sistema_calificado() -> str:
+    """Lo que se suma a las instrucciones cuando el proyecto tiene varios procesos."""
+    with open(_RUTA_PROMPT_Q, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
 def huella_instrucciones() -> str:
+    """Solo las instrucciones de siempre (lo que el modelo ve con un proceso); el apartado de varios procesos va en la verificacion."""
     return versiones.huella_texto(texto_sistema())
 
 
@@ -73,7 +81,7 @@ def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([TEXTO_MIN, TEXTO_MAX, ORIGENES_MIN, ORIGENES_MAX, SIMILITUD_DUPLICADO, sorted(PALABRAS_VACIAS), ta.TANDA_MAX_CAR])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read())
 
 
 def versiones_vigentes() -> dict:
@@ -148,7 +156,12 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
         if d:
             lineas.append("decision: " + _sanear(d["pregunta"]) + " -> " + "; ".join(
                 f"{_sanear(s['etiqueta'])}" for s in d["salidas"]))
-        partes.append(f'<paso id="{_attr(pid)}">\n' + "\n".join(lineas) + "\n</paso>")
+        con_proceso = f' proceso="{_attr(p["proceso_codigo"])}"' if paquete.get("calificado") and p.get("proceso_codigo") else ""
+        partes.append(f'<paso id="{_attr(pid)}"{con_proceso}>\n' + "\n".join(lineas) + "\n</paso>")
+    if tanda.get("procesos"):             # tanda de funciones transversales: que procesos usan esas funciones
+        por_codigo = {p["codigo"]: p for p in paquete.get("procesos") or []}
+        partes.append("<procesos>\n" + "\n".join(f'<proceso codigo="{_attr(c)}">{_sanear(por_codigo[c]["nombre"])}</proceso>'
+                                                 for c in tanda["procesos"] if c in por_codigo) + "\n</procesos>")
     if tanda["clase"] == "no_funcional" and paquete.get("ficha"):
         lineas = []
         for k, v in paquete["ficha"].items():
@@ -595,6 +608,8 @@ def redactar_tanda(tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_u
         raise ValueError("modelo no permitido")
     base = mensaje_usuario(tanda, paquete)
     sistema, esquema = texto_sistema(), esquema_salida()
+    if paquete.get("calificado"):         # varios procesos: se suma el apartado de ids calificados (con uno solo, las instrucciones de siempre)
+        sistema = sistema + "\n\n" + texto_sistema_calificado()
     uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
            "version_prompt": versiones.huella_texto(sistema), "version_guia": None, **_cero_uso(), "modelo_respondio": None,
            "versiones": versiones_vigentes(), "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}

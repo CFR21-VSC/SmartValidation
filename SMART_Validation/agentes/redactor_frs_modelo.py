@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.4"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.2", "R-FRS-VER-0.5"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -30,6 +30,7 @@ CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # 
 EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion")}
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_frs.sistema.txt")
+_RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_frs.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp)\b", re.IGNORECASE)
 _CLAVES = frozenset(("clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
@@ -49,7 +50,14 @@ def texto_sistema() -> str:
         return f.read().rstrip("\n")
 
 
+def texto_sistema_calificado() -> str:
+    """Lo que se suma a las instrucciones cuando el proyecto tiene varios procesos."""
+    with open(_RUTA_PROMPT_Q, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
 def huella_instrucciones() -> str:
+    """Solo las instrucciones de siempre (lo que el modelo ve con un proceso); el apartado de varios procesos va en la verificacion."""
     return versiones.huella_texto(texto_sistema())
 
 
@@ -57,7 +65,7 @@ def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO, URS_MAX, ORIGENES_MAX, um.SIMILITUD_DUPLICADO])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read())
 
 
 def versiones_vigentes() -> dict:
@@ -120,7 +128,8 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     pasos = {p["id"]: p for p in (paquete.get("mapa") or {}).get("pasos") or []}
     for pid in ctx["pasos"]:
         p = pasos[pid]
-        partes.append(f'<paso id="{_attr(pid)}">' + "; ".join(f"{k}: {_san(p[k])}" for k in ("proceso", "quien", "donde", "dato") if p.get(k))
+        con_proceso = f' proceso="{_attr(p["proceso_codigo"])}"' if paquete.get("calificado") and p.get("proceso_codigo") else ""
+        partes.append(f'<paso id="{_attr(pid)}"{con_proceso}>' + "; ".join(f"{k}: {_san(p[k])}" for k in ("proceso", "quien", "donde", "dato") if p.get(k))
                       + "</paso>")
     ficha = paquete.get("ficha") or {}
     for i in ficha.get("interfaces") or []:

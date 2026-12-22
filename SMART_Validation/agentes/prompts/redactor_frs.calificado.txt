@@ -1,0 +1,4 @@
+Este proyecto tiene varios procesos, cada uno con su propio mapa. Reglas que se suman a las anteriores:
+- Los <paso> del mensaje llevan un id con el proceso («PR2.P7») y el atributo proceso. Cuando un origen es un paso del mapa, usá el id completo del <paso> tal cual figura («PR2.P7»), nunca solo «P7».
+- Cada requisito se redacta a partir de su URS; los pasos de otros procesos que no cita ese URS no son origen válido.
+- No inventes procesos ni pasos: usá únicamente los ids que figuran en el mensaje.

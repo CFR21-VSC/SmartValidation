@@ -51,6 +51,11 @@ def redactar_tanda_generico(perfil, tanda: dict, paquete: dict, proveedor, *, mo
     agente = perfil.agente
     base = perfil.mensaje_usuario(tanda, paquete)
     sistema, esquema = perfil.texto_sistema(), perfil.esquema_salida()
+    if paquete.get("calificado"):          # varios procesos: instrucciones y esquema propios (con un proceso, los de siempre)
+        if perfil.texto_sistema_calificado is not None:
+            sistema = sistema + "\n\n" + perfil.texto_sistema_calificado()
+        if perfil.esquema_calificado is not None:
+            esquema = perfil.esquema_calificado()
     uso = {"modelo": modelo, "proveedor": getattr(proveedor, "nombre", "desconocido"),
            "version_prompt": versiones.huella_texto(sistema), "version_guia": None, **_cero_uso(), "modelo_respondio": None,
            "versiones": perfil.versiones_vigentes(), "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}

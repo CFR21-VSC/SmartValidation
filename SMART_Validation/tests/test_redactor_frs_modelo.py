@@ -421,3 +421,28 @@ def test_los_campos_vigentes_ponen_lo_corregido_sobre_lo_propuesto():
     v = mod.campos_vigentes(it)
     assert v["protocolo"] == "REST" and v["urs_origen"] == ["URS-002"] and "otro" not in v           # solo los tres campos editables
     assert it["campos"]["protocolo"] == ""                                                           # no muta el original
+
+
+# ── varios procesos (E4 / M1) ────────────────────────────────────────────────────────────────────
+
+def test_mensaje_calificado_con_proceso_en_el_paso_y_un_proceso_identico():
+    from test_redactor_frs_tandas import _calificado
+    from agentes import redactor_frs_tandas as tf
+    p = _calificado()
+    p["urs"]["requisitos"][0]["mapa"] = ["P1", "PR2.P1"]
+    t = tf.particionar(p)[0]
+    m = mod.mensaje_usuario(t, p)
+    assert '<paso id="PR1.P1" proceso="PR1">' in m and '<paso id="PR2.P1" proceso="PR2">' in m
+    q = paquete_frs()
+    q["urs"]["requisitos"][0]["mapa"] = ["P1"]
+    assert '<paso id="P1">' in mod.mensaje_usuario(tf.particionar(q)[0], q) and "proceso=" not in mod.mensaje_usuario(tf.particionar(q)[0], q)
+
+
+def test_frs_origen_mapa_calificado_valida_contra_el_paquete():
+    from test_redactor_frs_tandas import _calificado
+    from agentes import redactor_frs_tandas as tf
+    p = _calificado()
+    p["urs"]["requisitos"][0]["mapa"] = ["P1", "PR2.P1"]
+    ctx = tf.contexto_de_tanda(tf.particionar(p)[0], p)
+    assert mod._motivo_ref({"tipo": "mapa", "ref": "PR2.P1"}, ctx, p) is None
+    assert mod._motivo_ref({"tipo": "mapa", "ref": "P1"}, ctx, p) == "ref_inexistente"       # sin prefijo con varios procesos: ambiguo

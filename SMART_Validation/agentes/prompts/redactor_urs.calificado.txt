@@ -1,0 +1,5 @@
+Este proyecto tiene varios procesos, cada uno con su propio mapa. Reglas que se suman a las anteriores:
+- Los <paso> del mensaje llevan un id con el proceso («PR2.P7») y el atributo proceso. Cuando un origen es un paso del mapa, usá el id completo del <paso> tal cual figura («PR2.P7»), nunca solo «P7».
+- Una tanda de un proceso (su grupo es el nombre del proceso) redacta solo lo de ese proceso: no mezcles pasos ni funciones de otros procesos.
+- En la tanda «Funciones transversales» el bloque <procesos> lista los procesos que usan esa función. Redactá un solo requisito por función y citá, como orígenes, un paso de cada proceso donde se usa (hasta 3 orígenes en total); no repitas el requisito por proceso.
+- No inventes procesos ni pasos: usá únicamente los ids que figuran en el mensaje.

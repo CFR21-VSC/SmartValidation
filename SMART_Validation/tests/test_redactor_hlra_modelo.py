@@ -498,3 +498,90 @@ def test_hlra_sin_mapa_sigue_sin_exigirlo():
     r = reunir(m)
     assert r["ok"] and r["paquete"]["calificado"] is True and r["paquete"]["procesos"] == []
     assert {n["codigo"] for n in r["paquete"]["procesos_no_incluidos"]} == {"PR1", "PR2"}
+
+
+# ── varios procesos (E4 / M1) ────────────────────────────────────────────────────────────────────
+
+def _salida_procesos(*procesos, **otras):
+    base = {"alcance_incluido": [], "alcance_excluido": [], "procesos": list(procesos), "funciones": [], "brechas": [], "contexto": [],
+            "indice": {v: {"valor": 1, "justificacion": ""} for v in "SPD"}, "estrategia": [], "conclusion": []}
+    base.update(otras)
+    return json.dumps(base)
+
+
+def _proceso_q(nombre="Despacho de muestras", refs=(("proceso", "PR2"), ("manual", R2))):
+    return {"proceso": nombre, "funcion_sistema": "Registra cada despacho con su código de muestra", "criticidad": "alta",
+            "origenes": [{"tipo": t, "ref": r} for t, r in refs]}
+
+
+def test_esquema_un_proceso_hash_igual_al_actual():
+    assert mod.esquema_salida() == mod.esquema_salida(False)
+    assert "proceso" not in json.dumps(mod.esquema_salida()["$defs"])
+    assert "proceso" in mod.esquema_salida(True)["$defs"]["origen"]["properties"]["tipo"]["enum"]
+
+
+def test_esquema_calificado_usa_defs():
+    e = mod.esquema_salida(True)
+    assert json.dumps(e).count("#/$defs/origen") >= 6 and list(e["$defs"]) == ["origen"]
+
+
+def test_mensaje_usuario_un_proceso_identico():
+    p = paquete()
+    assert "<procesos>" not in mod.mensaje_usuario(TANDA, p) and 'clase="hlra" grupo="HLRA"' in mod.mensaje_usuario(TANDA, p)
+
+
+def test_mensaje_usuario_calificado_incluye_proceso():
+    p = _calificado(2, areas={2: "Planta"})
+    t1, t2 = mod.tandas(p)[1:]
+    m = mod.mensaje_usuario(t1, p)
+    assert 'clase="procesos"' in m and '<proceso codigo="PR1" nombre="Proceso 1">d1:i1</proceso>' in m
+    assert '<proceso codigo="PR2" nombre="Proceso 2" area="Planta">d1:i2</proceso>' in mod.mensaje_usuario(t2, p)
+
+
+def test_motivo_ref_proceso_valida_y_rechaza():
+    p = _calificado(3)
+    t = mod.tandas(p)[1]                              # PR1..PR3 en una tanda
+    t2 = {**t, "procesos": ["PR1"]}
+    assert mod._motivo_ref({"tipo": "proceso", "ref": "PR1"}, t2, p) is None
+    assert mod._motivo_ref({"tipo": "proceso", "ref": "PR2"}, t2, p) == "ref_fuera_de_tanda"
+    assert mod._motivo_ref({"tipo": "proceso", "ref": "PR9"}, t2, p) == "ref_inexistente"
+
+
+def test_tanda_de_procesos_acepta_procesos_con_origen_proceso():
+    p = _calificado(2)
+    t = mod.tandas(p)[1]
+    v = mod.verificar(_salida_procesos(_proceso_q(refs=(("proceso", "PR2"), ("manual", R2)))), t, p)
+    assert v["forma_ok"] and [i["clase"] for i in v["items"]] == ["proceso"] and v["items"][0]["tanda"] == t["id"] and v["documento"] == {}
+
+
+def test_tanda_de_procesos_descarta_proceso_sin_origen_proceso_y_lo_ajeno():
+    p = _calificado(2)
+    t = {**mod.tandas(p)[1], "procesos": ["PR1"]}
+    v = mod.verificar(_salida_procesos(_proceso_q(refs=(("manual", R1),)), _proceso_q("Otro proceso distinto", refs=(("proceso", "PR2"),)),
+                                       _proceso_q("Despacho valido", refs=(("proceso", "PR1"),)), funciones=[funcion()]), t, p)
+    assert [i["texto"] for i in v["items"]] == ["Despacho valido"]
+    assert v["descartados"] == {"proceso_sin_origen": 1, "ref_fuera_de_tanda": 2}
+
+
+def test_origen_proceso_en_un_paquete_de_un_proceso_es_forma_invalida():
+    p = paquete()
+    v = mod.verificar(json.dumps({"alcance_incluido": [{"texto": "x" * 30, "origenes": [{"tipo": "proceso", "ref": "PR1"}]}], "alcance_excluido": [],
+                                  "procesos": [], "funciones": [], "brechas": [], "contexto": [], "indice": {}, "estrategia": [],
+                                  "conclusion": []}), TANDA, p)
+    assert v["forma_ok"] is False or v["descartados"].get("forma")
+
+
+def test_la_tanda_de_alcance_no_toma_procesos_del_modelo_si_hay_tandas_de_procesos():
+    p = _calificado(2)
+    t = mod.tandas(p)[0]
+    # el modelo sigue proponiendo procesos en la primera tanda: se cuentan, no se usan
+    v = mod.verificar(json.dumps({"alcance_incluido": [], "alcance_excluido": [], "procesos": [_proceso_q()], "funciones": [funcion()], "brechas": [],
+                                  "contexto": [], "indice": {}, "estrategia": [], "conclusion": []}), t, p)
+    assert all(i["clase"] != "proceso" for i in v["items"])
+    assert v["descartados"].get("ref_fuera_de_tanda") == 1 or not v["forma_ok"]
+
+
+def test_columna_fuente_proceso():
+    p = _calificado(2)
+    assert ph.columna_fuente([{"tipo": "proceso", "ref": "PR2"}, {"tipo": "manual", "ref": R2}], p).startswith("MAN-X-001 v1") is False
+    assert "Proceso PR2" in ph.columna_fuente([{"tipo": "proceso", "ref": "PR2"}, {"tipo": "manual", "ref": R2}], p)

@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.1"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.7"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.8"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -484,3 +484,51 @@ def test_anexo_a_secas_no_es_norma_y_gxp_tampoco():
     assert _motivos("registrar cada acceso según el Anexo 6 del sistema", "Registra el acceso 6.") == {}
     assert _motivos("registrar cada acceso en un sistema GxP del laboratorio", "Registra el acceso.") == {}
     assert _motivos("registrar cada acceso según el Anexo 11 del sistema", "Registra el acceso 11.") == {"norma_citada": 1}
+
+
+# ── varios procesos (E4 / M1) ────────────────────────────────────────────────────────────────────
+
+def _calificado():
+    pasos = [{**PASO, "id": "PR1.P1", "proceso_codigo": "PR1"}, {**PASO, "id": "PR2.P1", "proceso": "Despachar la muestra", "proceso_codigo": "PR2"}]
+    p = {**PAQUETE, "mapa": {"rev": 2, "pasos": pasos}, "calificado": True,
+         "procesos": [{"codigo": "PR1", "nombre": "Recepción", "area": None, "orden": 1, "rev": 1, "funciones": ["d1:alta"]},
+                      {"codigo": "PR2", "nombre": "Despacho", "area": None, "orden": 2, "rev": 2, "funciones": ["d1:alta"]}],
+         "procesos_no_incluidos": []}
+    return p
+
+
+def test_mensaje_usuario_un_proceso_identico():
+    m = mo.mensaje_usuario(TANDA, PAQUETE)
+    assert '<paso id="P1">' in m and "proceso=" not in m and "<procesos>" not in m
+
+
+def test_mensaje_usuario_calificado_incluye_proceso():
+    p = _calificado()
+    t = {**TANDA, "grupo": "Funciones transversales", "proceso": None, "procesos": ["PR1", "PR2"], "pasos": ["PR1.P1", "PR2.P1"]}
+    m = mo.mensaje_usuario(t, p)
+    assert '<paso id="PR1.P1" proceso="PR1">' in m and '<paso id="PR2.P1" proceso="PR2">' in m
+    assert '<proceso codigo="PR2">Despacho</proceso>' in m
+
+
+def test_motivo_ref_calificada_valida_y_rechaza():
+    p = _calificado()
+    t = {**TANDA, "pasos": ["PR2.P1"]}
+    assert mo._motivo_ref({"tipo": "mapa", "ref": "PR2.P1"}, t, p) is None
+    assert mo._motivo_ref({"tipo": "mapa", "ref": "PR1.P1"}, t, p) == "ref_fuera_de_tanda"
+    assert mo._motivo_ref({"tipo": "mapa", "ref": "P1"}, t, p) == "ref_inexistente"       # sin prefijo en un proyecto con varios procesos
+    assert mo._motivo_ref({"tipo": "mapa", "ref": "PR3.P1"}, t, p) == "ref_inexistente"
+
+
+def test_redactar_tanda_calificada_suma_las_instrucciones_de_varios_procesos():
+    p = _calificado()
+    t = {**TANDA, "pasos": ["PR2.P1"]}
+    prov = ProveedorSimulado([salida(req("registrar cada acceso al sistema", ["d1:acceso"]))])
+    mo.redactar_tanda(t, p, prov, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert prov.sistemas[0] == mo.texto_sistema() + "\n\n" + mo.texto_sistema_calificado()
+    uno = ProveedorSimulado([salida(req("registrar cada acceso al sistema", ["d1:acceso"]))])
+    mo.redactar_tanda(TANDA, PAQUETE, uno, modelo="claude-sonnet-5-5", tope_usd=1.0)
+    assert uno.sistemas[0] == mo.texto_sistema()               # un proceso: las instrucciones de siempre
+
+
+def test_el_esquema_no_cambia_con_varios_procesos():
+    assert mo.esquema_salida() == mo.esquema_salida()

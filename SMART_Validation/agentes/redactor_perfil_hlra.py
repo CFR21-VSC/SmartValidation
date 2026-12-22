@@ -72,6 +72,8 @@ def columna_fuente(origenes: list, paquete: dict) -> str:
             partes.append("Ficha: " + FICHA_ROTULO.get(grupo, udoc.FICHA_ROTULO.get(grupo, grupo)))
         elif o["tipo"] == "descripcion":
             partes.append("Descripción del sistema")
+        elif o["tipo"] == "proceso":
+            partes.append(f"Proceso {o['ref']}")
     unicos = []
     for x in partes:
         if x not in unicos:
@@ -152,7 +154,8 @@ PERFIL = Perfil(
     aplica=lambda gamp, hlra=None: aplica_por_categoria("HLRA", gamp),
     campos_documento=campos_documento, usa_propuesta_doc=True, avisos_cruzados=avisos_cruzados,
     fuentes=fh.reunir, base_de=base_de, tandas=mod.tandas, verificar_particion=mod.verificar_particion,
-    texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
+    texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, texto_sistema_calificado=mod.texto_sistema_calificado,
+    esquema_calificado=lambda: mod.esquema_salida(True), mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
     armar=armar, autoverificacion=autov.DECLARACION, meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)

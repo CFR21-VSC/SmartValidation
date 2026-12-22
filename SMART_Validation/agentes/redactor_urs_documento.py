@@ -15,7 +15,7 @@ import sys
 import threading
 import unicodedata
 
-from . import numeracion_secciones
+from . import mapeador_refs as refs_mapa, numeracion_secciones
 
 CRITICIDAD_COLOR = {"CRITICO": "#C0392B", "ALTO": "#E67E22", "MEDIO": "#717D8A"}
 CRITICIDAD_ROTULO = {"CRITICO": "CRÍTICO", "ALTO": "ALTO", "MEDIO": "MEDIO"}
@@ -155,7 +155,8 @@ def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno") -> str:
         elif o["tipo"] == "mapa":
             if not any(p["id"] == o["ref"] for p in paquete["mapa"]["pasos"]):
                 raise ErrorDocumento("origen_inexistente")
-            partes.append(f"Mapa {o['ref']}")
+            ref = refs_mapa.canonica(o["ref"])
+            partes.append(refs_mapa.a_texto(ref, True) if paquete.get("calificado") and ref else f"Mapa {o['ref']}")
         elif o["tipo"] == "ficha":
             grupo = o["ref"].partition(".")[0]
             partes.append("Ficha: " + FICHA_ROTULO.get(grupo, grupo))

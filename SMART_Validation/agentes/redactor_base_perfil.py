@@ -143,6 +143,8 @@ class Perfil:
     verificar_particion: Callable = _ninguno
     texto_sistema: Callable = _ninguno
     esquema_salida: Callable = _ninguno
+    texto_sistema_calificado: Callable | None = None   # () -> str que se suma a las instrucciones con varios procesos (None = no hay)
+    esquema_calificado: Callable | None = None         # () -> esquema con varios procesos (None = el de siempre)
     mensaje_usuario: Callable = _ninguno   # (tanda, paquete) -> str
     estimar: Callable = _ninguno           # (paquete, tandas, modelo, saldo_usd) -> dict
     verificar: Callable = _ninguno         # (texto, tanda, paquete) -> {"forma_ok","items","documento","descartados"}

@@ -34,8 +34,9 @@ TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proc
          "brecha": MAX_BRECHAS, "estrategia": MAX_ESTRATEGIA, "conclusion": 1}
 MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
                     "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
-                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta")
+                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen")
 TIPOS_ORIGEN = ("manual", "ficha", "descripcion")
+TIPOS_ORIGEN_Q = TIPOS_ORIGEN + ("proceso",)      # con varios procesos, un origen puede ser un proceso del proyecto («PR2»)
 TEMAS = um.TEMAS
 LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO, LARGO_CONCLUSION = (5, 120), (8, 120), (20, 300), (60, 600)
 # largo del texto que la persona puede editar en cada clase (el servidor lo publica y la pantalla lo usa; la brecha se edita por su descripcion)
@@ -44,6 +45,7 @@ LARGO_POR_CLASE = {"proceso": LARGO_NOMBRE, "funcion": LARGO_NOMBRE, "brecha": L
 ORIGENES_MIN, ORIGENES_MAX = 1, 3
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.sistema.txt")
+_RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_hlra.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(descripcion|gamp|arbol|sistema|pregunta|sin_documentos)\b", re.IGNORECASE)
 _CLAVES_SALIDA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia",
                             "conclusion"))
@@ -74,7 +76,14 @@ def texto_sistema() -> str:
         return f.read().rstrip("\n")
 
 
+def texto_sistema_calificado() -> str:
+    """Lo que se suma a las instrucciones cuando el proyecto tiene varios procesos."""
+    with open(_RUTA_PROMPT_Q, encoding="utf-8") as f:
+        return f.read().rstrip("\n")
+
+
 def huella_instrucciones() -> str:
+    """Solo las instrucciones de siempre (lo que el modelo ve con un proceso); el apartado de varios procesos va en la verificacion."""
     return versiones.huella_texto(texto_sistema())
 
 
@@ -83,7 +92,8 @@ def huella_verificacion() -> str:
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO, ORIGENES_MIN, ORIGENES_MAX, sorted(TOPES.items()),
                                  um.SIMILITUD_DUPLICADO])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + json.dumps(esquema_salida(True), sort_keys=True)
+                                      + parametros + texto_sistema_calificado() + f.read())
 
 
 def versiones_vigentes() -> dict:
@@ -95,11 +105,11 @@ def _obj(props: dict) -> dict:
     return {"type": "object", "properties": props, "required": sorted(props), "additionalProperties": False}
 
 
-def esquema_salida() -> dict:
+def esquema_salida(calificado: bool = False) -> dict:
     """Sin uniones: ningun tipo anulable ni anyOf; las opciones van en enum de cadenas o de enteros. La estrategia (3 a 6 vinietas, una por
     elemento) y la conclusion (a lo sumo un parrafo) son listas como el alcance."""
     cad = {"type": "string"}
-    origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
+    origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN_Q if calificado else TIPOS_ORIGEN)}, "ref": cad})
     # El origen se define una sola vez y se referencia: repetido en cada lista, el proveedor rechaza el esquema por gramatica demasiado
     # grande (400, comprobado con una llamada real el 2026-12-21).
     origenes = {"type": "array", "items": {"$ref": "#/$defs/origen"}}
@@ -146,7 +156,7 @@ def _attr(t) -> str:
 def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     por_ref = um._por_ref(paquete)
     s = paquete["sistema"]
-    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="hlra" grupo="HLRA">',
+    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
               "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k))
               + "\n</sistema>",
               f"<gamp>{_san(paquete['gamp'])}</gamp>",
@@ -170,6 +180,15 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
             partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
                           f'pagina="{um._pag(i.get("pagina"))}">\n' + "\n".join(cuerpo) + "\n</item>")
         partes.append("</fuente>")
+    if tanda["clase"] == "procesos":
+        por_codigo = {p["codigo"]: p for p in paquete.get("procesos") or []}
+        lineas = []
+        for c in tanda.get("procesos") or []:
+            p = por_codigo.get(c)
+            if p is not None:
+                lineas.append(f'<proceso codigo="{_attr(c)}" nombre="{_attr(p["nombre"])}"' + (f' area="{_attr(p["area"])}"' if p.get("area") else "")
+                              + ">" + ", ".join(_attr(r) for r in p.get("funciones") or []) + "</proceso>")
+        partes.append("<procesos>\n" + "\n".join(lineas) + "\n</procesos>")
     if paquete.get("ficha"):
         lineas = []
         for k, v in paquete["ficha"].items():
@@ -259,6 +278,8 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
         return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
     if o["tipo"] == "ficha":
         return um._texto_de_ficha(um._valor_ficha(paquete.get("ficha") or {}, o["ref"]))
+    if o["tipo"] == "proceso":
+        return " ".join(str(p["nombre"]) for p in paquete.get("procesos") or [] if p["codigo"] == o["ref"])
     return paquete["descripcion"]
 
 
@@ -281,6 +302,10 @@ def _motivo_ref(o: dict, tanda: dict, paquete: dict):
         return "ref_fuera_de_tanda" if ref in um._por_ref(paquete) else "ref_inexistente"
     if o["tipo"] == "descripcion":
         return None if ref == "D" else "ref_inexistente"
+    if o["tipo"] == "proceso":
+        if ref in (tanda.get("procesos") or ()):
+            return None
+        return "ref_fuera_de_tanda" if any(p["codigo"] == ref for p in paquete.get("procesos") or []) else "ref_inexistente"
     return None if um._valor_ficha(paquete.get("ficha") or {}, ref) is not None else "ref_inexistente"
 
 
@@ -310,9 +335,9 @@ def _base_de_origenes(origenes: list, paquete: dict) -> str:
     return " ".join(_texto_del_origen(o, paquete) for o in origenes)
 
 
-def _forma_origenes(o) -> bool:
+def _forma_origenes(o, tipos=TIPOS_ORIGEN) -> bool:
     return (isinstance(o, list) and ORIGENES_MIN <= len(o) <= ORIGENES_MAX
-            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and x["tipo"] in TIPOS_ORIGEN and isinstance(x["ref"], str)
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and x["tipo"] in tipos and isinstance(x["ref"], str)
                     and x["ref"] for x in o))
 
 
@@ -320,9 +345,9 @@ def _cadenas(r: dict, *claves) -> bool:
     return all(isinstance(r.get(k), str) for k in claves)
 
 
-def _forma(r, clase: str) -> bool:
+def _forma(r, clase: str, tipos=TIPOS_ORIGEN) -> bool:
     """Forma exacta de un elemento de la clase («alcance», «proceso», «funcion», «brecha»)."""
-    if not isinstance(r, dict) or set(r) != _CLAVES[clase] or not _forma_origenes(r["origenes"]):
+    if not isinstance(r, dict) or set(r) != _CLAVES[clase] or not _forma_origenes(r["origenes"], tipos):
         return False
     if clase == "alcance":
         return _cadenas(r, "texto")
@@ -352,6 +377,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                                                      "estrategia", "conclusion")):
         return vacio
     descartados: dict = {}
+    tipos = TIPOS_ORIGEN_Q if paquete.get("calificado") else TIPOS_ORIGEN
+    en_procesos = tanda.get("clase") == "procesos"            # tanda de procesos: solo cuenta la lista «procesos»
+    con_tandas_de_procesos = bool(paquete.get("calificado") and paquete.get("procesos"))
 
     def descartar(motivo, n=1):
         descartados[motivo] = descartados.get(motivo, 0) + n
@@ -361,7 +389,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
 
     def revisar(r, clase_forma, textos, extra=None):
         """Verifica un elemento; devuelve el item o None (ya contado el descarte)."""
-        if not _forma(r, clase_forma):
+        if not _forma(r, clase_forma, tipos):
             descartar("forma")
             return None
         motivo = next((m for m in (_motivo_ref(o, tanda, paquete) for o in r["origenes"]) if m), None)
@@ -379,9 +407,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         return True
 
     def tope(lista_aceptada, clase):
-        if len(lista_aceptada) > TOPES[clase]:
-            descartar("largo", len(lista_aceptada) - TOPES[clase])
-            return lista_aceptada[:TOPES[clase]]
+        maximo = max(TOPES[clase], len(paquete.get("procesos") or [])) if clase == "proceso" and paquete.get("calificado") else TOPES[clase]
+        if len(lista_aceptada) > maximo:
+            descartar("largo", len(lista_aceptada) - maximo)
+            return lista_aceptada[:maximo]
         return lista_aceptada
 
     def limpio(t):
@@ -394,7 +423,13 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         vistos.append(t)
         return False
 
-    for clase in ("alcance_incluido", "alcance_excluido"):
+    if en_procesos:
+        for k in ("alcance_incluido", "alcance_excluido", "funciones", "brechas", "estrategia", "conclusion"):
+            if crudo[k]:
+                descartar("ref_fuera_de_tanda", len(crudo[k]))      # lo que no es de esta tanda no se usa, pero se cuenta
+    elif con_tandas_de_procesos and crudo["procesos"]:
+        descartar("ref_fuera_de_tanda", len(crudo["procesos"]))    # los procesos salen de las tandas de procesos
+    for clase in () if en_procesos else ("alcance_incluido", "alcance_excluido"):
         aceptados, vistos = [], []
         for r in crudo[clase]:
             if revisar(r, "alcance", [("texto", LARGO_TEXTO, False)]) and not duplicado(vistos, limpio(r["texto"])):
@@ -402,14 +437,22 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                                   "origenes": [dict(o) for o in r["origenes"]]})
         items += tope(aceptados, clase)
 
+    def proceso_con_origen(r):
+        return None if any(o["tipo"] == "proceso" for o in r["origenes"]) else "proceso_sin_origen"
+
     aceptados, vistos = [], []
-    for r in crudo["procesos"]:
-        if revisar(r, "proceso", [("proceso", LARGO_NOMBRE, False), ("funcion_sistema", LARGO_TEXTO, False)]) \
+    for r in (crudo["procesos"] if en_procesos or not con_tandas_de_procesos else []):
+        if revisar(r, "proceso", [("proceso", LARGO_NOMBRE, False), ("funcion_sistema", LARGO_TEXTO, False)],
+                   proceso_con_origen if en_procesos else None) \
                 and not duplicado(vistos, limpio(r["proceso"])):
             aceptados.append({"clase": "proceso", "grupo": GRUPOS["proceso"], "texto": limpio(r["proceso"]),
                               "campos": {"funcion_sistema": limpio(r["funcion_sistema"]), "criticidad_propuesta": r["criticidad"]},
                               "origenes": [dict(o) for o in r["origenes"]]})
     items += tope(aceptados, "proceso")
+    if en_procesos:
+        for it in items:
+            it["tanda"] = tanda["id"]
+        return {"forma_ok": bool(items), "items": items, "documento": {}, "descartados": descartados}
 
     def verif_oq_ok(r):
         return "verif_oq" if r["verif_oq"] == "si" and r["criticidad"] != "critica" else None
