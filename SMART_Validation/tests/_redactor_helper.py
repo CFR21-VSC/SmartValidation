@@ -108,3 +108,14 @@ def sembrar_documento(s, pid, tipo, contenido, *, actualizado=None):
         con.commit()
     finally:
         con.close()
+
+
+def salida_verificador(n=6, **por_indice):
+    """La respuesta del verificador (segunda lectura) a un lote de `n` items: todos sostenidos, salvo los indices (1 a n) que se pasan
+    como `i3={"veredicto": "parcial", "motivo": "termino_de_otra_fuente", "fragmentos": ["texto literal"]}`."""
+    res = []
+    for k in range(1, n + 1):
+        r = {"id": f"i{k:02d}", "veredicto": "sostenido", "motivo": "ninguno", "fragmentos": []}
+        r.update(por_indice.get(f"i{k}", {}))
+        res.append(r)
+    return {"resultados": res}

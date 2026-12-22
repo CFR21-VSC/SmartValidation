@@ -50,7 +50,8 @@ def _servidor(guion, **env):
     ruta_guion.write_text(json.dumps(guion), encoding="utf-8")
     base = {"AGENTES_HABILITADOS": "1", "REDACTOR_URS_HABILITADO": "1", "LECTOR_IA_POR_MIN": "1000", "ANTHROPIC_API_KEY": "",
             "AGENTES_GUION": str(ruta_guion), "AI_DAILY_LIMIT_PER_USER": "10000", "AI_DAILY_LIMIT": "10000", "AI_MONTHLY_LIMIT": "100000",
-            "REDACTOR_URS_GUARDADOS_POR_MIN": "1000"}
+            "REDACTOR_URS_GUARDADOS_POR_MIN": "1000",
+            "VERIFICADOR_HABILITADO": "0"}       # la segunda lectura se prende solo en las pruebas que la ejercen (fuera de produccion arranca encendida)
     base.update(env)
     s = Srv(d, AUTH_SECRET_KEY=SECRET, **base)
     s.ruta_guion, s.guion = ruta_guion, guion

@@ -10,7 +10,7 @@ proceso, la descripcion de la brecha); de cada fuente que el item cita, el nombr
 """
 import re
 
-from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
+from . import config, lector_lecturas as ll, redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
 from .redactor_base_perfil import Verificacion
 
 AGENTE = "HLRA"
@@ -180,6 +180,48 @@ def dependientes(fila: dict, filas: list) -> list:
     return [f["id"] for f in filas if f.get("clase") == "estrategia" and af.norm(f.get("texto_original") or f.get("texto")) in esperados]
 
 
+# ── Estimado de la segunda lectura ────────────────────────────────────────────────────────────────────────────────────
+
+def _fuente_mas_larga(paquete: dict) -> int:
+    """El largo de la fuente mas larga que un item puede citar (item del manual con detalle y citas, ficha o descripcion), tope del verificador."""
+    largo = len(str(paquete.get("descripcion") or ""))
+    try:
+        for ref in um._por_ref(paquete):
+            t = _texto_de_origen({"tipo": "manual", "ref": ref}, paquete)
+            largo = max(largo, len(vi._san(t or "")))
+    except Exception:
+        pass
+    return min(max(largo, 200), vi.FUENTE_MAX)
+
+
+def _costo_de_items(n: int, por_item: int, modelo: str) -> tuple:
+    """(estimado, techo, lotes) de verificar `n` items de `por_item` caracteres cada uno, en lotes de hasta LOTE_MAX."""
+    estimado = techo = 0.0
+    lotes = 0
+    restantes = n
+    while restantes > 0:
+        k = min(restantes, vi.LOTE_MAX)
+        restantes -= k
+        lotes += 1
+        c = ll.costos(vi.AGENTE, modelo, k * por_item)
+        estimado += c["estimado_usd"]
+        techo += c["techo_usd"]
+    return estimado, techo, lotes
+
+
+def estimar(paquete: dict, modelo_v=None, saldo_usd=None) -> dict:
+    """Lo que cuesta la segunda lectura de un HLRA, para sumarlo al estimado y al maximo que confirma la persona. El estimado supone un
+    HLRA corriente (TIPICO items); el techo, uno lleno (MAXIMO). Cada item pesa su texto (hasta LARGO_TEXTO) mas tres fuentes del largo de la
+    mas larga del paquete (ORIGENES_MAX). Una sola cuenta: la misma de la reserva por lote del trabajador."""
+    modelo_v = modelo_v or config.modelo_de(vi.AGENTE)
+    if modelo_v not in config.MODELOS:
+        raise ValueError("modelo no permitido")
+    por_item = mod.LARGO_TEXTO[1] + mod.ORIGENES_MAX * _fuente_mas_larga(paquete)
+    est, _t, lotes = _costo_de_items(TIPICO, por_item, modelo_v)
+    _e, techo, _l = _costo_de_items(MAXIMO, por_item, modelo_v)
+    return {"estimado_usd": round(est, 4), "techo_usd": round(techo, 4), "lotes": lotes, "items_estimados": TIPICO}
+
+
 VERIFICACION = Verificacion(agente=AGENTE, clases=CLASES, items=items, dependientes=dependientes, es_inferida=es_inferida,
                             candidatas=candidatas, agregar_origen=agregar_origen,
-                            tipico=TIPICO, maximo=MAXIMO)
+                            tipico=TIPICO, maximo=MAXIMO, estimar=estimar)

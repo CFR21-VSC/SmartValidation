@@ -91,7 +91,7 @@ class Verificacion:
     filas que dependen de esta y se descartan con ella. `es_inferida(fila, paquete) -> bool`: la brecha la dedujo el modelo y no
     esta declarada en las fuentes (se pregunta). `candidatas(fila, paquete) -> [{"tipo","ref","rotulo"}]` y
     `agregar_origen(fila, origen, paquete) -> [origenes]|None`: la correccion que propone el codigo. `tipico`/`maximo`: items por
-    documento para el estimado y para el techo."""
+    documento para el estimado y para el techo. `estimar`: lo que cuesta la segunda lectura de un documento, calculado con el paquete real."""
     agente: str
     clases: tuple
     items: Callable
@@ -101,6 +101,7 @@ class Verificacion:
     agregar_origen: Callable = lambda fila, origen, paquete: None
     tipico: int = 20
     maximo: int = 60
+    estimar: Callable = None       # (paquete, modelo_verificador, saldo_usd) -> {"estimado_usd", "techo_usd", "lotes", "items_estimados"}; None = no suma costo
 
 
 _TODAS = {"3": "si", "4": "si", "5": "si"}

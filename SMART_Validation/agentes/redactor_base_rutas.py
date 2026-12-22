@@ -24,6 +24,7 @@ from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_modelo import redondear_arriba
 from .redactor_base_trabajo import Trabajador
+from . import verificador_items as vi
 
 _ID = r"([^/]+)"
 _TIPO = r"(URS|FRS|DS|RA|HLRA|IRA)"
@@ -300,6 +301,19 @@ def _campos_publicos(perfil, paquete=None) -> dict:
     return {"campos_item": [c.publico(paquete) for c in perfil.campos_item], "campos_documento": doc, "largos": largos}
 
 
+def _sumar_verificacion(perfil, paquete, est: dict, versiones: dict, saldo):
+    """Con la segunda lectura encendida, el estimado y el maximo que confirma la persona incluyen lo que cuesta (un solo numero), y el
+    trabajo anota `versiones.verificador`: esa clave es la que hace que el trabajador verifique, y entra en la clave del trabajo. Con la
+    segunda lectura apagada esto no corre y el estimado es el de siempre."""
+    v = perfil.verificacion.estimar(paquete, config.modelo_de(vi.AGENTE), saldo)
+    estimado = round(est["estimado_usd"] + v["estimado_usd"], 4)
+    techo = redondear_arriba(est["techo_usd"] + v["techo_usd"])
+    maximo = techo if saldo is None else round(min(techo, saldo), 4)
+    nuevo = {**est, "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": maximo,
+             "verificacion": {"incluida": True, "estimado_usd": v["estimado_usd"], "lotes": v["lotes"]}}
+    return nuevo, {**versiones, "verificador": vi.versiones_vigentes()}
+
+
 def _pide_paquete_para_pendientes(perfil) -> bool:
     """Los pendientes a nivel documento pueden depender del paquete (p. ej. de la categoria): solo entonces se lee."""
     try:
@@ -465,6 +479,8 @@ class RedactorRutas:
             return None
         est = perfil.estimar(paquete, tandas, modelo, saldo)
         versiones = perfil.versiones_vigentes()
+        if habilitada_verificacion(S, perfil):
+            est, versiones = _sumar_verificacion(perfil, paquete, est, versiones, saldo)
         huella = fu.huella_paquete(paquete)
         base_rev = None if base is None else base["rev"]
         revisiones = revs.a_guardar(revs.revisiones_de(db, pid, tuple(perfil.documentos_arriba), lambda d, p, t: leer_documento(S, d, p, t)))
@@ -702,6 +718,8 @@ class RedactorRutas:
                 "documento": base, "existente": hay, "hay_otro_en_marcha": bool(otro), "consentimiento": {"vigente": bool(cons["vigente"])}}
             if tipo == "URS":
                 salida["urs"] = base
+            if est.get("verificacion"):
+                salida["verificacion"] = est["verificacion"]      # solo con la segunda lectura encendida: apagada, la respuesta es la de siempre
             return self._send_json(200, salida)
         except Exception as e:
             return self._red_error_interno(db, e, "al estimar", tipo)
@@ -856,6 +874,8 @@ class RedactorRutas:
             hechas = {p["tanda"] for p in t["progreso"] if p.get("resultado") == "redactado"}
             faltan = [x for x in t["plan"] if x["id"] not in hechas]
             est = perfil.estimar(res["paquete"], faltan, t["modelo"], saldo)
+            if (t.get("versiones") or {}).get("verificador") and habilitada_verificacion(S, perfil):      # lo que falta incluye su segunda lectura
+                est = _sumar_verificacion(perfil, res["paquete"], est, {}, saldo)[0]
             if confirmo is None:
                 return self._send_json(409, {"ok": False, "reason": "falta_confirmar", "estimado": est, "saldo_usd": saldo,
                                              "error": "Confirmá el costo máximo de lo que falta redactar para continuar."})

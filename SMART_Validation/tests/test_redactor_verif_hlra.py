@@ -391,3 +391,30 @@ def test_el_almacen_agrega_el_origen_con_la_funcion_del_perfil(basedb):
     ba.decidir_verificacion(basedb, P, "P1", tid, fid, "confirmar_fuente", "ana", origen={"tipo": "manual", "ref": R6}, paquete=p)
     f = filas_de(basedb, tid)[0]
     assert f["origenes"] == [o(R2), o(R6)] and f["confirmado"]["_verif"]["d"]["salida"] == "confirmar_fuente"
+
+
+# ── T5: estimado que incluye la segunda lectura ───────────────────────────────────────────────────────
+
+def test_estimar_verificacion_sale_del_paquete_y_es_un_solo_numero():
+    p = paquete()
+    e = vh.estimar(p, config.modelo_de(vi.AGENTE), None)
+    assert set(e) == {"estimado_usd", "techo_usd", "lotes", "items_estimados"}
+    assert e["items_estimados"] == vh.TIPICO and e["lotes"] == 2             # 20 items = dos lotes de hasta 15
+    assert 0 < e["estimado_usd"] < e["techo_usd"] and e["techo_usd"] < 5
+    # un paquete con fuentes mas largas cuesta mas, y el calculo es el mismo para el mismo paquete
+    p2 = paquete()
+    p2["documentos"][0]["items"][0]["detalle"] = "x" * 2000
+    assert vh.estimar(p2, config.modelo_de(vi.AGENTE), None)["techo_usd"] > e["techo_usd"]
+    assert vh.estimar(p, config.modelo_de(vi.AGENTE), None) == e
+
+
+def test_estimar_techo_cubre_el_maximo_de_items():
+    p = paquete()
+    e = vh.estimar(p, config.modelo_de(vi.AGENTE), None)
+    from agentes import lector_lecturas as ll
+    un_lote = ll.techo_usd(vi.AGENTE, config.modelo_de(vi.AGENTE), 100)
+    assert e["techo_usd"] >= un_lote * -(-vh.MAXIMO // vi.LOTE_MAX) * 0.5      # cubre los lotes de un HLRA lleno (no menos que la mitad de un lote cada uno)
+
+
+def test_el_perfil_declara_el_estimador():
+    assert redactor_perfil_hlra.PERFIL.verificacion.estimar is vh.estimar
