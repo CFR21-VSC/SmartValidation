@@ -4,6 +4,7 @@ const A = require('./_ayuda-pantallas.cjs');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
@@ -216,6 +217,37 @@ const FUNCIONES = [{ id: 'F-01', nombre: 'Alta de muestra', pagina: 12 }, { id: 
     const texto = fs.readFileSync(await descarga.path(), 'utf8').replace(/^\ufeff/, '');
     ok(descarga.suggestedFilename() === 'mapa-proyecto-contrato.csv' && texto.startsWith('formato,proceso_codigo,proceso_nombre'), 'el contrato del proyecto se descarga con un nombre sin datos de la persona');
     ok(!texto.includes('Paso con funcion') && !texto.includes('<img') && !texto.includes('Control'), 'el contrato no trae pasos sin confirmar ni nombres de procesos sin filas');
+    // ── nada queda en silencio: funciones sin lectura y mapa ilegible ───────────────────────────────────────────────────────
+    const ARCHIVO_FUN = path.join(carpetaFun, 'funciones.json');
+    const buenas = fs.readFileSync(ARCHIVO_FUN, 'utf8');
+    fs.writeFileSync(ARCHIVO_FUN, JSON.stringify({ falla: true }));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('[data-sin-lectura]').waitFor({ timeout: 20000 });
+    ok((await p.locator('[data-sin-lectura]').textContent()).includes('No se pudieron leer las funciones del sistema; los avisos de cobertura no están disponibles'), 'la lista avisa que no se pudieron leer las funciones');
+    ok(!/no está en ningún proceso|no tienen funciones|ya no figura/.test(await p.locator('.sv-procs__avisos').textContent().catch(() => '')), 'sin lectura no se inventan avisos de cobertura');
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa/PR2', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs__barra [data-sin-lectura]').waitFor({ timeout: 20000 });
+    ok(true, 'el mapa del proceso tambien lo avisa');
+    fs.writeFileSync(ARCHIVO_FUN, buenas);
+    await p.click('.sv-procs__barra [data-sin-lectura] button:has-text("Reintentar")');
+    await p.waitForFunction(() => !document.querySelector('.sv-procs__barra [data-sin-lectura]'), null, { timeout: 20000 });
+    ok(true, 'Reintentar en el mapa lee de nuevo y el aviso se va');
+    await p.goto(s.base + '/#proyecto/' + P1 + '/mapa', { waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-procs').waitFor({ timeout: 20000 });
+    fs.writeFileSync(ARCHIVO_FUN, JSON.stringify({ falla: true }));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('[data-sin-lectura]').waitFor({ timeout: 20000 });
+    fs.writeFileSync(ARCHIVO_FUN, buenas);
+    await p.click('[data-sin-lectura] button:has-text("Reintentar")');
+    await p.waitForFunction(() => !document.querySelector('[data-sin-lectura]'), null, { timeout: 20000 });
+    ok(true, 'Reintentar en la lista lee de nuevo y el aviso se va');
+    // un mapa guardado que no se puede leer: la lista dice cual y el contrato se arma igual con el resto
+    execFileSync(A.PY, ['-I', '-c', "import sqlite3,sys,uuid,time\nc=sqlite3.connect(sys.argv[1],timeout=10)\nc.execute(\"INSERT INTO mapeador_revisiones (id,project_id,rev,mapa_json,tipo,turno,autor,creado_en,proceso) SELECT ?,?,COALESCE(MAX(rev),0)+1,'no es json {','edicion',0,'seed',?,'PR3' FROM mapeador_revisiones WHERE project_id=?\",(uuid.uuid4().hex,sys.argv[2],time.time(),sys.argv[2]))\nc.commit()", s.dbPath, P1]);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('[data-ilegibles]').waitFor({ timeout: 20000 });
+    ok((await p.locator('[data-ilegibles]').textContent()).includes('No se pudo leer el mapa de PR3; el contrato del proyecto no lo incluye'), 'la lista dice que proceso tiene el mapa ilegible');
+    const [descarga2] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('a:has-text("Descargar contrato del proyecto")')]);
+    ok(fs.readFileSync(await descarga2.path(), 'utf8').includes('# No se pudo leer el mapa de: PR3'), 'el contrato se descarga igual y deja la nota de lo que no pudo leer');
     // analista: ve la lista sin controles de edicion
     const ca = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await ca.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'ana'), url: s.base }]);

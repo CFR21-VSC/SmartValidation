@@ -8,6 +8,7 @@ import '/js/personajes.js';   // el mismo código de los personajes que usa la p
 import { buildHash } from '../router.js';
 import { candidatosConectar, candidatosMover, textoDescartes, mensajeDeErrorTramo, lineasImpacto, enganchesIniciales, eleccionCompleta, etiquetaTramo } from '../mapa-tramo-logica.js';
 import { dibujar } from '../mapa-diagrama.js';
+import { TEXTO_FUNCIONES_SIN_LECTURA } from '../mapa-procesos-logica.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
   NOMBRE_CAMPO, MOTIVOS_NO, mensajeDeError, textoBloqueo, textoOrigen, tonoOrigen, etiquetaHueco, resumenHuecos, fraseSalidas, textoDato,
@@ -91,6 +92,7 @@ export async function renderMapaProceso(ctx) {
     if (!vivo()) return;
     recordarTramo();
     dibujarTodo();
+    if (ctx.proceso && S.lista !== undefined) dibujarBarra(S.lista);
   }
 
   // Un proceso archivado o fuera de alcance se ve pero no se edita (el servidor tambien lo rechaza).
@@ -130,8 +132,10 @@ export async function renderMapaProceso(ctx) {
       hijos.push(sel);
     }
     const d = S.datos;
-    if ((d.funciones_conocidas || 0) > 0 || (d.funciones_asignadas || 0) > 0) {
-      hijos.push(el('span', { class: 'sv-sub', dataset: { funcionesDelProceso: '' } }, 'Funciones del proceso: ' + (d.funciones_asignadas || 0)));
+    if (d.funciones_sin_lectura) hijos.push(el('span', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { sinLectura: 'si' } }, TEXTO_FUNCIONES_SIN_LECTURA + ' ',
+      el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', on: { click: () => accion(async () => { await recargar(); }) } }, 'Reintentar')));
+    else if ((d.funciones_conocidas || 0) > 0 || (d.funciones_asignadas || 0) > 0) {
+      hijos.push(el('span', { class: 'sv-sub', dataset: { funcionesDelProceso: 'si' } }, 'Funciones del proceso: ' + (d.funciones_asignadas || 0)));
       if (!d.funciones_asignadas && pr.estado === 'activo') hijos.push(el('span', { class: 'sv-aviso sv-aviso--atencion', role: 'status' }, 'Este proceso no tiene funciones asignadas. Se puede mapear igual. ',
         el('a', { href: buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'mapa' }) }, 'Asignar funciones')));
     }

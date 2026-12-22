@@ -7,7 +7,7 @@ import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import { textoBloqueo } from '../mapa-logica.js';
 import { ETIQUETA_ESTADO_MAPA, textoAviso, resumenLista, validarNombre, mensajeDeErrorProcesos, ordenSinMover, agruparPorArea, filtrar, operacionesMasivas, NOMBRE_MAX, MASIVAS_MAX,
-  marcaOtrosProcesos, diferenciaDeSeleccion, operacionesDeSeleccion, enLotes, filtrarFunciones, textoFunciones, LOTE_FUNCIONES } from '../mapa-procesos-logica.js';
+  marcaOtrosProcesos, diferenciaDeSeleccion, operacionesDeSeleccion, enLotes, filtrarFunciones, textoFunciones, LOTE_FUNCIONES, textoMapasIlegibles, TEXTO_FUNCIONES_SIN_LECTURA } from '../mapa-procesos-logica.js';
 
 export async function renderListaProcesos(ctx) {
   const base = '/api/projects/' + encodeURIComponent(ctx.proyectoId) + '/mapeador/procesos';
@@ -339,6 +339,13 @@ export async function renderListaProcesos(ctx) {
     if (d.motor && !d.motor.habilitado) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion' }, 'El mapeador de procesos no está habilitado en este servidor.'));
     if (!d.puede_editar) sup.push(el('p', { class: 'sv-sub' }, 'Tu rol puede ver la lista de procesos pero no modificarla.'));
     if (d.avisos && d.avisos.length) sup.push(el('ul', { class: 'sv-procs__avisos', 'aria-label': 'Avisos' }, d.avisos.map((a) => el('li', { class: 'sv-aviso sv-aviso--atencion' }, textoAviso(a)))));
+    if (d.funciones_sin_lectura) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { sinLectura: 'si' } }, TEXTO_FUNCIONES_SIN_LECTURA + ' ',
+      el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: S.ocupado, on: { click: () => accion(async () => {
+        const r = await api(base, { senal: ctx.senal });
+        if (vivo()) S.datos = r;
+      }) } }, 'Reintentar')));
+    const ilegibles = textoMapasIlegibles(d.procesos);
+    if (ilegibles) sup.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { ilegibles: 'si' } }, ilegibles));
     if (d.procesos.length) sup.push(el('p', null, el('a', { class: 'sv-btn sv-btn--discreto', href: base + '/contrato.csv', download: '' }, 'Descargar contrato del proyecto (CSV)')));
     zonaSup.replaceChildren(...sup);
     // la seleccion solo vale para procesos que siguen en la lista

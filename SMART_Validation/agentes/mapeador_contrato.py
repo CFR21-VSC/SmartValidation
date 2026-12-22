@@ -140,12 +140,13 @@ def csv_contrato(contrato) -> str:
     return sal.getvalue()
 
 
-def para_proyecto(procesos, mapas, asignaciones, funciones, areas=None) -> dict:
+def para_proyecto(procesos, mapas, asignaciones, funciones, areas=None, ilegibles=()) -> dict:
     """Contrato del proyecto (`mapa-proceso/2`): el `/1` de cada proceso activo, sin cambios, mas lo que falta cubrir. Funcion pura.
     `procesos`: filas de la lista ({codigo, nombre, orden, estado, area, nombre_provisorio}); `mapas`: {codigo: {rev, mapa}}
     (la vigente); `asignaciones`: filas de mapeador_asignaciones.listar; `funciones`: las en uso en Reedi ([{id, nombre, pagina}]) o
     None si no se pudieron leer; `areas`: {codigo: {nombre}}. Un proceso fuera de alcance o archivado no entra en `procesos` (se
-    lista aparte por codigo)."""
+    lista aparte por codigo). `ilegibles`: codigos cuyo mapa guardado no se pudo leer; el llamador los saca de `procesos` y aca se
+    informan en `procesos_ilegibles` (el resto del contrato se arma igual: nada se omite en silencio)."""
     from . import mapeador_procesos as mp          # import tardio: mapeador_procesos importa modulos que dependen de este
     en_uso = {f["id"]: f for f in (funciones or ())}
     activos = [p for p in procesos if p["estado"] in ("activo", "propuesto")]
@@ -173,6 +174,7 @@ def para_proyecto(procesos, mapas, asignaciones, funciones, areas=None) -> dict:
             "funciones_sin_proceso": [{"id": f["id"], "nombre": f.get("nombre"), "pagina": f.get("pagina")}
                                       for f in sorted(en_uso.values(), key=lambda x: x["id"]) if f["id"] not in con_proceso] if cod_activos else [],
             "procesos_sin_mapa_confirmado": sin_mapa,
+            "procesos_ilegibles": sorted(ilegibles, key=lambda c: int(c[2:])),
             "procesos_archivados": sorted((p["codigo"] for p in procesos if p["estado"] == "archivado"), key=lambda c: int(c[2:])),
             "procesos_fuera_de_alcance": sorted((p["codigo"] for p in procesos if p["estado"] == "fuera_alcance"), key=lambda c: int(c[2:]))}
 
@@ -191,4 +193,6 @@ def csv_proyecto(contrato) -> str:
             w.writerow([_celda(x) for x in (contrato["formato"], pr["codigo"], pr["nombre"], c["rev"], p["id"], p["orden"], p["proceso"], p["quien"],
                                             p["donde"], p["fuera_sistema"], p["dato"], p["dato_accion"], texto, " ".join(p["siguientes"]),
                                             " ".join(p["funciones"]), p["confirmado_por"], p["confirmado_en"])])
+    if contrato.get("procesos_ilegibles"):
+        w.writerow([_celda("# No se pudo leer el mapa de: " + ", ".join(contrato["procesos_ilegibles"]) + ". Este contrato no lo incluye.")])
     return sal.getvalue()

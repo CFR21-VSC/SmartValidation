@@ -62,7 +62,7 @@ def test_funciones_sin_proceso_archivados_y_fuera_de_alcance():
 def test_proyecto_sin_procesos_da_listas_vacias():
     c = mct.para_proyecto([], {}, [], FUN)
     assert c == {"formato": "mapa-proceso/2", "procesos": [], "funciones_sin_proceso": [], "procesos_sin_mapa_confirmado": [],
-                 "procesos_archivados": [], "procesos_fuera_de_alcance": []}
+                 "procesos_ilegibles": [], "procesos_archivados": [], "procesos_fuera_de_alcance": []}
     assert mct.para_proyecto([], {}, [], None)["funciones_sin_proceso"] == []
 
 
@@ -85,3 +85,10 @@ def test_csv_una_fila_por_paso_con_el_proceso_y_sin_inyeccion_de_formulas():
     assert all(f.startswith("mapa-proceso/2,PR") for f in cuerpo)
     assert "'+Recepcion" in cuerpo[0] and "'=cmd" in cuerpo[0]
     assert not any(c_.startswith(("=", "+", "-", "@")) for f in cuerpo for c_ in f.split(","))
+
+
+def test_procesos_ilegibles_se_informan_y_el_resto_se_arma():
+    procesos, mapas, asigs = armar()
+    c = mct.para_proyecto([x for x in procesos if x["codigo"] != "PR2"], {k: v for k, v in mapas.items() if k != "PR2"}, asigs, FUN, ilegibles=["PR2"])
+    assert c["procesos_ilegibles"] == ["PR2"] and [p["codigo"] for p in c["procesos"]] == ["PR1", "PR5"]
+    assert mct.csv_proyecto(c).rstrip("\r\n").split("\r\n")[-1] == "# No se pudo leer el mapa de: PR2. Este contrato no lo incluye."

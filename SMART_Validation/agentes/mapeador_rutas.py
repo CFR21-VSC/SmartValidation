@@ -55,6 +55,8 @@ def _funciones_simuladas(db, proj_id) -> list:
             lista = json.load(f)
     except (OSError, ValueError):
         return []
+    if isinstance(lista, dict) and lista.get("falla"):
+        raise RuntimeError("fuente de funciones simulada caida")        # prueba de «no se pudieron leer las funciones»
     return lista if isinstance(lista, list) else []
 
 
@@ -241,12 +243,10 @@ class MapeadorRutas:
         try:
             ilegibles = []
             actuales = alm.leer_actuales(db, proj_id, ilegibles)
-            if ilegibles:
-                return self._send_json(500, {"ok": False, "reason": "mapa_ilegible", "error": "El mapa guardado de algún proceso no se pudo leer."})
             filas = db.execute("SELECT codigo, nombre FROM mapeador_areas WHERE project_id = ? AND estado = 'activa'", (proj_id,)).fetchall()
-            c = mct.para_proyecto(mp.leer_lista(db, proj_id)["procesos"], {k: {"rev": v["rev"], "mapa": v["mapa"]} for k, v in actuales.items()},
+            c = mct.para_proyecto([x for x in mp.leer_lista(db, proj_id)["procesos"] if x["codigo"] not in ilegibles], {k: {"rev": v["rev"], "mapa": v["mapa"]} for k, v in actuales.items()},
                                   asig.listar(db, proj_id) if asig.tabla_disponible() else [], _funciones_o_none(db, proj_id),
-                                  areas={f["codigo"]: {"nombre": f["nombre"]} for f in filas})
+                                  areas={f["codigo"]: {"nombre": f["nombre"]} for f in filas}, ilegibles=ilegibles)
         except Exception as e:
             S._db_rollback_quiet(db)
             print(f"[MAPEADOR] Error al armar el contrato del proyecto: {type(e).__name__}")
@@ -416,7 +416,8 @@ class MapeadorRutas:
             if accion == "revisiones":
                 return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id, proceso=codigo)})
             rev, mapa = self._mp_cargar(db, proj_id, codigo)
-            funciones = _funciones(db, proj_id)
+            fuente = _funciones_o_none(db, proj_id)
+            funciones = fuente or []
             de_turno = _funciones_de(db, proj_id, codigo, "turno")
             propias = set(asig.activas_de(db, proj_id, codigo)) if asig.tabla_disponible() else set()
             if accion == "contrato":
@@ -433,7 +434,7 @@ class MapeadorRutas:
             resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor, "bloqueo": bloqueo,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
                     "turno_en_curso": alm.en_curso(db, proj_id), "turno_en_curso_proceso": alm.en_curso(db, proj_id, proceso=codigo),
-                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones), "funciones_asignadas": len(propias),
+                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones), "funciones_asignadas": len(propias), "funciones_sin_lectura": fuente is None,
                     "funciones_para_turno": len(de_turno),
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},

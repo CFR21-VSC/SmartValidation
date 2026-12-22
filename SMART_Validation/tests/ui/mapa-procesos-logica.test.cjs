@@ -178,6 +178,14 @@ const cargar = (f) => import('data:text/javascript;base64,' + Buffer.from(fs.rea
     assert.strictEqual(L.textoFunciones({}), 'Sin funciones');
   });
 
+  caso('textoMapasIlegibles y el aviso de funciones sin lectura', () => {
+    assert.strictEqual(L.textoMapasIlegibles([{ codigo: 'PR1' }, { codigo: 'PR3', mapa_ilegible: true }, { codigo: '<b>', mapa_ilegible: true }, { codigo: 'PR5', mapa_ilegible: true }]),
+      'No se pudo leer el mapa de PR3, PR5; el contrato del proyecto no lo incluye.');
+    assert.strictEqual(L.textoMapasIlegibles([{ codigo: 'PR1' }]), '');
+    assert.strictEqual(L.textoMapasIlegibles(null), '');
+    assert.match(L.TEXTO_FUNCIONES_SIN_LECTURA, /No se pudieron leer las funciones del sistema/);
+  });
+
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
   process.exit(fallos ? 1 : 0);
 })();

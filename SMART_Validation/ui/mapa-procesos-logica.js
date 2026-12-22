@@ -171,3 +171,12 @@ export function textoFunciones(p) {
   if (!n) return 'Sin funciones';
   return n + (n === 1 ? ' función' : ' funciones') + ' · ' + (p.funciones_confirmadas ? 'confirmadas' : 'sin confirmar');
 }
+
+export const TEXTO_FUNCIONES_SIN_LECTURA = 'No se pudieron leer las funciones del sistema; los avisos de cobertura no están disponibles.';
+
+// Procesos cuyo mapa guardado no se pudo leer (solo codigos validos): el contrato del proyecto no los incluye.
+export function textoMapasIlegibles(procesos) {
+  const cods = (Array.isArray(procesos) ? procesos : []).filter((p) => p && p.mapa_ilegible && typeof p.codigo === 'string' && RE_CODIGO.test(p.codigo)).map((p) => p.codigo);
+  if (!cods.length) return '';
+  return 'No se pudo leer el mapa de ' + cods.join(', ') + '; el contrato del proyecto no lo incluye.';
+}

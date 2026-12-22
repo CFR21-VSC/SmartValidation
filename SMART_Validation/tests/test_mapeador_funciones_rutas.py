@@ -354,3 +354,32 @@ def test_el_contrato_del_proyecto_no_escribe_y_pide_el_interruptor(srvf):
     antes = _huella(srvf, pid)
     assert contrato(srvf, pid).status_code == 200 and _huella(srvf, pid) == antes
     assert asignaciones(srvf, pid) == []
+
+
+# ── la fuente de funciones caida y un mapa ilegible no se callan ─────────────────────────────────────────────
+def test_funciones_sin_lectura_se_informa_en_la_lista_y_en_el_mapa(srvf):
+    pid, v = armar(srvf, 2)
+    try:
+        srvf.funciones({"falla": True})
+        j = lista(srvf, pid).json()
+        assert j["funciones_sin_lectura"] is True and j["funciones"] == [] and not any(a["codigo"].startswith("funcion") for a in j["avisos"])
+        e = pedir(srvf, "adm_a", "GET", BASE.format(p=pid) + "/procesos/PR1/estado").json()
+        assert e["funciones_sin_lectura"] is True and e["funciones_conocidas"] == 0
+    finally:
+        srvf.funciones(FUNCIONES)
+    assert lista(srvf, pid).json()["funciones_sin_lectura"] is False
+    assert pedir(srvf, "adm_a", "GET", BASE.format(p=pid) + "/procesos/PR1/estado").json()["funciones_sin_lectura"] is False
+
+
+def test_contrato_con_un_mapa_ilegible_no_es_500_y_dice_cual(srvf):
+    from test_mapeador_procesos_rutas import sembrar_rev
+    pid, v = armar(srvf, 2)
+    con_paso_y_funcion(srvf, pid, "PR1", "F-01")
+    sembrar_rev(srvf, pid, 50, "PR2", mapa="no es json {")
+    r = contrato(srvf, pid)
+    assert r.status_code == 200, r.text
+    c = r.json()["contrato"]
+    assert c["procesos_ilegibles"] == ["PR2"] and [p["codigo"] for p in c["procesos"]] == ["PR1"]
+    csv = contrato(srvf, pid, "/contrato.csv")
+    assert csv.status_code == 200 and "# No se pudo leer el mapa de: PR2" in csv.text
+    assert [p for p in lista(srvf, pid).json()["procesos"] if p["codigo"] == "PR2"][0]["mapa_ilegible"] is True
