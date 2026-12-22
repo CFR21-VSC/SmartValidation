@@ -33,7 +33,9 @@ const ERRORES = {
   proyecto_cerrado: 'El proyecto está cerrado: el mapa se puede ver, pero ya no se modifica.',
   estado_sin_dato: 'No se pudo confirmar el estado del proyecto. Probá de nuevo en unos minutos.',
   firmas_sin_dato: 'No se pudo confirmar el estado del proyecto con Omega. Probá de nuevo en unos minutos.',
-  mapa_ilegible: 'El mapa guardado no se pudo leer. Avisale a quien administra el servidor.'
+  mapa_ilegible: 'El mapa guardado no se pudo leer. Avisale a quien administra el servidor.',
+  proceso_archivado: 'Ese proceso está archivado: el mapa se puede ver pero no modificar.',
+  proceso_fuera_alcance: 'Ese proceso está fuera del alcance de la validación: el mapa se puede ver pero no modificar.'
 };
 
 // Motivo (en palabras) por el que el servidor bloquea las escrituras del mapa; '' si no hay bloqueo.
