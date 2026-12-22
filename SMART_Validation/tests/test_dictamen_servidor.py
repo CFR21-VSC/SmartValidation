@@ -265,3 +265,49 @@ def test_borrar_el_proyecto_borra_sus_confirmaciones(entorno):
     r = requests.delete(f"{entorno.base}/api/projects/{P1}", cookies=cookie_para(entorno.db_path, SECRET, "super2"), timeout=15)
     assert r.status_code == 200, r.text
     assert _filas(entorno, P1) == []
+
+
+# ---------------------------------------------------------------- proyecto cerrado
+
+def _sql_d(s, q, p=()):
+    con = sqlite3.connect(s.db_path)
+    con.execute(q, p)
+    con.commit()
+    con.close()
+
+
+def _abierto_y_cerrado(entorno, sufijo):
+    """Un proyecto nuevo con un protocolo y acceso de `adm`."""
+    pid = f"proj_17000002{sufijo}_cccccc"
+    sembrar_proyecto(entorno.db_path, pid, "Proyecto " + sufijo)
+    _sql_d(entorno, "UPDATE projects SET snapshot_json=? WHERE id=?",
+           (json.dumps({"systemInfo": {}, "tests": [], "groups": [], "protocols": [{"id": PROT1, "code": "POQ-1", "name": "P"}]}), pid))
+    dar_acceso(entorno.db_path, "adm", pid)
+    return pid
+
+
+def test_en_un_proyecto_cerrado_se_permite_la_primera_confirmacion_y_no_se_cambia_una_ya_confirmada(entorno):
+    pid = _abierto_y_cerrado(entorno, "01")
+    _sql_d(entorno, "UPDATE projects SET status='closed' WHERE id=?", (pid,))
+    r = _post(entorno, "adm", pid, PROT1, {"valor": "CUMPLE", "propuesto": "CUMPLE", "base": "abc123"})
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    antes = _filas(entorno, pid)
+    assert len(antes) == 1 and antes[0]["value"] == "CUMPLE"
+    for valor, comentario in (("CUMPLE", ""), ("NO_CUMPLE", "Distinto.")):
+        r = _post(entorno, "adm", pid, PROT1, {"valor": valor, "propuesto": "CUMPLE", "base": "abc123", "comentario": comentario})
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (valor, r.text)
+        assert "reabr" not in r.json()["error"].lower()
+        assert _filas(entorno, pid) == antes
+    # otro protocolo todavia sin confirmar: primera confirmacion permitida
+    _sql_d(entorno, "UPDATE projects SET snapshot_json=? WHERE id=?",
+           (json.dumps({"systemInfo": {}, "tests": [], "groups": [], "protocols": [{"id": PROT1}, {"id": PROT2}]}), pid))
+    assert _post(entorno, "adm", pid, PROT2, {"valor": "CUMPLE", "propuesto": "CUMPLE", "base": "abc123"}).status_code == 200
+    assert len(_filas(entorno, pid)) == 2
+
+
+def test_en_un_proyecto_abierto_se_puede_volver_a_confirmar(entorno):
+    pid = _abierto_y_cerrado(entorno, "02")
+    assert _post(entorno, "adm", pid, PROT1, {"valor": "CUMPLE", "propuesto": "CUMPLE", "base": "abc123"}).status_code == 200
+    r = _post(entorno, "adm", pid, PROT1, {"valor": "NO_CUMPLE", "propuesto": "CUMPLE", "base": "abc123", "comentario": "Cambio."})
+    assert r.status_code == 200
+    assert _filas(entorno, pid)[0]["value"] == "NO_CUMPLE"

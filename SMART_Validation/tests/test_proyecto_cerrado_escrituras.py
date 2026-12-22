@@ -97,7 +97,13 @@ def test_un_proyecto_cerrado_no_confirma_dictamenes_ni_envia_documentos_a_firmas
     pid = proyecto(srv)
     assert put(srv, pid, "URS", contrato("URS-DOC")).status_code == 200
     _sql(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
-    r = requests.post(f"{srv.base}/api/projects/{pid}/dictamenes/PROT-1", json={"estado": "aprobado"}, timeout=10)
+    # el dictamen ya confirmado de un protocolo no se cambia (la primera confirmacion si se permite: ver test_dictamen_servidor)
+    _sql(srv, "UPDATE projects SET snapshot_json = ? WHERE id = ?",
+         ('{"systemInfo":{},"tests":[],"groups":[],"protocols":[{"id":"PROT-1"}]}', pid))
+    _sql(srv, "INSERT INTO dictamen_confirmaciones (project_id, protocol_id, value, proposed, comment, base, confirmed_by, confirmed_at) "
+              "VALUES (?, 'PROT-1', 'CUMPLE', 'CUMPLE', '', 'abc123', 'dev', 1.0)", (pid,))
+    r = requests.post(f"{srv.base}/api/projects/{pid}/dictamenes/PROT-1",
+                      json={"valor": "NO_CUMPLE", "propuesto": "CUMPLE", "base": "abc123", "comentario": "x"}, timeout=10)
     assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
     r = requests.post(f"{srv.base}/api/projects/{pid}/documents/URS/send-to-firmas", json={}, timeout=10)
     assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text

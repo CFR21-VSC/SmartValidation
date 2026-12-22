@@ -7412,8 +7412,15 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "confirmar_dictamen", proj_id):
             return
-        if self._proyecto_cerrado_rechaza(db, proj_id):
-            return
+        # Proyecto cerrado: solo la PRIMERA confirmacion de un protocolo (paso previo al informe final); cambiar o volver a confirmar una
+        # ya confirmada se rechaza. Sin dato de si esta cerrado: 503 (falla cerrado). Regla provisoria hasta la decision del dueño.
+        solo_primera = False
+        if _proyecto_existe(db, proj_id):
+            cierre = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+            if cierre == _red_bloqueo.PROYECTO_CERRADO:
+                solo_primera = True
+            elif cierre is not None:
+                return self._send_json_cierre(cierre)
         if not _dictamen.id_protocolo_valido(protocol_id):
             return self._send_json(400, {"ok": False, "error": "Protocolo inválido"})
         body = self._read_json_body(max_bytes=8192)
@@ -7432,19 +7439,26 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return self._send_json(404, {"ok": False, "reason": "protocolo_no_encontrado",
                                          "error": "Protocolo no encontrado en este proyecto"})
         now = time.time()
-        db.execute(
+        # En un proyecto cerrado el INSERT no pisa: si ya hay fila (restriccion unica project_id+protocol_id) no escribe nada. Una sola sentencia,
+        # sin leer antes: la decision "¿ya existe?" y la escritura son atomicas en SQLite y en PostgreSQL.
+        accion_en_conflicto = ("DO NOTHING" if solo_primera else
+                               "DO UPDATE SET value=excluded.value, proposed=excluded.proposed, "
+                               "comment=excluded.comment, base=excluded.base, confirmed_by=excluded.confirmed_by, "
+                               "confirmed_at=excluded.confirmed_at")
+        cur = db.execute(
             "INSERT INTO dictamen_confirmaciones "
             "(project_id, protocol_id, value, proposed, comment, base, confirmed_by, confirmed_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(project_id, protocol_id) DO UPDATE SET value=excluded.value, proposed=excluded.proposed, "
-            "comment=excluded.comment, base=excluded.base, confirmed_by=excluded.confirmed_by, "
-            "confirmed_at=excluded.confirmed_at",
+            "ON CONFLICT(project_id, protocol_id) " + accion_en_conflicto,
             (proj_id, protocol_id, datos["valor"], datos["propuesto"], datos["comentario"], datos["base"],
              user.get("u"), now))
+        if solo_primera and cur.rowcount == 0:
+            return self._rechazar_por_cierre(db, proj_id, user, _red_bloqueo.PROYECTO_CERRADO, ["dictamen"])
         difiere = datos["valor"] != datos["propuesto"]
         _auditar(db, user, "dictamen_confirm", proj_id, None,
                  f"Protocolo {protocol_id}: dictamen {datos['valor']} (propuesto {datos['propuesto']})"
-                 + (f"; comentario: {datos['comentario']}" if datos["comentario"] else ""), self._get_client_ip())
+                 + ("; proyecto cerrado: primera confirmacion" if solo_primera else
+                    (f"; comentario: {datos['comentario']}" if datos["comentario"] else "")), self._get_client_ip())
         db.commit()
         return self._send_json(200, {"ok": True, "confirmado": {"valor": datos["valor"], "propuesto": datos["propuesto"],
                                                                  "difiere": difiere, "cuando": now}})
