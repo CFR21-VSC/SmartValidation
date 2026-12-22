@@ -285,12 +285,16 @@ class Trabajador:
             db = self._get_db()          # la conexion de antes no se reutiliza
             costo = float(res["uso"].get("costo_usd") or 0.0)
             ok = res["resultado"] == "redactado"
+            cambios_filas = []
             if ok:
                 # pasada global: contra lo ya propuesto en las otras tandas y contra lo que ya tiene el documento existente
-                previos = [f["texto"] for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
-                res["items"], extra = perfil.repetidos(
-                    res["items"], previos, existentes_texto,
-                    previas=[f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"])
+                otras = [f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
+                previos = [f["texto"] for f in otras]
+                sueltos, cambios_filas, fusionados = perfil.vincular(res.get("vinculos") or [], otras)
+                res["items"] = list(res["items"]) + list(sueltos)
+                res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
+                if fusionados:
+                    extra = {**extra, "duplica_interfaz": extra.get("duplica_interfaz", 0) + fusionados}
                 res["descartados"] = dict(res["descartados"])
                 for motivo, k in extra.items():
                     res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k
@@ -310,6 +314,9 @@ class Trabajador:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if not alm.agregar_items(db, tid, pid, tanda["id"], items, self._duenio):
                     return "perdido"        # la fila ya no es mia: no se sigue gastando ni escribiendo
+                for fila_id, campos in cambios_filas:
+                    if not alm.actualizar_campos(db, tid, fila_id, campos, self._duenio):
+                        return "perdido"
                 if res.get("documento") and not alm.guardar_propuesta_documento(db, tid, res["documento"], self._duenio):
                     return "perdido"
                 hechas.add(tanda["id"])

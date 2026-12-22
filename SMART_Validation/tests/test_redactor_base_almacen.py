@@ -179,3 +179,14 @@ def test_propuesta_del_modelo_a_nivel_documento(db):
     assert ba.guardar_propuesta_documento(db, tid, {"S": {"valor": 3}}, "d") is True
     assert ba.guardar_propuesta_documento(db, tid, {"S": {"valor": 1}}, "otro") is False
     assert ba.obtener(db, "P1", tid)["propuesta_doc"] == {"S": {"valor": 3}}
+
+
+def test_actualizar_campos_solo_de_un_item_propuesto_de_un_trabajo_en_curso(db):
+    tid = ba.crear(db, "P1", tipo="HLRA", **KW)
+    assert ba.tomar_siguiente(db, "d")["id"] == tid
+    assert ba.agregar_items(db, tid, "P1", "T01", [item("Funcion uno de prueba para la tabla")], "d")
+    (fila,) = ba.filas_de(db, tid)
+    assert ba.actualizar_campos(db, tid, fila["id"], {"impacto": "medio"}, "d") is True
+    assert ba.filas_de(db, tid)[0]["campos"] == {"impacto": "medio"}
+    assert ba.actualizar_campos(db, tid, fila["id"], {"impacto": "x"}, "otro") is False         # no es de este trabajador
+    assert ba.filas_de(db, tid)[0]["campos"] == {"impacto": "medio"}

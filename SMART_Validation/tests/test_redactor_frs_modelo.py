@@ -458,6 +458,35 @@ def test_un_funcional_de_la_tanda_no_funcional_que_nombra_una_interfaz_de_la_fic
         s["requisitos"][0] = {**s["requisitos"][0], "texto": texto, "origenes": list(origenes)}
         return mod.verificar(json.dumps(s), T03, PAQUETE)
     dup = con("recepción de los resultados desde el Sistema de planta por cada lote")
-    assert dup["descartados"].get("duplica_interfaz") == 1 and "duplica_interfaz" in mod.MOTIVOS_DESCARTE
+    assert dup["descartados"].get("duplica_interfaz") is None and "duplica_interfaz" in mod.MOTIVOS_DESCARTE      # no se descarta aca: lo decide el vinculo con el FRS-IF
+    (v,) = dup["vinculos"]
+    assert v["interfaz"] == "interfaces.1" and v["item"]["campos"]["urs_origen"] and not any(i["texto"] == v["item"]["texto"] for i in dup["items"])
     otro = con("registro de cada acceso al sistema con fecha y hora")
     assert "duplica_interfaz" not in otro["descartados"]
+
+
+def _fila_if(id_, urs, ref="interfaces.1", estado="propuesto"):
+    return {"id": id_, "tanda": "T06", "clase": "interfaz", "estado": estado, "texto": "Recibir resultados del Sistema de planta",
+            "origenes": [{"tipo": "ficha", "ref": ref}],
+            "campos": {"urs_origen": list(urs), "protocolo": "api", "rotulo": "", "notificacion": ""}}
+
+
+def _vinculo(urs=("URS-021",), interfaz="interfaces.1"):
+    return {"interfaz": interfaz, "item": {"tanda": "T09", "clase": "funcional", "grupo": "G", "texto": "Recibir resultados del Sistema de planta",
+                                           "origenes": [], "campos": {"urs_origen": list(urs), "protocolo": "", "rotulo": "", "notificacion": ""}}}
+
+
+def test_el_urs_del_funcional_que_duplica_una_interfaz_queda_vinculado_al_unico_frs_if_que_la_cubre():
+    sueltos, cambios, n = mod.vincular([_vinculo()], [_fila_if("a", ["URS-011"])])
+    assert sueltos == [] and n == 1 and cambios == [("a", {"urs_origen": ["URS-011", "URS-021"], "protocolo": "api", "rotulo": "", "notificacion": ""})]
+
+
+def test_sin_un_unico_frs_if_o_sin_lugar_el_funcional_no_se_descarta():
+    v = _vinculo()
+    assert mod.vincular([v], [])[0] == [v["item"]]                                                  # ninguno lo cubre
+    assert mod.vincular([v], [_fila_if("a", ["URS-011"]), _fila_if("b", ["URS-012"])])[0] == [v["item"]]      # dos: no se elige
+    assert mod.vincular([v], [_fila_if("a", ["URS-011"], estado="descartado")])[0] == [v["item"]]
+    lleno = _fila_if("a", ["URS-011", "URS-012", "URS-013", "URS-014", "URS-015"])
+    assert mod.vincular([v], [lleno])[0] == [v["item"]] and mod.vincular([v], [lleno])[2] == 0          # sin lugar para otro URS
+    sueltos, cambios, n = mod.vincular([_vinculo(("URS-011",))], [_fila_if("a", ["URS-011"])])        # ya lo tiene: nada cambia y el funcional sobra
+    assert sueltos == [] and cambios == [] and n == 1

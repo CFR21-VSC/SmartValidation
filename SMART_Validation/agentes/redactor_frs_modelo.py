@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.20"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.21"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -382,6 +382,37 @@ def _nombra_interfaz(texto: str, ctx: dict, paquete: dict) -> bool:
     return any(um._norm(i["nombre"]) in t for i in (paquete.get("ficha") or {}).get("interfaces") or [] if i["ref"] in ctx["interfaces"] and i.get("nombre"))
 
 
+def _interfaz_duplicada(r: dict, tanda: dict, paquete: dict):
+    """El ref de la interfaz de la ficha que un funcional de la tanda no funcional repite sin fuente primaria propia, o None."""
+    if tanda.get("clase") != "no_funcional" or r["clase"] != "funcional" or any(o["tipo"] in ("manual", "ficha") for o in r["origenes"]):
+        return None
+    t = um._norm(r["texto"])
+    return next((i.get("ref") for i in (paquete.get("ficha") or {}).get("interfaces") or [] if um._norm(i.get("nombre")) and um._norm(i.get("nombre")) in t), None)
+
+
+def vincular(vinculos: list, previas) -> tuple:
+    """(items a conservar, [(id de fila, campos nuevos)], fusionados). Un funcional que repite una interfaz ya cubierta por un FRS-IF de otra
+    tanda no se descarta en silencio: sus URS de origen se suman al FRS-IF que la cubre (si es uno solo, no descartado y con lugar). Si no
+    hay uno o hay varios, o ya no entra otro URS, el funcional se conserva: nada queda sin un FRS."""
+    sueltos, cambios, fusionados = [], {}, 0
+    for v in vinculos:
+        cubren = [f for f in previas or [] if f.get("clase") == "interfaz" and f.get("estado") != "descartado"
+                  and any(o.get("tipo") == "ficha" and o.get("ref") == v["interfaz"] for o in f.get("origenes") or [])]
+        if len(cubren) != 1:
+            sueltos.append(v["item"])
+            continue
+        fila = cubren[0]
+        campos = dict(cambios.get(fila["id"]) or fila["campos"])
+        nuevos = [u for u in v["item"]["campos"]["urs_origen"] if u not in campos["urs_origen"]]
+        if len(campos["urs_origen"]) + len(nuevos) > URS_MAX:
+            sueltos.append(v["item"])
+            continue
+        if nuevos:
+            cambios[fila["id"]] = {**campos, "urs_origen": campos["urs_origen"] + nuevos}
+        fusionados += 1
+    return sueltos, list(cambios.items()), fusionados
+
+
 def _item_de(r: dict, tanda: dict) -> dict:
     clase = r["clase"]
     return {"tanda": tanda["id"], "clase": clase, "grupo": tanda["grupo"] if clase == "funcional" else GRUPOS[clase], "texto": _plano(r["texto"]),
@@ -412,8 +443,7 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in r["origenes"]) if m), None)
     if motivo:
         return motivo
-    if (tanda.get("clase") == "no_funcional" and r["clase"] == "funcional" and not any(o["tipo"] in ("manual", "ficha") for o in r["origenes"])
-            and any(um._norm(i.get("nombre")) and um._norm(i.get("nombre")) in um._norm(r["texto"]) for i in (paquete.get("ficha") or {}).get("interfaces") or [])):
+    if _interfaz_duplicada(r, tanda, paquete):
         return "duplica_interfaz"       # un URS no funcional que repite una interfaz de la ficha: la tanda de interfaces ya la cubre y este no trae fuente primaria propia
     if r["clase"] == "interfaz" and not (any(o["tipo"] == "ficha" and _RE_INTERFAZ_REF.fullmatch(o["ref"]) for o in r["origenes"])
                                          or _nombra_interfaz(r["texto"], ctx, paquete)):
@@ -450,9 +480,12 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         return vacio
     descartados: dict = {}
     ctx = tf.contexto_de_tanda(tanda, paquete)
-    items, vistos = [], {}
+    items, vistos, vinculos = [], {}, []
     for r in crudo["requisitos"]:
         motivo = _motivo(r, tanda, paquete, ctx)
+        if motivo == "duplica_interfaz":         # lo decide `vincular` al unir las tandas: el URS de origen no puede quedar sin FRS
+            vinculos.append({"interfaz": _interfaz_duplicada(r, tanda, paquete), "item": _item_de(r, tanda)})
+            continue
         if motivo is None:
             previos = vistos.setdefault(r["clase"], [])
             igual = next((it for t, it in previos if um._parecido(_plano(r["texto"]), t)), None)
@@ -486,7 +519,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         textos_puntos.append(_plano(p["texto"]))
         items.append({"tanda": tanda["id"], "clase": af.CLASE_CONTRADICCION, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
                       "origenes": orig, "campos": {}})
-    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "vinculos": vinculos}
 
 
 def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):

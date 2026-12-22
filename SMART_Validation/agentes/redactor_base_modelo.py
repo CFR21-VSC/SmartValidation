@@ -61,11 +61,11 @@ def redactar_tanda_generico(perfil, tanda: dict, paquete: dict, proveedor, *, mo
            "versiones": perfil.versiones_vigentes(), "costo_usd": 0.0, "latencia_ms": 0, "intentos": 0}
     inicio = reloj()
 
-    def cerrar(resultado, items=(), documento=None, descartados=None, error=None):
+    def cerrar(resultado, items=(), documento=None, descartados=None, error=None, vinculos=None):
         uso["costo_usd"] = config.costo_usd(modelo, uso["tokens_entrada"], uso["tokens_salida"], uso["tokens_cache_escritura"],
                                             uso["tokens_cache_lectura"])
         uso["latencia_ms"] = int((reloj() - inicio) * 1000)
-        return {"resultado": resultado, "items": list(items), "documento": documento or {}, "descartados": descartados or {},
+        return {"resultado": resultado, "items": list(items), "documento": documento or {}, "descartados": descartados or {}, "vinculos": list(vinculos or []),
                 "uso": uso, "error": {"codigo": error} if error else None}
 
     if lector_lecturas.techo_usd(agente, modelo, len(base)) > tope_usd + _EPS:
@@ -101,7 +101,7 @@ def redactar_tanda_generico(perfil, tanda: dict, paquete: dict, proveedor, *, mo
         uso["modelo_respondio"] = resp.modelo_respondio or uso["modelo_respondio"]
         v = perfil.verificar(resp.texto, tanda, paquete)
         if v["forma_ok"]:
-            return cerrar("redactado", v["items"], v.get("documento"), v["descartados"])
+            return cerrar("redactado", v["items"], v.get("documento"), v["descartados"], vinculos=v.get("vinculos"))
         reintento = base + "\n\n" + _REINTENTO
         if contrato_reintentado or not hay_lugar(reintento):
             return cerrar("error_contrato", error="contrato")
