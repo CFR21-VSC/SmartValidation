@@ -55,7 +55,7 @@ def salida_hlra(**cambios):
 
 
 CONFIRMACIONES_GAMP4 = {"S": 4, "P": 2, "D": 2, "ctx_proceso": "Alta", "ctx_dato": "Alta", "ctx_impacto": "Media", "ctx_proveedor": "Media",
-                        "ctx_servicio": "Baja", "juicio_ppq": "No aplica", "juicio_ds": "Opcional"}
+                        "ctx_servicio": "Baja", "juicio_ds": "Opcional"}
 
 
 def sembrar_hlra(s, pid, *, descripcion=True, categoria="GAMP 4", gampi=True, consentimiento="3", levantamiento=True):

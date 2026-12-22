@@ -67,10 +67,10 @@
   ],
   "estados": {
     "3": {"FRS": "No aplica", "DS": "No aplica", "PPQ": "No aplica"},
-    "4": {"FRS": "Obligatorio", "DS": "Opcional", "PPQ": "Opcional"},
+    "4": {"FRS": "Obligatorio", "DS": "Opcional", "PPQ": "Obligatorio"},
     "5": {"FRS": "Obligatorio", "DS": "Obligatorio", "PPQ": "Obligatorio"}
   },
-  "juicio": {"3": ["ppq"], "4": ["ds", "ppq"], "5": []},
+  "juicio": {"3": ["ppq"], "4": ["ds"], "5": []},
   "escala": {
     "S": {"1": "Un fallo del sistema no tiene impacto en la calidad del producto, la seguridad del paciente ni los datos GxP.",
           "2": "Impacto indirecto: el sistema apoya un proceso GxP; un fallo compromete parcialmente el resultado auditable.",

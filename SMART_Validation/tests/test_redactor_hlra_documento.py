@@ -124,13 +124,13 @@ def test_triada_inseparable_en_toda_combinacion(gamp, ppq, ds):
     if gamp == "5":
         assert est["PPQ"] == est["DS"] == est["FRS"] == "Obligatorio"
     if gamp == "4":
-        assert est["FRS"] == "Obligatorio" and est["PPQ"] == ppq and est["DS"] == ds
+        assert est["FRS"] == "Obligatorio" and est["PPQ"] == "Obligatorio" and est["DS"] == ds      # el PPQ ya no se deja a juicio en 4
     if gamp == "3":
         assert est["FRS"] == est["DS"] == "No aplica" and est["PPQ"] == ppq
 
 
 def test_el_juicio_faltante_o_invalido_falla():
-    for j in ({}, {"ppq": "Obligatorio", "ds": "Opcional"}):
+    for j in ({}, {"ds": "Obligatorio"}):
         with pytest.raises(do.ErrorDocumento) as e:
             do.estados_de_documentos("4", j)
         assert e.value.razon == "confirmacion_faltante"
@@ -140,13 +140,13 @@ def test_el_juicio_faltante_o_invalido_falla():
 
 
 def test_las_veinte_filas_mas_la_de_anexos_y_el_orden():
-    doc = armar(ppq="No aplica", ds="No aplica")["documento"]
+    doc = armar(ds="No aplica")["documento"]
     s8 = next(s for s in doc["secciones"] if s["tipo"] == "tabla-docs-aplicables")
     assert [f["documento"].split(" ")[0] for f in s8["filas"]] == SIGLAS + ["Anexos"] and len(s8["filas"]) == 21
     assert s8["filas"][-1] == {"documento": "Anexos de evidencias de IQ y OQ", "estado": "Obligatorio", "aplicacion": do.ANEXOS_APLICACION}
     assert all(f["estado"] in ("Obligatorio", "No aplica", "Opcional") and f["aplicacion"] for f in s8["filas"])
     s15 = next(s for s in doc["secciones"] if s["titulo"] == "Documentos de la Validación")
-    quedan = [x for x in SIGLAS if x not in ("DS", "PPQ", "IPQ", "RPQ")]
+    quedan = [x for x in SIGLAS if x != "DS"]
     assert [f[1].split("-")[0] for f in s15["filas"]] == quedan and [f[0] for f in s15["filas"]] == [str(n) for n in range(1, len(quedan) + 1)]
     assert all(f[3] == "" for f in s15["filas"]) and sum(s15["widths"]) == 455
     assert not any("Anexos" in f[2] for f in s15["filas"])          # los anexos no son un documento del paquete
@@ -239,7 +239,7 @@ def test_sin_funciones_aceptadas_falla():
 
 
 def test_confirmaciones_faltantes_fallan_cerrado():
-    for quitar in ("S", "ctx_proceso", "juicio_ppq", "juicio_ds"):
+    for quitar in ("S", "ctx_proceso", "juicio_ds"):
         c = conf()
         c.pop(quitar)
         with pytest.raises(do.ErrorDocumento) as e:
@@ -293,7 +293,7 @@ def test_el_lector_del_motor_lee_los_gaps():
     assert [g["id"] for g in leido["gaps"]] == ["GAP-001", "GAP-002"]
     assert all(g["severidad"] == "mayor" and g["norma"] and g["titulo"] for g in leido["gaps"])
     assert [f["ref"] for f in leido["funciones"]] == ["FC-01", "FC-02"] and [f["criticidad"] for f in leido["funciones"]] == ["CRITICO", "ALTO"]
-    assert fu.docs_aplicables_de_hlra(doc)["PPQ"]["estado"] == "No aplica" and len(fu.docs_aplicables_de_hlra(doc)) == 21
+    assert fu.docs_aplicables_de_hlra(doc)["PPQ"]["estado"] == "Obligatorio" and len(fu.docs_aplicables_de_hlra(doc)) == 21
 
 
 def test_escribe_el_json_para_la_prueba_de_javascript():
@@ -487,3 +487,21 @@ def test_el_proveedor_de_un_desarrollo_a_medida_no_baja_de_media():
     with pytest.raises(do.ErrorDocumento):
         armar(gamp="5", confirmaciones=bajo)
     assert armar(gamp="4", confirmaciones=bajo)["documento"]
+
+
+def test_el_ppq_es_obligatorio_por_defecto_en_gamp_4_y_5_y_a_juicio_en_gamp_3():
+    for gamp in ("4", "5"):
+        est = {sig: e for sig, e, _a in do.estados_de_documentos(gamp, {"ds": "Opcional"} if gamp == "4" else {})}
+        assert est["PPQ"] == est["IPQ"] == est["RPQ"] == "Obligatorio", gamp         # triada inseparable
+    est4 = {sig: e for sig, e, _a in do.estados_de_documentos("4", {"ds": "No aplica", "ppq": "No aplica"})}
+    assert est4["PPQ"] == "Obligatorio" and est4["DS"] == "No aplica"                  # un juicio viejo no lo baja
+    assert {sig: e for sig, e, _a in do.estados_de_documentos("3", {"ppq": "Opcional"})}["PPQ"] == "Opcional"
+    with pytest.raises(do.ErrorDocumento):
+        do.estados_de_documentos("3", {})                                              # en GAMP 3 sigue a juicio
+    assert do.matriz()["juicio"] == {"3": ["ppq"], "4": ["ds"], "5": []}
+
+
+def test_el_juicio_del_ppq_solo_se_pide_en_gamp_3():
+    from agentes import redactor_perfil_hlra as pf
+    nombres = lambda g: {c.nombre for c in pf.campos_documento({"gamp": g})}      # noqa: E731
+    assert "juicio_ppq" not in nombres("4") and "juicio_ppq" not in nombres("5") and "juicio_ppq" in nombres("3") and "juicio_ds" in nombres("4")

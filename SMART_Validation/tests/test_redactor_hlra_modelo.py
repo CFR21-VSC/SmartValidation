@@ -344,7 +344,7 @@ def test_documentos_que_no_aplican_no_se_nombran():
     it = {"clase": "conclusion", "origenes": [o(R1)]}
     assert mod.verificar_texto_editado(texto + " segun lo relevado por las fuentes citadas", it, TANDA, p3) == "documento_no_aplica"   # en GAMP 3 el FRS no aplica
     assert "FRS" in mod.no_aplican("3") and {"DS", "PPQ", "IPQ", "RPQ", "PQ"} <= mod.no_aplican("3")
-    assert mod.no_aplican("4") == {"DS", "PPQ", "IPQ", "RPQ", "PQ"} and mod.no_aplican("5") == frozenset()      # 4: el juicio es de la persona
+    assert mod.no_aplican("4") == {"DS"} and mod.no_aplican("5") == frozenset()      # 4: el juicio es de la persona
     assert mod.verificar_texto_editado(texto + " segun lo relevado por las fuentes citadas", it, TANDA, paquete()) is None   # GAMP 4: FRS es obligatorio
     p5 = paquete()
     p5["gamp"] = "5"

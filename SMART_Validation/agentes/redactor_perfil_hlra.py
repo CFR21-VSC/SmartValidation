@@ -95,7 +95,7 @@ def fila_publica(item: dict, paquete) -> dict:
 
 
 def campos_documento(paquete=None) -> tuple:
-    """S, P, D y los cinco factores de contexto siempre; el juicio de la tabla de documentos segun la categoria GAMP (PPQ en 3 y 4, DS en 4).
+    """S, P, D y los cinco factores de contexto siempre; el juicio de la tabla de documentos segun la categoria GAMP (PPQ en 3, DS en 4).
     Con el paquete vacio (el registro lo pide asi) solo vienen los fijos."""
     gamp = (paquete or {}).get("gamp") if isinstance(paquete, dict) else None
     campos = [CampoConfirmar("S", "Severidad (S)", "entero", minimo=1, maximo=5), CampoConfirmar("P", "Probabilidad (P)", "entero", minimo=1, maximo=3),
@@ -103,7 +103,7 @@ def campos_documento(paquete=None) -> tuple:
     piso = mod.PISO_PROVEEDOR_GAMP.get(gamp)           # el piso de un nivel lo fija el codigo: la lista que ve y valida el servidor ya no trae los de abajo
     campos += [CampoConfirmar(nombre, f"Factor de contexto: {factor}", "opcion",
                               mod.NIVELES[mod.NIVELES.index(piso):] if factor == "Proveedor" and piso else mod.NIVELES) for factor, nombre in doc.CAMPO_CONTEXTO.items()]
-    if gamp in ("3", "4"):
+    if gamp == "3":          # en 4 y 5 el PPQ (con IPQ y RPQ) es obligatorio sin pregunta: lo fija la matriz
         campos.append(CampoConfirmar("juicio_ppq", "Protocolo, informe y reporte de PQ", "opcion", doc.ESTADOS_JUICIO))
     if gamp == "4":
         campos.append(CampoConfirmar("juicio_ds", "Especificación de diseño (DS)", "opcion", doc.ESTADOS_JUICIO))

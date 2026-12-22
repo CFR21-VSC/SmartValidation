@@ -101,7 +101,7 @@ def test_recorrido_completo_hlra(srv):
     p = pedir(srv, "adm_a", "GET", rh(pid, "precondiciones")).json()
     assert p["listo"] is True and p["faltantes"] == [] and p["tipo"] == "HLRA" and p["modos"] == ["nuevo"]
     nombres = [c["nombre"] for c in p["campos_documento"]]
-    assert nombres == ["S", "P", "D", "ctx_proceso", "ctx_dato", "ctx_impacto", "ctx_proveedor", "ctx_servicio", "juicio_ppq", "juicio_ds"]
+    assert nombres == ["S", "P", "D", "ctx_proceso", "ctx_dato", "ctx_impacto", "ctx_proveedor", "ctx_servicio", "juicio_ds"]
     tid = crear(srv, pid)
     t = esperar(srv, pid, tid)
     assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
@@ -131,7 +131,7 @@ def test_recorrido_completo_hlra(srv):
     assert lectura["escala"] == "v2" and lectura["S"] == 4 and lectura["indice"] == 16 and lectura["hayFactores"] is True
     h = fu.hlra_de_documento(contenido)
     assert [f["ref"] for f in h["funciones"]] == ["FC-01", "FC-02"] and [g["id"] for g in h["gaps"]] == ["GAP-001"]
-    assert fu.docs_aplicables_de_hlra(contenido)["PPQ"]["estado"] == "No aplica"
+    assert fu.docs_aplicables_de_hlra(contenido)["PPQ"]["estado"] == "Obligatorio"
     assert sql(srv, "SELECT status FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["status"] == "draft"
 
 
@@ -143,7 +143,7 @@ def test_guardar_sin_confirmar_sigue_frenado(srv):
     r = guardar(srv, pid, tid, len(filas))
     assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones"
     j = r.json()
-    assert j["sin_doc_S"] == j["sin_doc_P"] == j["sin_doc_D"] == 1 and j["sin_criticidad"] == 2 and j["sin_doc_juicio_ppq"] == 1
+    assert j["sin_doc_S"] == j["sin_doc_P"] == j["sin_doc_D"] == 1 and j["sin_criticidad"] == 2 and j["sin_doc_juicio_ds"] == 1
     assert j["sin_doc_juicio_ds"] == 1 and j["sin_doc_ctx_proceso"] == 1
     assert j["sin_criticidad_proceso"] == 1 and j["sin_severidad"] == 1 and j["sin_decidir"] == 4
     # confirmar el campo de OTRA clase no alcanza: el servidor exige el propio de cada una
