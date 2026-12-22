@@ -121,6 +121,17 @@ def juicios(ctx):
     return out
 
 
+def _base_de_item(it, paquete):
+    """El texto de las fuentes que cita el item (manual, ficha, descripcion o proceso) y los nombres propios de esas fuentes."""
+    from . import redactor_hlra_modelo as hm
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    return hm._base_de_origenes(og, paquete) + " " + hm._fuente_norma(og, paquete)
+
+
+def terminos(ctx):
+    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
+
+
 def completitud(ctx):
     out, g = [], generico()
     por_clase = {}
@@ -167,5 +178,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, _pv.hlra), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, terminos, _pv.hlra), completitud=(completitud,),
     ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))

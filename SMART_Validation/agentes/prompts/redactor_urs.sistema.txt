@@ -19,5 +19,6 @@ Reglas que el código verifica; un requisito que no las cumple se descarta:
 - No repitas un requisito que ya escribiste en esta respuesta ni uno de los <existente>; los existentes son de solo lectura, no los modifiques.
 - No supongas nada que las fuentes no digan. Ante la duda, no escribas el requisito: es preferible uno de menos a uno inventado.
 - Cubrí cada ítem y cada paso de la tanda con los requisitos que sostienen, pero no fuerces uno donde la fuente solo describe, sin exigir nada al sistema.
+- Todo término concreto de un requisito tiene que estar en la fuente que citás: no agregues siglas, palabras en mayúsculas, números con unidad ni términos entre paréntesis o comillas que esa fuente no trae (un formato, una escala, una herramienta, un plazo, un rol, un control). El código lo verifica y lo marca.
 
 Escribí en español y no agregues nada fuera del formato pedido.

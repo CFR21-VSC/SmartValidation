@@ -24,3 +24,47 @@ def test_juicios_de_viabilidad_aptitud_o_recomendacion_se_detectan(texto):
     "Las funciones críticas se describen con su impacto y su control.", "El manual describe tres roles y un respaldo manual los viernes."])
 def test_un_resumen_de_lo_relevado_no_es_un_juicio(texto):
     assert not af.tiene_juicio(texto)
+
+
+# ── 2.2: terminos que el item agrega y la fuente no trae ─────────────────────────────────────────────────────────
+BASE = "La importación de resultados se hace en bloques con normalización. El acceso usa sesión y contraseña. Se guardan hasta 8 caracteres."
+
+
+@pytest.mark.parametrize("texto,esperado", [
+    ("Importar los resultados en formato (CSV) por bloques", ["sigla"]),
+    ("Importar los resultados en formato (zip) por bloques", ["entre_marcas"]),
+    ("Normalizar con la escala VSMOW-SLAP en bloques", ["sigla"]),
+    ("Mostrar el portal QR asociado a cada informe", ["sigla"]),
+    ("Guardar hasta 12 caracteres por campo", ["numero"]),
+    ("Permitir el efecto «memoria» en la importación", ["entre_marcas"]),
+])
+def test_terminos_ajenos_a_la_fuente_se_detectan_por_clase(texto, esperado):
+    assert sorted(af.terminos_sin_fuente(texto, BASE)) == sorted(esperado)
+
+
+@pytest.mark.parametrize("texto", [
+    "Importar los resultados en bloques con normalización", "Pedir sesión y contraseña (sesión) al acceder", "Guardar hasta ocho caracteres por campo",
+    "Guardar hasta 8 caracteres por campo", "Cumplir el URS y el FRS del GAMP 4 según la ANMAT", "Registrar el paso P3 y el PR2 sin ids URS-001 ni FC-01",
+    "Importar el paso del SISTEMA de muestras"])
+def test_lo_que_figura_en_la_fuente_o_es_del_propio_documento_no_es_hallazgo(texto):
+    assert af.terminos_sin_fuente(texto, BASE, extra_permitidos=("Sistema",)) == []
+
+
+def test_la_comparacion_no_distingue_mayusculas_ni_acentos_y_no_devuelve_texto():
+    assert af.terminos_sin_fuente("Usar la SESIÓN con CONTRASEÑA", BASE) == []
+    assert set(af.terminos_sin_fuente("Usar (ZZZ) y XYZ y 99 cosas", BASE)) <= {"sigla", "numero", "entre_marcas"}
+
+
+def test_hallazgos_de_terminos_por_item_con_el_id_del_documento_y_sin_texto():
+    ctx = {"paquete": {}, "ids": {"i1": "URS-007"}, "items": [
+        {"id": "i1", "clase": "funcional", "orden": 1, "texto": "Importar en formato CSV", "estado": "aceptado"},
+        {"id": "i2", "clase": "funcional", "orden": 2, "texto": "Importar en bloques", "estado": "aceptado"},
+        {"id": "i3", "clase": "funcional", "orden": 3, "texto": "Importar en formato XML", "estado": "descartado"}]}
+    assert af.hallazgos_de_terminos(ctx, lambda it, p: BASE) == [("termino_sin_fuente", "URS-007")]
+
+
+def test_las_instrucciones_de_los_tres_redactores_traen_la_regla_de_terminos_con_fuente():
+    from agentes import redactor_frs_modelo, redactor_hlra_modelo, redactor_urs_modelo
+    for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
+        t = m.texto_sistema()
+        assert "tiene que estar en la fuente que citás" in t and "siglas, palabras en mayúsculas, números con unidad" in t

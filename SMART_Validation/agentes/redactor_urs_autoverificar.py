@@ -3,6 +3,7 @@ final (no desde `requirementsSummary` ni con las funciones del armador) y lee el
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico
+from . import redactor_afirmaciones as _af, redactor_procesos_verificar as _pv
 from . import redactor_procesos_verificar as _pv
 
 T_FUNC, T_NF, T_EXCL = "REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS NO FUNCIONALES", "EXCLUSIONES EXPLÍCITAS"
@@ -75,6 +76,23 @@ def calculos(ctx):
     return out
 
 
+def _base_de_item(it, paquete):
+    """El texto de las fuentes que cita el requisito (detalle y citas del manual, pasos del mapa, ficha) y los nombres propios de esas fuentes."""
+    from . import redactor_urs_modelo as um
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    partes = []
+    for o in og:
+        try:
+            partes.append(um._texto_del_origen(o, paquete))
+        except Exception:      # noqa: BLE001 - un origen que no se puede leer no aporta texto
+            pass
+    return " ".join(partes + [um.fuente_norma(og, paquete)])
+
+
+def terminos(ctx):
+    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
+
+
 def _gaps_guardados(ctx):
     h = (ctx["documentos"] or {}).get("HLRA")
     return [s["id"] for s in (h.get("secciones") if isinstance(h, dict) else None) or []
@@ -121,6 +139,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.urs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _pv.urs), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),),
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

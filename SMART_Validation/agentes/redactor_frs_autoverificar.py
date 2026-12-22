@@ -3,6 +3,7 @@ armado y desde el URS GUARDADO del proyecto (su JSON), no desde el paquete ni co
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, _h, generico
+from . import redactor_afirmaciones as _af
 from . import redactor_procesos_verificar as _pv
 
 _ORDEN = {"MEDIO": 0, "ALTO": 1, "CRITICO": 2}
@@ -39,6 +40,18 @@ def urs_guardado(ctx) -> dict:
                               "legible": tipo in ("M", "D") and bool(crit)}
     ctx["_urs"] = out
     return out
+
+
+def _base_de_item(it, paquete):
+    """El texto de los URS que cita el requisito mas lo que dicen los origenes que cita y sus nombres propios."""
+    from . import redactor_frs_modelo as fm
+    urs = (it.get("campos") or {}).get("urs_origen") or []
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    return fm._base(urs, og, paquete) + " " + fm._fuente_norma(urs, og, paquete)
+
+
+def terminos(ctx):
+    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
 
 
 def _tablas(ctx, titulo=None, col0=None):
@@ -192,6 +205,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, _pv.frs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _pv.frs), completitud=(completitud,),
     menciones=((r"^Sección (\d+)$", T_IF),),
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))

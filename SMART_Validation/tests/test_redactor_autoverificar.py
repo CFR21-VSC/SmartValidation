@@ -666,3 +666,29 @@ def test_conclusion_con_juicio_de_viabilidad_es_hallazgo_con_correccion_propuest
 def av_neutra():
     from agentes import redactor_afirmaciones as af
     return af.FRASE_NEUTRA
+
+
+# ── 2.2: terminos que el item agrega y las fuentes que cita no traen ───────────────────────────────────────────
+def test_termino_sin_fuente_en_un_item_del_hlra_es_hallazgo_cerrado_con_el_id_del_documento():
+    import test_redactor_hlra_documento as th
+    base = th.items_base(1)
+    ajeno = th.funcion(30, "Importación de resultados")
+    ajeno.update(texto="Importación de resultados en formato CSV con escala VSMOW-SLAP", origenes=[{"tipo": "descripcion", "ref": "D"}])
+    c = H.caso_hlra(base + [ajeno])
+    hs = [h for h in H.verificar(c) if h["codigo"] == "termino_sin_fuente"]
+    assert len(hs) == 1 and re.fullmatch(r"FC-\d{2}", hs[0]["donde"]) and "CSV" not in str(hs) and "VSMOW" not in str(hs)
+    ok = th.funcion(30, "Importación de resultados")
+    ok.update(texto="Importación de resultados de muestras", origenes=[{"tipo": "descripcion", "ref": "D"}])
+    assert not [h for h in H.verificar(H.caso_hlra(base + [ok])) if h["codigo"] == "termino_sin_fuente"]
+    # el hallazgo se puede aceptar con decision registrada, igual que los demas
+    assert "autoverificacion_aceptada" in __import__("agentes.redactor_base_autoverificar", fromlist=["x"]).CLAVE_ACEPTADOS
+
+
+def test_la_base_de_cada_tipo_se_arma_con_el_texto_de_las_fuentes_que_cita():
+    from agentes import redactor_urs_autoverificar as ua
+    import test_redactor_urs_documento as tu
+    pq = tu.PAQUETE
+    ref = next(iter(__import__("agentes.redactor_urs_modelo", fromlist=["x"])._por_ref(pq)))
+    it = {"origenes": [{"tipo": "manual", "ref": ref}], "campos": {"urs_origen": []}}
+    assert isinstance(ua._base_de_item(it, pq), str) and ua._base_de_item(it, pq).strip()
+    assert isinstance(ua._base_de_item({"origenes": [{"tipo": "manual", "ref": "no-existe"}]}, pq), str)     # un origen ilegible no rompe

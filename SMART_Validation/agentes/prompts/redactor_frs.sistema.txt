@@ -16,5 +16,6 @@ Reglas que el código verifica; un requisito que no las cumple se descarta:
 - Cada número, plazo, cantidad, sigla o valor técnico (versión, puerto, motor, formato, protocolo; siglas como PDF, SFTP o LDAP) del texto tiene que aparecer tal cual, como palabra completa, en el texto de un URS que citás, en un ítem que citás o en los datos de la interfaz citada. Si no lo da ninguna fuente, no lo escribas: omití ese dato o el requisito.
 - No escribas identificadores (URS-…, FRS-…, RA-…, TC-…, ALG-…), no numeres los requisitos y no cites normas, puntos de normas ni documentos regulatorios: eso lo pone el código.
 - No repitas un requisito. No supongas nada que las fuentes no digan: si falta el dato, omití el requisito. Es preferible uno de menos a uno inventado.
+- Todo término concreto de un requisito tiene que estar en la fuente que citás: no agregues siglas, palabras en mayúsculas, números con unidad ni términos entre paréntesis o comillas que esa fuente no trae (un formato, una escala, una herramienta, un plazo, un rol, un control). El código lo verifica y lo marca.
 
 Escribí en español y no agregues nada fuera del formato pedido.

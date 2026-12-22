@@ -19,5 +19,6 @@ Reglas que el código verifica; un elemento que no las cumple se descarta:
 - No escribas identificadores (H1, GAP-001, URS-001, RA-001, TC-…), no numeres los elementos y no cites normas, puntos de normas ni documentos regulatorios: eso lo pone el código. La severidad de las brechas y la criticidad de los procesos y de las funciones que proponés son una propuesta: la persona las confirma.
 - No repitas un elemento. No supongas nada que las fuentes no digan: si falta el dato, omití el elemento. Es preferible uno de menos a uno inventado.
 - Las brechas no se inventan para llenar la sección: si ninguna fuente sostiene una, devolvé la lista vacía.
+- Todo término concreto de un elemento tiene que estar en la fuente que citás: no agregues siglas, palabras en mayúsculas, números con unidad ni términos entre paréntesis o comillas que esa fuente no trae (un formato, una escala, una herramienta, un plazo, un rol, un control). El código lo verifica y lo marca.
 
 Escribí en español y no agregues nada fuera del formato pedido.

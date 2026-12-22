@@ -22,3 +22,92 @@ FRASE_NEUTRA = "Las funciones, brechas y controles relevados se detallan en las 
 def tiene_juicio(texto) -> bool:
     """¿El texto afirma viabilidad, aptitud o hace una recomendacion? («es viable», «son verificables», «se recomienda»...)."""
     return bool(_RE_JUICIO.search(norm(texto)))
+
+
+# ── Terminos que el item agrega y la fuente que cita no trae ──────────────────────────────────────────────────────────────────
+CODIGO_TERMINO = "termino_sin_fuente"
+_ALFA = "A-ZÁÉÍÓÚÜÑ"
+_RE_SIGLA = re.compile(rf"(?<![A-Za-z0-9{_ALFA.lower()}])[{_ALFA}][{_ALFA}0-9]+(?:[-/.][{_ALFA}0-9]+)*(?![A-Za-z0-9áéíóúüñ])")
+_RE_ID_PROPIO = re.compile(r"^(?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP|FC|GAP)-\d{1,4}$|^PR?\d{1,3}$")
+_UNIDADES = ("caracter\\w*|intento\\w*|dias?|horas?|minutos?|segundos?|semanas?|mes\\w*|años?|anos?|usuarios?|registros?|veces|copias?|"
+             "mb|gb|kb|tb|mg|ml|kg|mm|cm|hz|ms|dpi|bits?|bytes?|campos?|filas?|columnas?|archivos?|paginas?|niveles?|roles?|pasos?|firmas?")
+_RE_NUMERO = re.compile(rf"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(%|(?:{_UNIDADES})\b)", re.IGNORECASE)
+_RE_ENTRE_MARCAS = re.compile(r"\(([^()]{2,80})\)|«([^»]{2,80})»|\"([^\"]{2,80})\"|“([^”]{2,80})”")
+# Siglas del propio idioma de los documentos GxP (nombres de documentos, fases y marcos): no son terminos que la fuente deba traer.
+PERMITIDAS = frozenset("""urs frs hlra vp ds ra ira rrm mtr piq poq ppq iiq ioq ipq riq roq rpq evra evprot evir ncr vsr iq oq pq gamp gxp
+anmat fda ema cfr gmp tc fc gap nf if""".split())
+_PALABRAS_NUMERO = {"cero": 0, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+                    "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "veinte": 20, "treinta": 30, "sesenta": 60, "cien": 100}
+
+
+def _en(base_n: str, termino_n: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(termino_n)}(?![a-z0-9])", base_n) is not None
+
+
+def _raices(t: str) -> set:
+    return {w[:4] for w in re.findall(r"[a-z0-9]{4,}", t)}
+
+
+def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
+    """Clases (codigos cerrados: «sigla», «numero», «entre_marcas») de los terminos del texto que no figuran en la base (el texto de las
+    fuentes citadas), comparando sin mayusculas ni acentos. Se ignoran los ids propios (URS-001, P3, PR2), las siglas de los documentos GxP y
+    las palabras de `extra_permitidos` (p. ej. el nombre del sistema). No devuelve ningun fragmento del texto."""
+    t, b = str(texto or ""), norm(base)
+    permitidos = PERMITIDAS | {norm(x) for x in extra_permitidos for x in str(x).split()}
+    faltan = []
+
+    def sin(tn: str) -> bool:
+        return tn not in permitidos and not _en(b, tn)
+    for m in _RE_SIGLA.finditer(t):
+        tok = m.group(0)
+        if _RE_ID_PROPIO.match(tok):
+            continue
+        tn = norm(tok)
+        if tn in permitidos or _en(b, tn):
+            continue
+        partes = [p for p in re.split(r"[-/.]", tn) if p]
+        if len(partes) > 1 and all(p in permitidos or _en(b, p) for p in partes):
+            continue
+        faltan.append("sigla")
+    for m in _RE_NUMERO.finditer(t):
+        n = m.group(1).replace(",", ".")
+        palabras = [w for w, v in _PALABRAS_NUMERO.items() if str(v) == n]
+        if not (re.search(rf"(?<![\d.,]){re.escape(m.group(1))}(?![\d])", b) or re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", b.replace(",", "."))
+                or any(_en(b, w) for w in palabras)):
+            faltan.append("numero")
+    for m in _RE_ENTRE_MARCAS.finditer(t):
+        original = next(g for g in m.groups() if g).strip()
+        c = norm(original)
+        if _RE_SIGLA.fullmatch(original):
+            continue                                   # una sigla entre marcas ya se juzga como sigla
+        if re.fullmatch(r"[\W\d_]*", c) or c in b or all(p in permitidos for p in re.findall(r"[a-z0-9]+", c)):
+            continue
+        raices_b = {w[:4] for w in re.findall(r"[a-z0-9]{4,}", b)}
+        palabras = re.findall(r"[a-z0-9]+", c)
+        largas_sin_fuente = {r for r in _raices(c) if r not in raices_b}
+        solo_cortas = not any(len(w) >= 4 for w in palabras)
+        if largas_sin_fuente or (solo_cortas and len(palabras) == 1 and not _en(b, c)):
+            faltan.append("entre_marcas")
+    return faltan
+
+
+CAMPOS_DE_LISTA_CERRADA = frozenset(("criticidad_propuesta", "criticidad", "verif_oq", "severidad", "tema", "contradiccion", "tipo_propuesto", "nota_ref", "hlra_ref"))
+
+
+def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: ()) -> list:
+    """[(termino_sin_fuente, donde)] de los items del documento (texto y campos de texto) con algun termino ausente de las fuentes que citan.
+    `base_de(item, paquete)` da el texto de esas fuentes (cada tipo de documento sabe leer las suyas). `donde` es el id del documento si lo tiene."""
+    out = []
+    paquete = ctx["paquete"]
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k not in CAMPOS_DE_LISTA_CERRADA]
+        try:
+            base = base_de(it, paquete)
+        except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item (otra comprobacion lo senala)
+            continue
+        if any(terminos_sin_fuente(p, base, permitidos_de(paquete)) for p in piezas):
+            donde = (ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}"
+            out.append((CODIGO_TERMINO, str(donde)))
+    return out

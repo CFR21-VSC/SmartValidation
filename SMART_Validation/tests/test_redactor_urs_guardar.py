@@ -18,7 +18,7 @@ from agentes import redactor_urs_documento as doc, redactor_urs_almacen as al, r
 from test_redactor_urs_almacen import KW, REQ, con, db  # noqa: E402,F401
 from test_redactor_urs_documento import META, PAQUETE, base_con_7_y_una_fuera, inv, rq  # noqa: E402
 
-TEXTO = "Registrar cada muestra recibida con su código único CANARIO-GUARDAR-3317"
+TEXTO = "Registrar cada muestra recibida con su código único canario-guardar-3317"
 AHORA = datetime(2026, 12, 19, tzinfo=timezone.utc)
 SIN_DIF = {"CRITICO": [], "MAYOR": [], "MENOR": []}
 
