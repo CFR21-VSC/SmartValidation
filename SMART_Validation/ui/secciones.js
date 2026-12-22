@@ -61,5 +61,5 @@ export const SECCIONES = {
     titulo: 'Registro local de este navegador', acciones: [ADM + ':0'], principales: [ADM + ':0'],
     aviso: { texto: 'Este registro guarda solo lo que se hizo en este navegador. El registro central de todos los usuarios está en ', enlace: 'Registro de auditoría del servidor', destino: { vista: 'admin', seccion: 'auditoria' } }
   },
-  'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':1', ADM + ':2'], principales: [ADM + ':1', ADM + ':2'] }
+  'admin/configuracion': { titulo: 'Configuración', acciones: [ADM + ':1'], principales: [ADM + ':1'] }
 };

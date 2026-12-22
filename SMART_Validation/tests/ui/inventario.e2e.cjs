@@ -78,8 +78,7 @@ const MAPA_ESPERADO = {
   "dropSuitePlan:4": "¿Cómo funciona?",
   "dropSuitePlan:5": "Abrir MapeoGxP",
   "dropSuiteAdmin:0": "Audit trail del proyecto",
-  "dropSuiteAdmin:1": "Contexto del sistema",
-  "dropSuiteAdmin:2": "API Key Anthropic"
+  "dropSuiteAdmin:1": "Contexto del sistema"
 };
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
