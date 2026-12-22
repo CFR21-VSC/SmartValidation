@@ -37,5 +37,29 @@ const snap = (n) => ({ tests: [{ id: 't1', name: n }], groups: [], protocols: []
   const r4 = await St.syncSnapshot('P2', snap('Otro'), 'Proy2', 5);
   assert.strictEqual(r4.status, 409);
   assert.strictEqual(llamadas.length, n + 1, 'otro proyecto sigue intentando');
+  // la pantalla se entera: no ofrece reabrir localmente lo que el servidor rechazaria; al traer la version del servidor (adoptRev) se limpia
+  assert.strictEqual(St.estaCerrado('P1'), true, 'debe saber que P1 esta cerrado');
+  assert.strictEqual(St.estaCerrado('P2'), true);
+  assert.strictEqual(St.estaCerrado('OTRO'), false);
+  St.adoptRev('P1', 9, snap('Servidor'));
+  assert.strictEqual(St.estaCerrado('P1'), false, 'adoptRev debe limpiar la marca de cerrado');
+  assert.strictEqual(St.estaCerrado('P2'), true, 'otro proyecto sigue marcado');
+  const antes = llamadas.length;
+  await St.syncSnapshot('P1', snap('Otra vez'), 'Proy', 9);
+  assert.strictEqual(llamadas.length, antes + 1, 'tras alinear con el servidor se vuelve a intentar (y, si sigue cerrado, se vuelve a marcar)');
+  assert.strictEqual(St.estaCerrado('P1'), true);
+  // pantalla: las acciones locales de reabrir no se ofrecen si el proyecto ya se sabe cerrado
+  const { extraerFuncion } = require('./_extraer-funcion.cjs');
+  const fuente = fs.readFileSync(path.resolve(__dirname, '..', '..', 'js', 'logica-modular.js'), 'utf8');
+  const conocido = extraerFuncion(fuente, '_proyectoCerradoConocido');
+  assert.ok(conocido, 'no se encontro _proyectoCerradoConocido');
+  const hacer = (projectData, cerradoEnStorage, pid) => new Function('projectData', 'window', conocido + '\nreturn _proyectoCerradoConocido();')(
+    projectData, { ValidationSuite: { projects: { getActiveId: () => pid } }, VS: { Storage: { estaCerrado: (p) => cerradoEnStorage && p === 'P1' } } });
+  assert.strictEqual(hacer({ finalized: true }, false, 'P1'), true, 'finalizado en la copia local');
+  assert.strictEqual(hacer({}, true, 'P1'), true, 'rechazado por el servidor como cerrado (estado o VSR)');
+  assert.strictEqual(hacer({}, true, 'P2'), false, 'otro proyecto abierto no se ve afectado');
+  assert.strictEqual(hacer({}, false, 'P1'), false, 'abierto: se puede reabrir como siempre');
+  const reabrir = ['reopenTest', 'reopenFolder', 'reopenProtocol'].map((n) => extraerFuncion(fuente, n));
+  assert.ok(reabrir.every((f) => f && /_proyectoCerradoConocido\(\)/.test(f)), 'las tres acciones de reabrir consultan el cierre conocido');
   console.log('OK   proyecto cerrado: un aviso, sin reintentos, solo ese proyecto'); process.exit(0);
 })().catch((e) => { console.log('FALLA ' + e.message.split('\n')[0]); process.exit(1); });

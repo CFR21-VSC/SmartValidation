@@ -735,7 +735,11 @@
       if (sn) _saveBase(projectId, r, _clean(sn), true);
       else { _clearBase(projectId); _guardarRev(projectId, r, true); }
       delete _conflicts[projectId];
+      delete _cerrados[projectId];            // la copia se alineo con el servidor: si sigue cerrado, el proximo rechazo lo vuelve a marcar
     },
+
+    /** El servidor ya dijo (en esta sesion) que el proyecto esta cerrado: la pantalla no ofrece acciones locales que el servidor rechazaria. */
+    estaCerrado(projectId) { return !!_cerrados[projectId]; },
 
     takeLastRev(projectId) { return _lastRev[projectId] || 0; },
 

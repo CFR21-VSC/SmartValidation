@@ -712,6 +712,34 @@ window._vsHandleDocsPull = function (pid, rep) {
     _vsActualizarSinGuardar();
 };
 
+/** El proyecto activo ya se sabe cerrado: finalizado en la copia local o rechazado por el servidor como cerrado (estado, VSR sellado). */
+function _proyectoCerradoConocido() {
+    if (projectData && projectData.finalized) return true;
+    try {
+        const pid = window.ValidationSuite && window.ValidationSuite.projects && window.ValidationSuite.projects.getActiveId();
+        return !!(pid && window.VS && window.VS.Storage && window.VS.Storage.estaCerrado && window.VS.Storage.estaCerrado(pid));
+    } catch (_) { return false; }
+}
+
+/** Descarta la copia local (con respaldo) y trae la versión del servidor del proyecto. Lo usan el aviso de copia atrasada y el de proyecto cerrado. */
+async function _vsTraerVersionServidor(pid, btn, etiqueta) {
+    btn.textContent = 'Actualizando…'; btn.disabled = true;
+    try {
+        // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar).
+        try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse((window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
+        await window.ValidationSuite.projects.downloadFromServer(pid);
+        // La base de sincronizacion de esta copia ya no sirve y ocupa lugar que hace falta para la nueva.
+        try { window.VS.Storage.liberarBase(pid); } catch (_) {}
+        await window.ValidationSuite.projects.switchTo(pid);
+    } catch (e) {
+        const sinLugar = e && (e.name === 'QuotaExceededError' || /sin lugar/i.test(String(e.message)));
+        alert(sinLugar
+            ? 'No se pudo actualizar: el navegador no tiene lugar para guardar la versión del servidor (el proyecto es grande). No se perdió nada del servidor. Liberá espacio (cerrá otras pestañas de la aplicación, borrá datos del sitio en el navegador o usá otro navegador) y volvé a intentar.'
+            : 'Error al actualizar: ' + e.message);
+        btn.textContent = etiqueta; btn.disabled = false;
+    }
+}
+
 /** Textos para el usuario por `reason` (nunca se decide por el texto que manda el servidor). */
 function _vsMotivoTexto(reason) {
     switch (reason) {
@@ -2342,9 +2370,19 @@ document.addEventListener('DOMContentLoaded', async function () {
     const _cerradosAvisados = new Set();
     window.addEventListener('vs:proyecto-cerrado', (ev) => {
         const pid = ev && ev.detail && ev.detail.projectId;
-        if (!pid || _cerradosAvisados.has(pid)) return;
+        if (!pid || _cerradosAvisados.has(pid) || document.getElementById('_proyectoCerradoBanner')) return;
         _cerradosAvisados.add(pid);
-        showNotification(_vsMotivoTexto('proyecto_cerrado_datos'), 'error');
+        // Lo rechazado queda solo en esta copia: se ofrece traer la version del servidor (descarta lo local rechazado, como en un conflicto).
+        const cb = document.createElement('div');
+        cb.id = '_proyectoCerradoBanner';
+        cb.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--sv-error);color:var(--sv-superficie);padding:14px 22px;border-radius:8px;display:flex;align-items:center;gap:16px;z-index:99995;box-shadow:0 4px 18px color-mix(in srgb, var(--sv-marino) 45%, transparent);font-size:13px;max-width:92vw;';
+        const msg = document.createElement('span'); msg.textContent = _vsMotivoTexto('proyecto_cerrado_datos');
+        const btn = document.createElement('button');
+        btn.id = '_btnCerradoTraer'; btn.textContent = 'Traer la versión del servidor';
+        btn.style.cssText = 'background:var(--sv-superficie);color:var(--sv-error);border:none;border-radius:5px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;';
+        btn.onclick = async () => { await _vsTraerVersionServidor(pid, btn, 'Traer la versión del servidor'); _cerradosAvisados.delete(pid); cb.remove(); };
+        cb.appendChild(msg); cb.appendChild(btn);
+        document.body.appendChild(cb);
     });
     window.addEventListener('vs:server-changes', (ev) => {
         try { _applyServerChangesToLive(ev.detail); } catch (e) { console.warn('[sync] no se pudo aplicar cambios del servidor:', e); }
@@ -2367,24 +2405,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         cb.innerHTML = '<span><strong>Esta copia está desactualizada.</strong> El servidor tiene una versión más nueva del proyecto y tus últimos cambios en este navegador <strong>no se guardaron</strong>. No edites más: actualizá desde el servidor.</span>' +
             '<button id="_btnConflictReload" style="background:var(--sv-superficie);color:var(--sv-error);border:none;border-radius:5px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar desde el servidor</button>';
         document.body.appendChild(cb);
-        document.getElementById('_btnConflictReload').onclick = async () => {
-            const btn = document.getElementById('_btnConflictReload');
-            btn.textContent = 'Actualizando…'; btn.disabled = true;
-            try {
-                // Respaldo de la copia local antes de reemplazarla (por si hubiera algo que rescatar).
-                try { localStorage.setItem('_localBackup_' + pid, JSON.stringify({ at: new Date().toISOString(), snapshot: JSON.parse((window.VS.Storage.getCopiaMem && window.VS.Storage.getCopiaMem(pid)) || localStorage.getItem('vscTestsData_v3') || 'null') })); } catch (_) {}
-                await window.ValidationSuite.projects.downloadFromServer(pid);
-                // La base de sincronizacion de esta copia ya no sirve (esta atrasada) y ocupa lugar que hace falta para la nueva.
-                try { window.VS.Storage.liberarBase(pid); } catch (_) {}
-                await window.ValidationSuite.projects.switchTo(pid);
-            } catch (e) {
-                const sinLugar = e && (e.name === 'QuotaExceededError' || /sin lugar/i.test(String(e.message)));
-                alert(sinLugar
-                    ? 'No se pudo actualizar: el navegador no tiene lugar para guardar la versión del servidor (el proyecto es grande). No se perdió nada del servidor. Liberá espacio (cerrá otras pestañas de la aplicación, borrá datos del sitio en el navegador o usá otro navegador) y volvé a intentar.'
-                    : 'Error al actualizar: ' + e.message);
-                btn.textContent = 'Actualizar desde el servidor'; btn.disabled = false;
-            }
-        };
+        document.getElementById('_btnConflictReload').onclick = () => _vsTraerVersionServidor(pid, document.getElementById('_btnConflictReload'), 'Actualizar desde el servidor');
     });
 
     setTimeout(() => { if (_svVisible()) _checkServerProjectUpdates(); }, 2000);
@@ -7611,7 +7632,7 @@ function showProtocolContextMenu(event, protocolId) {
 
     const proto = protocols.find(p => p.id === protocolId);
     const isFinalized = !!(proto && proto.finalized);
-    const projectLocked = !!(projectData && projectData.finalized);
+    const projectLocked = _proyectoCerradoConocido();
 
     let items = '';
 
@@ -7673,7 +7694,7 @@ function showGroupContextMenu(event, groupId) {
     const grp = groups.find(g => g.id === groupId);
     const grpProto = getProtocolOfGroup(grp);
     const protoLocked = !!(grpProto && grpProto.finalized);
-    const grpLocked = !!(projectData && projectData.finalized) || protoLocked;
+    const grpLocked = _proyectoCerradoConocido() || protoLocked;
     const grpFinalized = grp && grp.finalized;
     const lockReason = (projectData && projectData.finalized) ? 'proyecto' : protoLocked ? 'protocolo' : '';
 
@@ -7803,7 +7824,7 @@ function renderWorkArea() {
                     const parentProto = getProtocolOfGroup(parentGrp);
                     const protoLocked = !!(parentProto && parentProto.finalized);
                     const grpLocked = !!(parentGrp && parentGrp.finalized);
-                    const projLocked = !!(projectData && projectData.finalized);
+                    const projLocked = _proyectoCerradoConocido();
                     const locked = projLocked || protoLocked || grpLocked;
                     const reason = projLocked ? 'proyecto' : protoLocked ? 'protocolo' : grpLocked ? 'carpeta' : '';
                     return locked
@@ -12274,6 +12295,7 @@ async function finalizeTest() {
 async function reopenTest() {
     const test = tests.find(t => t.id === activeTestId);
     if (!test || !test.finalized) return;
+    if (_proyectoCerradoConocido()) { showNotification(_vsMotivoTexto('proyecto_cerrado'), 'error'); return; }
 
     // Bloquear si la carpeta ya está finalizada
     const parentGroup = groups.find(g => g.id === test.groupId);
@@ -12315,6 +12337,7 @@ async function reopenTest() {
 async function reopenFolder(groupId) {
     const group = groups.find(g => g.id === groupId);
     if (!group || !group.finalized) return;
+    if (_proyectoCerradoConocido()) { showNotification(_vsMotivoTexto('proyecto_cerrado'), 'error'); return; }
 
     if (projectData.finalized) {
         showNotification('No se puede reabrir: el proyecto está finalizado', 'error');
@@ -12447,7 +12470,7 @@ function reopenProtocol(protocolId) {
         showNotification('El protocolo no está finalizado', 'error');
         return;
     }
-    if (projectData && projectData.finalized) {
+    if (_proyectoCerradoConocido()) {
         showNotification('No se puede reabrir un protocolo: el proyecto está finalizado y no admite cambios.', 'error');
         return;
     }
