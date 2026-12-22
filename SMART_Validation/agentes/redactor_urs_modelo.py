@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.12", "R-URS-VER-0.22"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.12", "R-URS-VER-0.23"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -397,7 +397,12 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
         partes = [p.get(k) for k in ("proceso", "quien", "donde", "dato")] + [d.get("pregunta")]
         partes += [s.get("etiqueta") for s in d.get("salidas") or [] if isinstance(s, dict)]
         return " ".join(x for x in partes if isinstance(x, str))
-    return _texto_de_ficha(_valor_ficha(paquete["ficha"], o["ref"]))
+    v = _valor_ficha(paquete["ficha"], o["ref"])
+    texto = _texto_de_ficha(v)
+    if o["ref"] == "roles_usuarios" and isinstance(v, list):        # «cantidad» de un rol es la cantidad de usuarios: la cifra lleva su unidad
+        texto += " " + "; ".join(f"{r['rol']}: {r['cantidad']} usuarios" for r in v if isinstance(r, dict) and isinstance(r.get("rol"), str)
+                                 and isinstance(r.get("cantidad"), int) and not isinstance(r.get("cantidad"), bool))
+    return texto
 
 
 def _cifras_ok(texto: str, origenes: list, paquete: dict) -> bool:

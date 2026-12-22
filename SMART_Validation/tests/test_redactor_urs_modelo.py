@@ -242,7 +242,7 @@ def test_versiones_registradas():
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
     assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.12"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.22"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.23"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -584,3 +584,10 @@ def test_la_tanda_no_funcional_acepta_lo_que_la_ficha_dice_y_las_instrucciones_l
     assert r["descartados"] == {} and len(r["requisitos"]) == 1 and r["requisitos"][0]["carencia"] is False
     t = mo.texto_sistema()
     assert "En la tanda no funcional" in t and "dato de la <ficha> que fija una condición" in t and "no agregues controles" in t
+
+
+def test_la_cantidad_de_usuarios_de_los_roles_de_la_ficha_respalda_una_cifra_con_su_unidad():
+    pq = {"ficha": {"roles_usuarios": [{"rol": "Encargado", "cantidad": 8}, {"rol": "Operario", "cantidad": 12}]}}
+    ref = [{"tipo": "ficha", "ref": "roles_usuarios"}]
+    assert mo._cifras_ok("Gestionar los roles Encargado y Operario con 8 y 12 usuarios respectivamente", ref, pq)
+    assert not mo._cifras_ok("Gestionar el rol Encargado con 9 usuarios", ref, pq)
