@@ -43,6 +43,23 @@ def procesos_activos(db, project_id) -> list:
         return []
 
 
+def proceso_unico(db, project_id):
+    """Codigo del proceso cuyo mapa leen los redactores (y las citas sin prefijo) cuando no hay varios procesos incluidos. Se resuelve
+    por el estado guardado de la lista, con la bandera encendida o apagada: sin ningun proceso registrado (camino viejo de un solo
+    mapa) o sin tablas, «PR1»; un solo activo, ese; ninguno activo en una lista no vacia, None (el llamador falla cerrado: nunca cae
+    en un mapa archivado); 2 o mas, «PR1» si esta activo y si no el primero de la lista."""
+    try:
+        procesos = mp.leer_lista(db, project_id)["procesos"]
+    except Exception:
+        return mp.PRIMERO
+    if not procesos:
+        return mp.PRIMERO
+    activos = [p["codigo"] for p in procesos if p["estado"] == "activo"]
+    if not activos:
+        return None
+    return mp.PRIMERO if len(activos) > 1 and mp.PRIMERO in activos else activos[0]
+
+
 _RE_CODIGO = re.compile(r"PR[1-9][0-9]{0,2}", re.ASCII)
 
 

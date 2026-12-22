@@ -275,8 +275,9 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
             hay_mapa = any(n["motivo"] != "proceso_sin_mapa" for n in multi["no_incluidos"])
             faltantes.append("mapa_sin_cerrar" if hay_mapa else "mapa_inexistente")
     else:
+        codigo_unico = fprocesos.proceso_unico(db, project_id)
         try:
-            actual = mapeador_almacen.leer_actual(db, project_id)
+            actual = None if codigo_unico is None else mapeador_almacen.leer_actual(db, project_id, proceso=codigo_unico)
         except ValueError:
             actual = None
         if actual is None:
@@ -337,6 +338,8 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     paquete = {"mapa": {"rev": actual["rev"], "pasos": pasos}, "documentos": documentos,
                "hlra": hlra_de_documento(docs_motor["HLRA"]), "vp": vp, "ficha": ficha, "gamp": gamp,
                "sin_decidir": sin_decidir}
+    if codigo_unico != "PR1":            # un solo proceso activo que no es PR1: el registro de fuentes graba ese y su revision
+        paquete["proceso_unico"] = {"codigo": codigo_unico, "rev": actual["rev"]}
     return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
 
 

@@ -5,7 +5,7 @@ lo leido solo devuelve ids de item validados (nunca texto del documento)."""
 import json
 import re
 
-from . import mapeador_refs as refs, redactor_frs_urs as urs_mod
+from . import mapeador_refs as refs, redactor_frs_urs as urs_mod, redactor_fuentes_procesos as rfp
 
 TIPOS_QUE_CITAN = ("URS",)         # lista cerrada; E4/E5 suman los demas
 _RE_CITA = refs.RE_CITA_MAPA
@@ -18,6 +18,7 @@ def citas_de_pasos(db, project_id, proceso, ids_pasos, firmado=None) -> dict:
     pasos = list(dict.fromkeys(ids_pasos))
     por_paso = {p: [] for p in pasos}
     items, documentos, sin_lectura = set(), [], []
+    implicito = rfp.proceso_unico(db, project_id) or "PR1"        # la cita sin prefijo es del unico proceso activo (PR1 si no hay lista)
     for tipo in TIPOS_QUE_CITAN:
         fila = db.execute("SELECT json_data FROM documents WHERE project_id = ? AND UPPER(doc_type) = ?", (project_id, tipo)).fetchone()
         if fila is None:
@@ -34,7 +35,7 @@ def citas_de_pasos(db, project_id, proceso, ids_pasos, firmado=None) -> dict:
         for r in leido["requisitos"]:
             if not _RE_ITEM.fullmatch(r["id"]):
                 continue
-            citados = {pid for pr, pid in _RE_CITA.findall(r["fuente"]) if (pr or "PR1") == proceso}
+            citados = {pid for pr, pid in _RE_CITA.findall(r["fuente"]) if (pr or implicito) == proceso}
             for p in pasos:
                 if p in citados and r["id"] not in por_paso[p]:
                     por_paso[p].append(r["id"])

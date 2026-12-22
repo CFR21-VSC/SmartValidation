@@ -41,9 +41,12 @@ def _ficha(datos) -> dict:
     return {k: v for k, v in (("interfaces", interfaces), ("roles_usuarios", list(base.get("roles_usuarios") or []))) if v}
 
 
-def _mapa(db, project_id: str):
+def _mapa(db, project_id: str, unico=None):
+    codigo = unico if unico is not None else fprocesos.proceso_unico(db, project_id)
+    if codigo is None:
+        return None            # ninguno activo: no se toma el mapa de un proceso archivado
     try:
-        actual = mapeador_almacen.leer_actual(db, project_id)
+        actual = mapeador_almacen.leer_actual(db, project_id, proceso=codigo)
     except ValueError:
         return None
     if actual is None or actual["mapa"].get("estado") != "cerrado":
@@ -147,6 +150,10 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     if multi is not None:
         paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})
         paquete["mapa"]["rev"] = multi["rev"]
+    else:
+        unico = fprocesos.proceso_unico(db, project_id)
+        if mapa is not None and unico not in (None, "PR1"):
+            paquete["proceso_unico"] = {"codigo": unico, "rev": mapeador_almacen.leer_actual(db, project_id, proceso=unico)["rev"]}
     return {"ok": True, "faltantes": [], "avisos": avisos, "detalle": detalle, "paquete": paquete}
 
 

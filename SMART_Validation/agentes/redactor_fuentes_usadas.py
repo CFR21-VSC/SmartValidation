@@ -48,6 +48,11 @@ def _procesos_del_paquete(db, project_id, paquete) -> list:
     mapa; el HLRA de un proceso no lee el mapa y no deja filas."""
     if paquete.get("calificado"):
         return [(p["codigo"], int(p["rev"]), list(p.get("funciones") or [])) for p in paquete.get("procesos") or []]
+    unico = paquete.get("proceso_unico")
+    if isinstance(unico, dict) and isinstance(unico.get("codigo"), str) and isinstance(unico.get("rev"), int):
+        mapa = paquete.get("mapa") or {}
+        funciones = sorted({r for s in mapa.get("pasos") or [] for r in s.get("funciones") or []})
+        return [(unico["codigo"], int(unico["rev"]), funciones)]          # el proceso y la revision que el redactor realmente leyo
     mapa = paquete.get("mapa")
     if not isinstance(mapa, dict):
         return []
