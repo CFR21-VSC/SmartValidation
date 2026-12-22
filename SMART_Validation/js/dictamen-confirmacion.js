@@ -160,6 +160,8 @@
         }
         var texto = (r.data && r.data.error) ? String(r.data.error) : 'No se pudo confirmar.';
         if (r.status === 403) texto = 'Tu rol no permite confirmar el dictamen.';
+        else if (r.status === 409 && r.data && r.data.reason === 'proyecto_cerrado') texto = 'El proyecto está cerrado: este dictamen ya está confirmado y no se puede cambiar ni volver a confirmar. La corrección se documenta por adenda, fuera del proyecto.';
+        else if (r.status === 503) texto = 'No se pudo confirmar ahora si el proyecto está cerrado. No se guardó la confirmación: probá de nuevo en unos minutos.';
         else if (r.status === 404 && r.data && r.data.reason === 'protocolo_no_encontrado') texto = 'El servidor todavía no tiene este protocolo: guardá y sincronizá el proyecto y volvé a intentar.';
         mensaje(texto, 'error');
         $('btnConfirmarDictamen').disabled = false;

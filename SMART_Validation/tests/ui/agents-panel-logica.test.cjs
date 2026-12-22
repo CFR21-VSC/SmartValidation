@@ -90,6 +90,7 @@ if (contarCaracteres) {
 if (mensajeDeError) {
   const T = (nombre, st, d, texto, reint) => { const r = mensajeDeError(st, d); ok(r && r.texto === texto && r.reintentar === reint, 'mensajeDeError: ' + nombre + (r ? '' : ' (null)')); };
   T('sin respuesta', null, null, 'No hay conexión con el servidor.', true);
+  { const r = mensajeDeError(409, { reason: 'proyecto_cerrado' }); ok(r && /cerrado/.test(r.texto) && /adenda/.test(r.texto) && r.reintentar === false, 'mensajeDeError: 409 proyecto_cerrado dice el motivo y no reintenta'); }
   T('401', 401, {}, 'La sesión venció. Volvé a ingresar; lo que escribiste se conserva.', false);
   T('400 sin_descripcion', 400, { reason: 'sin_descripcion', campo: 'descripcion_sistema', error: 'El proyecto no tiene descripción del sistema.' }, 'El proyecto no tiene descripción del sistema.', false);
   T('400 con campo', 400, { campo: 'descripcion_sistema', error: 'Muy corta.' }, 'Muy corta.', false);
@@ -160,6 +161,7 @@ if (cuerpoDeDecision) {
   ok(h.categoria_vigente_vista === 'Categoria heredada', 'cuerpoDeDecision: una vigente heredada va como texto crudo');
 }
 if (mensajeDeDecision) {
+  { const r = mensajeDeDecision(409, { reason: 'proyecto_cerrado' }); ok(r && /cerrado/.test(r.texto) && /adenda/.test(r.texto) && r.accion === 'ninguna', 'mensajeDeDecision: 409 proyecto_cerrado dice el motivo (no "ya tenia una decision")'); }
   const c = mensajeDeDecision(409, { reason: 'categoria_cambio', vigente: 'GAMP 5' });
   ok(c.accion === 'recargar_categoria' && c.vigente === 'GAMP 5' && /cambió/.test(c.texto), 'mensajeDeDecision: 409 categoria_cambio recarga la categoria');
   const q = mensajeDeDecision(409, { reason: 'requiere_confirmacion', vigente: 'GAMP 3', nueva: 'GAMP 4' });

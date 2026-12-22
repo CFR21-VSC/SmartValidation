@@ -290,7 +290,7 @@ def test_superadmin_gestiona_el_privado_sin_dueno(sa):
     # reabrir un documento sin firmas ni cierre: llega a la lógica (409), no se frena por permisos
     assert sa.post(f"/projects/{P}/documents/{D}/reopen", json={"reason": "x"}).status_code in (400, 409)
     assert sa.patch(f"/projects/{P}/close").status_code == 200
-    assert sa.patch(f"/projects/{P}/reopen").status_code == 200
+    assert sa.patch(f"/projects/{P}/reopen").status_code == 409          # lo cerrado no se reabre
     assert sa.delete(f"/projects/{P}/documents/VP").status_code == 200
     assert sa.delete(f"/projects/{P}").status_code == 200
 

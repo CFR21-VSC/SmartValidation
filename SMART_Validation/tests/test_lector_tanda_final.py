@@ -394,6 +394,7 @@ def _gampi_en_proceso(monkeypatch, tmp_path, clasificar):
     monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
     monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
     monkeypatch.setattr(server, "_budget_take", lambda b: None)
+    monkeypatch.setattr(server._red_bloqueo, "del_proyecto", lambda *a, **k: None)   # la base es falsa: sin cierre
     monkeypatch.setattr(server, "_get_api_key", lambda: "k")
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: eventos.append(a[2]) or True)
     monkeypatch.setattr(server, "_textos_guia_agentes", lambda: {})

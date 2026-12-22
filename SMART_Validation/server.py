@@ -980,7 +980,7 @@ def _evidencia_bloqueada(estado: dict, proj_id: str, compound_id: str, existe=No
     segundo plano y la persona pudo finalizar antes). Reemplazar (True) o agregar una no referenciada se rechaza."""
     cid = str(compound_id)[:300]
     if estado["proyecto"]:
-        msg = "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia. Reabrilo primero."
+        msg = "El proyecto está finalizado: no se puede subir, cambiar ni borrar evidencia."
     else:
         tid = _evidencia_test_id(proj_id, cid)
         if tid is None or tid not in estado["pruebas"]:
@@ -2991,16 +2991,20 @@ def _firma_remoto(proj_id: str, fresh: bool = False) -> dict | None:
     """Estado remoto de los documentos de un proyecto (con caché), o None si no hay dato confiable.
     El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion.
     fresh=True ignora la caché para LEER (las escrituras no pueden decidir con un dato de hace 30 s: el
-    documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla."""
+    documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla.
+    fresh="cache": solo la cache vigente, sin consulta remota (para decidir dentro de una transaccion de escritura)."""
     if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
         return None
     now = time.monotonic()
+    solo_cache = fresh == "cache"       # dentro de una transaccion de escritura no se sale a la red: lo que no esta en cache es "sin dato"
     with _FIRMA_CACHE_LOCK:
         hit = _FIRMA_CACHE.get(proj_id)
         if hit is not None:
-            if now < hit[0] and not fresh:
+            if now < hit[0] and (solo_cache or not fresh):
                 return hit[1]
             _FIRMA_CACHE.pop(proj_id, None)         # nunca se sirve un valor vencido
+    if solo_cache:
+        return None
     remoto = None
     try:
         r = _bridge_request("GET", f"/bridge/projects/{quote(proj_id, safe='')}/documents-status",
@@ -3763,14 +3767,14 @@ def _doc_write(db, proj_id: str, doc_type: str, payload, *, code=None, expected_
     """UNICA funcion que escribe filas de `documents`. Devuelve {"ok": True, id, code, doc_type, rev, version,
     changed, created} o {"ok": False, status, reason, error, ...}; nunca lanza. Ver las reglas en el plan
     (guardado de documentos, Task 6). `source`: api | snapshot | import | folder | bridge (el puente desde
-    Firmas se salta el bloqueo por aprobacion: es la unica via para corregir un documento aprobado)."""
+    Firmas corrige una ronda en curso; lo aprobado o sellado no se reabre por ninguna via)."""
     try:
         # Proyecto cerrado (status, snapshot finalizado o VSR sellado en Omega): lo cerrado no se edita ni se reabre; una correccion
         # posterior va por adenda (documento nuevo). Mismo estado que usan los redactores, en fresco; sin dato, falla cerrado.
         cierre = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
         if cierre is not None:
             return _doc_err(_red_bloqueo.ESTADO_HTTP[cierre], cierre,
-                            "El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo)."
+                            "El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto."
                             if cierre == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(cierre))
         return _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, username, ip, source,
                                 requested_status, action)
@@ -3825,10 +3829,11 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
     row, err = _doc_resolve(db, proj_id, t, code)
     if err:
         return err
-    # 5) bloqueo por aprobacion (el puente desde Firmas no lo respeta: es como se corrige un aprobado)
+    # 5) bloqueo por aprobacion: rige para todo origen, tambien el puente desde Firmas (lo aprobado o sellado no se reabre; la
+    # correccion va por adenda). Una ronda en curso (todavia no aprobada) sigue recibiendo sus correcciones por el puente.
     # Un alta de un tipo que todavia no tiene ningun documento no tiene nada que proteger (y no necesita
     # consultar a Firmas); un alta de un tipo que YA tiene documentos si se frena si ese tipo esta aprobado.
-    if source != "bridge" and (row is not None or db.execute(
+    if (row is not None or db.execute(
             "SELECT 1 FROM documents WHERE project_id=? AND UPPER(doc_type)=? LIMIT 1", (proj_id, t)).fetchone()):
         lock = _doc_lock_state(db, proj_id, t, row, fresh=True)
         e = _doc_lock_error(lock, _row_code(row) if row is not None else desired)
@@ -3842,7 +3847,7 @@ def _doc_write_inner(db, proj_id, doc_type, payload, code, expected_rev, usernam
         if err:
             _db_rollback_quiet(db)
             return err
-        if source != "bridge" and row is not None and (row["status"] or "") == "approved":
+        if row is not None and (row["status"] or "") == "approved":
             _db_rollback_quiet(db)
             return _doc_lock_error("aprobado", _row_code(row))
         cur_code = _row_code(row) if row is not None else None
@@ -4001,8 +4006,8 @@ def _upsert_document_row(db, proj_id: str, doc_type: str, content, username: str
                           action: str | None = None, requested_status: str = "draft") -> dict:
     """Envoltorio de compatibilidad sobre _doc_write (lo usa el puente servidor-a-servidor: correcciones que
     llegan desde Firmas). `action` permite loguear una accion de audit distinta de doc_create/doc_update
-    (p.ej. "corrected_via_firmas"); con `action` el origen es 'bridge' y NO se respeta el bloqueo por
-    aprobacion. Sin version esperada. Devuelve {"ok": True, ...} o {"ok": False, "error", "status", ...};
+    (p.ej. "corrected_via_firmas"); con `action` el origen es 'bridge' (la correccion de una ronda en curso) y igual
+    se respeta el bloqueo por aprobacion y el cierre del proyecto. Sin version esperada. Devuelve {"ok": True, ...} o {"ok": False, "error", "status", ...};
     nunca lanza."""
     return _doc_write(db, proj_id, doc_type, content, code=None, expected_rev=None, username=username, ip=ip,
                       source="bridge" if action else "api", requested_status=requested_status, action=action)
@@ -4515,6 +4520,127 @@ def _categoria_de_pantalla(sys_info):
     agentes/proyecto.py (la usan tambien las rutas de los agentes): solo vale un texto, recortado; se normaliza a
     «GAMP N» si se reconoce. Un valor que no es texto (objeto, lista, numero) o vacio no cuenta: None."""
     return _ag_proyecto.categoria_de_pantalla(sys_info)
+
+
+# Estado de pantalla que viaja en el snapshot pero no es dato GxP: plegar una carpeta o un protocolo no es un cambio.
+_CAMPOS_DE_VISTA = {"groups": ("collapsed",), "protocols": ("collapsed",)}
+
+
+def _entidades_por_id(lista, vista=()):
+    """Contenido de una lista de entidades (sin sellos `_srev`), por id y sin importar el orden entre ids distintos; las que no traen id
+    van aparte. Con un id repetido se conservan TODAS (en orden): quedarse con una sola dejaba pasar `[alterada, original]`."""
+    con_id, sin_id = {}, []
+    for e in (lista if isinstance(lista, list) else []):
+        e = sync_delta._strip(e)
+        if vista and isinstance(e, dict):
+            e = {k: v for k, v in e.items() if k not in vista}
+        i = e.get("id") if isinstance(e, dict) else None
+        if sync_delta._valid_id(i):
+            con_id.setdefault(str(i), []).append(e)
+        else:
+            sin_id.append(json.dumps(e, sort_keys=True, default=str))
+    return con_id, sorted(sin_id)
+
+
+_CLAVES_DELICADAS = ("systemInfo", "exportConfig", "projectData", "executor", "reapertura")
+
+
+def _claves_del_cambio(antes, despues):
+    """Claves fijas de lo que el cambio de snapshot toca y un proyecto cerrado no admite (datos de proyecto, ejecutor, pruebas,
+    carpetas, protocolos, reaperturas). Cerrar el proyecto (projectData.finalized de falso a verdadero) no cuenta."""
+    claves = []
+    for k in _CLAVES_SNAPSHOT_DE_PROYECTO:
+        a, b = antes.get(k) or {}, despues.get(k) or {}
+        if k == "projectData" and not (a.get("finalized") if isinstance(a, dict) else False) \
+                and (b.get("finalized") if isinstance(b, dict) else False):
+            continue                                        # el registro del cierre
+        if not sync_delta._same(a, b):
+            claves.append(k)
+    if not sync_delta._same(antes.get("executor") or {}, despues.get("executor") or {}):
+        claves.append("executor")
+    for k in sync_delta.KINDS:                              # pruebas, carpetas y protocolos: ni se cambian, ni se quitan, ni se agregan
+        v = _CAMPOS_DE_VISTA.get(k, ())
+        if _entidades_por_id(antes.get(k), v) != _entidades_por_id(despues.get(k), v):
+            claves.append(k)
+    if any(t == "reabierta" for _k, _i, t in sync_delta.transitions(antes, despues)):
+        claves.append("reapertura")
+    return claves
+
+
+def _firma_fresca_requerida(db, proj_id, snapshot_nuevo=None, meta_delta=None):
+    """Antes de abrir la transaccion de escritura: None si el proyecto no tiene ni envio un VSR (no hay nada que preguntarle a Omega);
+    si no, True cuando el cambio toca datos de proyecto o reabre algo (se decide con el estado sellado de este instante) y False
+    cuando es contenido de pruebas (alcanza la cache de ~30 s). `meta_delta`: claves del `meta` de un delta; `snapshot_nuevo`: guardado completo."""
+    if not _red_bloqueo._vsr_posible(db, proj_id):
+        return None
+    if meta_delta is not None:
+        return any(k in meta_delta for k in sync_delta.META_KEYS)
+    row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+    if row is None or not row["snapshot_json"]:
+        return False
+    try:
+        antes = json.loads(row["snapshot_json"])
+        return any(k in _CLAVES_DELICADAS for k in _claves_del_cambio(antes, snapshot_nuevo))
+    except Exception:
+        return True
+
+
+def _precalentar_firmas(db, proj_id, fresca):
+    """Consulta a Omega FUERA de la transaccion (deja el resultado en la cache que luego lee la transaccion). No decide nada."""
+    if fresca is None:
+        return
+    try:
+        _red_bloqueo.consultar_firmas(sys.modules[__name__], db, proj_id, fresh=bool(fresca))
+    except Exception:
+        pass
+
+
+def _cierre_del_cambio(db, proj_id, antes, despues):
+    """Lo cerrado no se reabre ni se edita (la correccion va por adenda). Devuelve (codigo, claves) si el cambio de snapshot
+    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData, executor) o cualquier prueba,
+    carpeta o protocolo (cambiar, quitar, agregar) de un proyecto cerrado
+    (status, snapshot finalizado o VSR sellado en Omega; sin dato falla cerrado); si no, None. Se llama DENTRO de la transaccion:
+    el estado de Omega sale de la cache que dejo `_precalentar_firmas` (nunca consulta a la red aca). Solo claves fijas: ningun texto libre."""
+    claves = _claves_del_cambio(antes, despues)
+    if not claves:
+        return None
+    pd = antes.get("projectData") if isinstance(antes, dict) else None
+    ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False      # `antes` es el snapshot guardado: no se relee
+    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh="cache", solo_con_vsr=True, finalizado=ya_finalizado)
+    return (codigo, claves) if codigo is not None else None
+
+
+def _fijar_lo_no_comparado(db, proj_id, antes, despues, completo):
+    """Para un cambio que `_cierre_del_cambio` dejo pasar (no toca nada comparado): si el proyecto esta cerrado (o no se puede saber:
+    falla cerrado), lo que no se compara queda como estaba guardado. Sin eso, un guardado de un proyecto cerrado podia persistir claves
+    nuevas de primer nivel o el estado de pantalla (carpetas plegadas). Modifica `despues`. Solo mira si hay diferencias; no consulta a la red."""
+    comparadas = set(_CLAVES_SNAPSHOT_DE_PROYECTO) | {"executor"} | set(sync_delta.KINDS)
+    extra = [k for k in (set(antes) | set(despues)) if k not in comparadas and k != "packageDocs"
+             and not sync_delta._same(antes.get(k), despues.get(k))] if completo else []
+    vista = []
+    for k, campos in _CAMPOS_DE_VISTA.items():
+        previos = {str(e.get("id")): e for e in (antes.get(k) or []) if isinstance(e, dict)}
+        for e in despues.get(k) or []:
+            a = previos.get(str(e.get("id"))) if isinstance(e, dict) else None
+            if a is not None and any(bool(a.get(c)) != bool(e.get(c)) for c in campos):
+                vista.append((e, a, campos))
+    if not extra and not vista:
+        return
+    pd = antes.get("projectData") if isinstance(antes, dict) else None
+    ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False
+    if _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh="cache", solo_con_vsr=True, finalizado=ya_finalizado) is None:
+        return                                              # abierto: se guarda todo como siempre
+    for k in extra:
+        if k in antes:
+            despues[k] = antes[k]
+        else:
+            despues.pop(k, None)
+    for e, a, campos in vista:
+        for c in campos:
+            if c in a:
+                e[c] = a[c]
+            else:
+                e.pop(c, None)
 
 
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
@@ -5309,6 +5435,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 return
         elif not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        elif self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -5545,6 +5673,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
     def _api_project_set_folder(self, proj_id, user):
         """Vincula (o desvincula) una carpeta del disco local al proyecto."""
         if not self._exigir(_get_db(), user, "escribir_documentos", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(_get_db(), proj_id):
             return
         data = self._read_json_body()
         if data is None:
@@ -5803,6 +5933,46 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                               "error": "El contenido enviado pertenece a otro proyecto"})
         return True
 
+    def _rechazar_por_cierre(self, db, proj_id, user, codigo, claves):
+        """Responde el rechazo de un cambio sobre un proyecto cerrado y lo deja en la auditoria (codigo y claves fijas, sin texto libre)."""
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass
+        try:
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'snapshot_cierre_rechazado', ?, ?, ?)
+            """, (proj_id, user.get("u"), f"motivo={codigo}; claves={','.join(claves)}", self._get_client_ip(), time.time()))
+            db.commit()
+        except Exception:
+            pass
+        return self._send_json_cierre(codigo)
+
+    def _send_json_cierre(self, codigo):
+        return self._send_json(_red_bloqueo.ESTADO_HTTP[codigo], {
+            "ok": False, "reason": codigo,
+            "error": "El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto."
+            if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
+
+    def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False, salvo_snapshot=False):
+        """True (y ya respondio 409 proyecto_cerrado, o 503 si no hay dato) cuando el proyecto esta cerrado (status, snapshot
+        finalizado o VSR sellado en Omega). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
+        todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir (y antes de abrir la transaccion).
+        `salvo_snapshot` (camino caliente: ejecuciones, evidencia y fotos): el proyecto finalizado en el snapshot ya lo decide
+        la regla de evidencia de cada ruta (con su excepcion de la primera subida), asi que aca no se parsea el snapshot; y el
+        estado de Omega sale de la cache de ~30 s (una consulta remota por ventana, no una por pedido)."""
+        if not _proyecto_existe(db, proj_id):
+            return False
+        codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=not salvo_snapshot, solo_con_vsr=True,
+                                           finalizado=False if salvo_snapshot else None)
+        if codigo is None:
+            return False
+        if descartar:
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)     # respuesta temprana: el cuerpo sin leer se descarta antes
+        self._send_json_cierre(codigo)
+        return True
+
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
         db = _get_db()
@@ -5876,6 +6046,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 db.execute("ROLLBACK")
             except Exception:
                 pass
+            if not is_new_project:
+                _precalentar_firmas(db, proj_id, _firma_fresca_requerida(db, proj_id, snapshot_nuevo=_snapshot_light))
             db.execute("BEGIN IMMEDIATE")
             # Control de concurrencia optimista: un navegador con copia local atrasada (IndexedDB /
             # localStorage) no puede pisar un snapshot más nuevo del servidor. El cliente manda la
@@ -5930,6 +6102,11 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                     _datos_proyecto = (_cur["name"], _cur["system_name"], _cur["system_type"], _cur["gamp_category"],
                                        _cur["cliente"])
                 _code = None
+            if _cur:
+                _c = _cierre_del_cambio(db, proj_id, _old_snap, _snapshot_light)
+                if _c:
+                    return self._rechazar_por_cierre(db, proj_id, user, *_c)
+                _fijar_lo_no_comparado(db, proj_id, _old_snap, _snapshot_light, True)
             _estampado = sync_delta.stamp_entities(_old_snap, _snapshot_light, now)
             snapshot_str = json.dumps(_estampado)
             _stamp = sync_delta.max_stamp(_estampado)
@@ -6046,6 +6223,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 db.execute("ROLLBACK")
             except Exception:
                 pass
+            _meta_pre = changes.get("meta")
+            _precalentar_firmas(db, proj_id, _firma_fresca_requerida(db, proj_id, meta_delta=_meta_pre if isinstance(_meta_pre, dict) and puede_proyecto else {}))
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT snapshot_json, snapshot_rev, updated_at, gamp_category, gamp_origen FROM projects WHERE id=?",
@@ -6096,6 +6275,10 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 # columna que quedo atras (sincronizo solo por diferencias antes): vale la categoria del snapshot
                 _gamp_vigente = _ag_proyecto.categoria_en_vigor(row["gamp_category"], None, snap)
             if changed:
+                _c = _cierre_del_cambio(db, proj_id, before, snap)
+                if _c:
+                    return self._rechazar_por_cierre(db, proj_id, user, *_c)
+                _fijar_lo_no_comparado(db, proj_id, before, snap, False)
                 # El servidor hace cumplir la jerarquía de lo finalizado (carpeta -> pruebas, protocolo ->
                 # carpetas, proyecto -> todo): un cambio que introduce una violación nueva se rechaza entero.
                 _nuevas = sync_delta.violations(snap) - sync_delta.violations(before)
@@ -6355,6 +6538,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         if not _is_valid_doc_type(test_id):
             return self._send_json(400, {"ok": False, "error": "test_id inválido"})
         data = self._read_json_body()
@@ -6471,6 +6656,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         # El compound_id es clave global: no se borra (ni de R2 ni de la base) lo que es de otro proyecto.
         if not _evidencia_es_del_proyecto(proj_id, compound_id) or self._evidence_owned_by_other(db, compound_id, proj_id):
             return self._send_json(403, {"ok": False, "error": "Acceso denegado"})
@@ -6572,10 +6759,12 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "borrar_ejecuciones", proj_id):   # borrado masivo: solo administrador
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         estado = _estado_finalizado(db, proj_id)
         if estado["proyecto"] or estado["pruebas"]:
             return self._send_json(409, {"ok": False, "reason": "finalizado", "error": (
-                "El proyecto está finalizado: no se puede borrar su evidencia. Reabrilo primero." if estado["proyecto"]
+                "El proyecto está finalizado: no se puede borrar su evidencia." if estado["proyecto"]
                 else "Hay pruebas finalizadas: no se puede borrar toda la evidencia. Reabrí esas pruebas primero.")})
         n_img = db.execute("SELECT COUNT(*) AS n FROM evidence_images WHERE project_id=?", (proj_id,)).fetchone()["n"]
         n_ej = db.execute("SELECT COUNT(*) AS n FROM test_executions WHERE project_id=?", (proj_id,)).fetchone()["n"]
@@ -6893,6 +7082,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
+            return
         _contar_evidencia("post_json_masivo")
         body = self._read_json_body()
         if body is None:
@@ -6988,6 +7179,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         """POST /api/projects/{id}/evidence/{compound_id} — subida individual (JSON con data URI)."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         _contar_evidencia("post_json_una")
         if (not _evidencia_es_del_proyecto(proj_id, str(compound_id)[:300])
@@ -7086,6 +7279,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         Idempotente: la misma huella para el mismo id no escribe ni audita de nuevo."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         _contar_evidencia("put_binario")
         cid = str(compound_id)[:300]
@@ -7229,6 +7424,15 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "confirmar_dictamen", proj_id):
             return
+        # Proyecto cerrado: solo la PRIMERA confirmacion de un protocolo (paso previo al informe final); cambiar o volver a confirmar una
+        # ya confirmada se rechaza. Sin dato de si esta cerrado: 503 (falla cerrado). Regla provisoria hasta la decision del dueño.
+        solo_primera = False
+        if _proyecto_existe(db, proj_id):
+            cierre = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+            if cierre == _red_bloqueo.PROYECTO_CERRADO:
+                solo_primera = True
+            elif cierre is not None:
+                return self._send_json_cierre(cierre)
         if not _dictamen.id_protocolo_valido(protocol_id):
             return self._send_json(400, {"ok": False, "error": "Protocolo inválido"})
         body = self._read_json_body(max_bytes=8192)
@@ -7247,19 +7451,26 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return self._send_json(404, {"ok": False, "reason": "protocolo_no_encontrado",
                                          "error": "Protocolo no encontrado en este proyecto"})
         now = time.time()
-        db.execute(
+        # En un proyecto cerrado el INSERT no pisa: si ya hay fila (restriccion unica project_id+protocol_id) no escribe nada. Una sola sentencia,
+        # sin leer antes: la decision "¿ya existe?" y la escritura son atomicas en SQLite y en PostgreSQL.
+        accion_en_conflicto = ("DO NOTHING" if solo_primera else
+                               "DO UPDATE SET value=excluded.value, proposed=excluded.proposed, "
+                               "comment=excluded.comment, base=excluded.base, confirmed_by=excluded.confirmed_by, "
+                               "confirmed_at=excluded.confirmed_at")
+        cur = db.execute(
             "INSERT INTO dictamen_confirmaciones "
             "(project_id, protocol_id, value, proposed, comment, base, confirmed_by, confirmed_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(project_id, protocol_id) DO UPDATE SET value=excluded.value, proposed=excluded.proposed, "
-            "comment=excluded.comment, base=excluded.base, confirmed_by=excluded.confirmed_by, "
-            "confirmed_at=excluded.confirmed_at",
+            "ON CONFLICT(project_id, protocol_id) " + accion_en_conflicto,
             (proj_id, protocol_id, datos["valor"], datos["propuesto"], datos["comentario"], datos["base"],
              user.get("u"), now))
+        if solo_primera and cur.rowcount == 0:
+            return self._rechazar_por_cierre(db, proj_id, user, _red_bloqueo.PROYECTO_CERRADO, ["dictamen"])
         difiere = datos["valor"] != datos["propuesto"]
         _auditar(db, user, "dictamen_confirm", proj_id, None,
                  f"Protocolo {protocol_id}: dictamen {datos['valor']} (propuesto {datos['propuesto']})"
-                 + (f"; comentario: {datos['comentario']}" if datos["comentario"] else ""), self._get_client_ip())
+                 + ("; proyecto cerrado: primera confirmacion" if solo_primera else
+                    (f"; comentario: {datos['comentario']}" if datos["comentario"] else "")), self._get_client_ip())
         db.commit()
         return self._send_json(200, {"ok": True, "confirmado": {"valor": datos["valor"], "propuesto": datos["propuesto"],
                                                                  "difiere": difiere, "cuando": now}})
@@ -7583,6 +7794,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -7633,6 +7846,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "usar_ia"):
             return
         if not self._exigir(db, user, "ver_proyecto", proj_id):
+            return
+        # Lo cerrado no gasta ni se reclasifica: sin consulta paga en un proyecto cerrado.
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         ip = self._get_client_ip()
         if not _rate_limit(_AI_ATTEMPTS, ip, _MAX_AI_PER_MIN):
@@ -8033,6 +8249,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         editar_ficha (y confirmar_estado_ficha si pide confirmar el estado). El origen de cada dato lo decide el servidor.
         Auditoria: claves de campo, cantidades y huella; nunca valores ni el motivo."""
         db = _get_db()
+        # NO se bloquea por proyecto cerrado (decision del dueno): tras el cierre el cliente mantiene la ficha y la lectura de manuales.
         if not self._exigir(db, user, "editar_ficha", proj_id):
             return
         self._respondido = False
@@ -8232,6 +8449,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         autorizacion de uso. Permisos: usar_ia, ver_proyecto, editar_ficha. La auditoria lleva ids, codigo, paginas,
         bytes y huella; nunca titulo, version ni nombre de archivo."""
         db = _get_db()
+        # NO se bloquea por proyecto cerrado (decision del dueno): tras el cierre el cliente mantiene la ficha y la lectura de manuales.
         if not self._exigir_lector(db, user, proj_id):
             return
         self._respondido = False
@@ -8655,6 +8873,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir_lector(db, user, proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):     # la lectura paga no corre en un proyecto cerrado
+            return
         if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
             self._descartar_cuerpo()
             return self._send_json(404, self._LECTOR_NO_DOC)
@@ -8872,6 +9092,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not (self._exigir_lector(db, user, proj_id) and self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id)):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         usuario = user.get("u") if isinstance(user, dict) else None
         if not isinstance(usuario, str) or not usuario:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
@@ -9038,6 +9260,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         data = self._leer_cuerpo_agentes({"campo": "descripcion_sistema"})
         if data is None:
             return
@@ -9078,6 +9302,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "usar_ia"):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         data = self._leer_cuerpo_agentes()
         if data is None:
@@ -9138,6 +9364,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         data = self._leer_cuerpo_agentes()
         if data is None:
@@ -9247,6 +9475,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         data = self._leer_cuerpo_agentes()
         if data is None:
             return
@@ -9300,6 +9530,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         Se sincroniza con Firmas al confirmar (_bridge_sync_project) y con cada documento que se envie."""
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
             return
         data = self._read_json_body()
         if data is None:
@@ -9511,6 +9743,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "enviar_a_firmas", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
             return self._send_doc_result(_doc_err(400, "invalid_code", _MSG_INVALID_CODE + "."))
@@ -9558,6 +9792,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
         db = _get_db()
         if not self._exigir(db, user, "escribir_documentos", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id):         # lo cerrado no se borra: la correccion va por adenda
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:
@@ -11563,6 +11799,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         cid = f"{evidence_store.limpiar(proj)}_{evidence_store.limpiar(test_id)}_evidence_mov_{client_id}"
         if len(cid) > 300:
             return self._err_foto(400, "prueba_requerida", "El identificador de la prueba es demasiado largo.")
+        if self._proyecto_cerrado_rechaza(db, proj, salvo_snapshot=True):   # lo cerrado no recibe fotos: el celular las marca rechazadas, sin reintento
+            return
         estado = _estado_finalizado(db, proj)
         bloqueo = _evidencia_bloqueada(estado, proj, cid, False)
         if bloqueo:
@@ -11646,6 +11884,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         id de evidencia que la PC adopta; solo se marca. Descartar: se borra la imagen. Ambas quedan en la auditoria."""
         db = _get_db()
         if not self._exigir(db, user, "registrar_ejecucion", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, salvo_snapshot=True):   # cierre por estado o VSR sellado (el snapshot finalizado lo decide la regla de evidencia)
             return
         r = db.execute("SELECT * FROM mobile_photos WHERE photo_id=? AND project_id=?", (photo_id, proj_id)).fetchone()
         if not r:

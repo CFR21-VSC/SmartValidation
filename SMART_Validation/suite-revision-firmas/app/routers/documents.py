@@ -638,6 +638,8 @@ def reopen_document(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el superadministrador o el dueño del proyecto pueden hacer esto.")
     else:
         check_document_access(user, project_id, doc_type)
+    # Lo cerrado (o archivado: un archivado cerrado vuelve a cerrado al desarchivarlo) no se reabre: solo una ronda en curso.
+    ensure_project_active(db, project_id)
     reason = body.reason.strip()
     if not reason:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El motivo de reapertura es obligatorio")

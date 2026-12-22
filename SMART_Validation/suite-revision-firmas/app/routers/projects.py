@@ -580,7 +580,13 @@ def close_project(project_id: str, user: dict = Depends(require_drp)):
     if proj["status"] == "closed":
         raise HTTPException(status.HTTP_409_CONFLICT, "El proyecto ya está cerrado")
     now = time.time()
-    db.execute("UPDATE rf_projects SET status='closed', closed_at=?, updated_at=? WHERE id=?", (now, now, project_id))
+    # closed_at no se pisa: un proyecto cerrado y despues archivado conserva la fecha de su cierre original.
+    # Condicionado al estado que se leyo: si otro pedido lo cambio entre la lectura y la escritura, no se pisa (409).
+    cur = db.execute("UPDATE rf_projects SET status='closed', closed_at=COALESCE(closed_at, ?), updated_at=? WHERE id=? AND status=?",
+                     (now, now, project_id, proj["status"]))
+    if cur.rowcount == 0:
+        db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, "El estado del proyecto cambió mientras tanto. Actualizá y volvé a intentar.")
     db.commit()
     log_system_event(user, "project_closed", f"{user['u']} cerró el proyecto", project_id=project_id)
     return {"ok": True}
@@ -593,7 +599,11 @@ def archive_project(project_id: str, user: dict = Depends(require_drp)):
     if proj["status"] == "archived":
         raise HTTPException(status.HTTP_409_CONFLICT, "El proyecto ya está archivado")
     now = time.time()
-    db.execute("UPDATE rf_projects SET status='archived', archived_at=?, updated_at=? WHERE id=?", (now, now, project_id))
+    cur = db.execute("UPDATE rf_projects SET status='archived', archived_at=?, updated_at=? WHERE id=? AND status=?",
+                     (now, now, project_id, proj["status"]))
+    if cur.rowcount == 0:
+        db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, "El estado del proyecto cambió mientras tanto. Actualizá y volvé a intentar.")
     db.commit()
     log_system_event(user, "project_archived", f"{user['u']} archivó el proyecto", project_id=project_id)
     return {"ok": True}
@@ -601,17 +611,34 @@ def archive_project(project_id: str, user: dict = Depends(require_drp)):
 
 @router.patch("/{project_id}/reopen")
 def reopen_project(project_id: str, user: dict = Depends(require_drp)):
+    """Solo DESARCHIVA (es visibilidad). Lo cerrado no se reabre ni se edita: la correccion se documenta por adenda, fuera
+    del proyecto. Un archivado que nunca se cerro vuelve a activo; uno que se cerro antes de archivarlo vuelve a cerrado
+    conservando la fecha de su cierre."""
     db = get_db()
     proj = _get_project_or_404(db, project_id, user)
     if proj["status"] == "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "El proyecto ya está activo")
+    if proj["status"] == "closed":
+        log_system_event(user, "project_reopen_rejected", "intento de reapertura de un proyecto cerrado", project_id=project_id)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "El proyecto está cerrado y no admite cambios. La corrección se documenta por adenda, fuera de este proyecto.",
+        )
     now = time.time()
-    db.execute(
-        "UPDATE rf_projects SET status='active', closed_at=NULL, archived_at=NULL, updated_at=? WHERE id=?",
-        (now, project_id),
-    )
+    # Condicionado a lo leido (estado y marca de cierre): si otro pedido lo cerro o lo cambio entre la lectura y la escritura, no se pisa.
+    if proj.get("closed_at") is not None:
+        cur = db.execute("UPDATE rf_projects SET status='closed', archived_at=NULL, updated_at=? WHERE id=? AND status=? AND closed_at IS NOT NULL",
+                         (now, project_id, proj["status"]))
+    else:
+        cur = db.execute(
+            "UPDATE rf_projects SET status='active', closed_at=NULL, archived_at=NULL, updated_at=? WHERE id=? AND status=? AND closed_at IS NULL",
+            (now, project_id, proj["status"]),
+        )
+    if cur.rowcount == 0:
+        db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, "El estado del proyecto cambió mientras tanto. Actualizá y volvé a intentar.")
     db.commit()
-    log_system_event(user, "project_reopened", f"{user['u']} reabrió el proyecto", project_id=project_id)
+    log_system_event(user, "project_unarchived", f"{user['u']} desarchivó el proyecto", project_id=project_id)
     return {"ok": True}
 
 

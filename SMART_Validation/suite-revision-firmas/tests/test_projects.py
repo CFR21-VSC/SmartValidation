@@ -110,14 +110,74 @@ def test_archive_hides_from_default_list_but_reappears_with_flag(drp_with_pin):
     assert proj["status"] == "archived"
 
 
-def test_reopen_project_allows_loads_again(drp_with_pin):
-    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
-    drp_with_pin.patch("/projects/proj-1/close")
-    reopened = drp_with_pin.patch("/projects/proj-1/reopen")
-    assert reopened.status_code == 200
+def _estado(pid="proj-1"):
+    from app.db import get_db
+    r = get_db().execute("SELECT status, closed_at, archived_at FROM rf_projects WHERE id=?", (pid,)).fetchone()
+    return dict(r)
 
+
+def _eventos(tipo):
+    from app.db import get_db
+    return [dict(r) for r in get_db().execute(
+        "SELECT description FROM rf_system_audit_log WHERE event_type=? ORDER BY id", (tipo,)).fetchall()]
+
+
+def test_un_proyecto_cerrado_no_se_reabre_y_el_intento_queda_auditado_con_codigo_fijo(drp_with_pin):
+    """Lo cerrado no se reabre ni se edita: la correccion se documenta por adenda, fuera del proyecto."""
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 200
+    antes = _estado()
+    r = drp_with_pin.patch("/projects/proj-1/reopen")
+    assert r.status_code == 409 and "adenda" in r.text and "cerrado" in r.text, r.text
+    assert _estado() == antes and antes["status"] == "closed" and antes["closed_at"] is not None
+    ev = _eventos("project_reopen_rejected")
+    assert len(ev) == 1 and ev[0]["description"] == "intento de reapertura de un proyecto cerrado"
+    blocked = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
+    assert blocked.status_code == 409
+
+
+def test_desarchivar_un_proyecto_que_nunca_se_cerro_lo_vuelve_a_activo(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 200
+    e = _estado()
+    assert e["status"] == "active" and e["closed_at"] is None and e["archived_at"] is None
     r = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
     assert r.status_code == 200
+
+
+def test_archivar_un_cerrado_conserva_la_marca_de_cierre_y_desarchivar_vuelve_a_cerrado(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.patch("/projects/proj-1/close")
+    cierre = _estado()["closed_at"]
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    e = _estado()
+    assert e["status"] == "archived" and e["closed_at"] == cierre and e["archived_at"] is not None
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 200          # desarchivar
+    e = _estado()
+    assert e["status"] == "closed" and e["closed_at"] == cierre and e["archived_at"] is None, e
+    blocked = drp_with_pin.put("/projects/proj-1/documents/URS", json={"json_data": {"type": "URS"}})
+    assert blocked.status_code == 409
+    assert drp_with_pin.patch("/projects/proj-1/reopen").status_code == 409          # y de cerrado ya no sale
+
+
+def test_cerrar_un_archivado_ya_cerrado_no_pisa_la_marca_de_cierre(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.patch("/projects/proj-1/close")
+    cierre = _estado()["closed_at"]
+    drp_with_pin.patch("/projects/proj-1/archive")
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 200
+    assert _estado()["closed_at"] == cierre
+
+
+def test_reabrir_un_documento_de_un_proyecto_cerrado_o_archivado_se_rechaza(drp_with_pin):
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    for accion in ("close", "archive"):
+        drp_with_pin.patch(f"/projects/proj-1/{accion}")
+        r = drp_with_pin.post("/projects/proj-1/documents/HLRA/reopen", json={"reason": "corregir"})
+        assert r.status_code == 409 and "no admite cambios" in r.text, (accion, r.text)
+        if accion == "close":
+            drp_with_pin.patch("/projects/proj-1/archive")
 
 
 # ─── Nombre legible del proyecto (display_name) ────────────────────────────
@@ -624,3 +684,60 @@ def test_book_package_personal_vacio_cuando_no_hay_involucrados(drp_with_pin, cl
     _seal_document(drp_with_pin, cliente)
     p = drp_with_pin.get("/projects/proj-1/book-package").json()["personal"]
     assert p["involucrados"] == [] and len(p["firmantes"]) == 2
+
+
+def test_el_servidor_rechaza_editar_un_documento_firmado_o_sellado_aunque_la_pantalla_deje_reabrir_la_seccion(drp_with_pin, cliente):
+    """«Reabrir seccion» del editor es estado de trabajo en el JSON; guardar ese JSON lo decide el servidor."""
+    cli, _uid = cliente
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.post(f"/users/{_uid}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
+    fp = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    editado = {**SAMPLE_JSON, "secciones": [{"titulo": "Propósito", "contenido": "otro", "approved": False}]}
+    assert drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": editado}).status_code == 200   # sin firmas: se edita
+    fp = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    r = cli.post("/projects/proj-1/documents/HLRA/review-signatures", json={"pin": "1234", "content_fingerprint": fp})
+    assert r.status_code == 200, r.text
+    r = drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert r.status_code == 409 and "firmas" in r.text, r.text                       # con firmas: 409 en el servidor
+    antes = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    assert antes == fp
+
+
+def test_la_pantalla_no_ofrece_reabrir_un_cerrado_solo_desarchivar_y_avisa_que_cerrar_no_tiene_vuelta():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "static" / "dashboard.html").read_text(encoding="utf-8")
+    assert ">Reabrir<" not in html and ">Desarchivar<" in html
+    assert "pstatus === 'archived'" in html and "NO tiene vuelta atrás" in html
+    assert "podés reabrirlo" not in html and "hasta que lo reabras" not in html
+
+
+def test_una_carrera_no_reabre_un_cerrado_desarchivar_y_cerrar_se_condicionan_a_lo_leido(drp_with_pin, monkeypatch):
+    """La lectura del estado y el UPDATE son dos pasos: si entre medio otro pedido cerro el proyecto, el UPDATE no corre (409)."""
+    from app.routers import projects as pr
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    real = pr._get_project_or_404
+
+    def vieja(db, pid, user):                       # lo que se leyo (archivado, nunca cerrado) y luego otro pedido lo cerro
+        p = dict(real(db, pid, user))
+        db.execute("UPDATE rf_projects SET status='closed', closed_at=123.0 WHERE id=?", (pid,))
+        db.commit()
+        return p
+    monkeypatch.setattr(pr, "_get_project_or_404", vieja)
+    r = drp_with_pin.patch("/projects/proj-1/reopen")
+    assert r.status_code == 409, r.text
+    e = _estado()
+    assert e["status"] == "closed" and e["closed_at"] == 123.0, e
+    # cerrar y archivar tambien: si el estado cambio desde la lectura, no pisan
+    def vieja2(db, pid, user):
+        p = dict(real(db, pid, user))
+        db.execute("UPDATE rf_projects SET status='archived' WHERE id=?", (pid,))
+        db.commit()
+        return p
+    from app.db import get_db
+    get_db().execute("UPDATE rf_projects SET status='active', closed_at=NULL, archived_at=NULL WHERE id='proj-1'")
+    get_db().commit()
+    db_estado = _estado()
+    monkeypatch.setattr(pr, "_get_project_or_404", vieja2)
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 409
+    assert _estado()["status"] == "archived" and _estado()["closed_at"] == db_estado["closed_at"]
