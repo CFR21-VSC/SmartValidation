@@ -123,4 +123,6 @@ def _libro_del_redactor_solo_si_la_prueba_lo_crea(monkeypatch):
     from agentes import redactor_base_almacen
     monkeypatch.setattr(redactor_base_almacen, "_TABLA_OK", False)
     monkeypatch.setattr(redactor_base_almacen, "_LEGADO_OK", False)
+    from agentes import redactor_fuentes_usadas
+    monkeypatch.setattr(redactor_fuentes_usadas, "_TABLA_OK", False)    # igual: la enciende quien crea la tabla, dentro de su prueba
     yield
