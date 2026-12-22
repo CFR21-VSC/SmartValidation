@@ -749,15 +749,34 @@ def _renombrar(s, de, a):
         con.close()
 
 
+def _romper_auditoria(s):
+    """Escribir en audit_events falla (un disparador la aborta); leerla sigue andando, como en una falla real de escritura."""
+    con = _con(s.db_path)
+    try:
+        con.execute("CREATE TRIGGER IF NOT EXISTS t_sin_auditoria BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'sin auditoria'); END")
+        con.commit()
+    finally:
+        con.close()
+
+
+def _reparar_auditoria(s):
+    con = _con(s.db_path)
+    try:
+        con.execute("DROP TRIGGER IF EXISTS t_sin_auditoria")
+        con.commit()
+    finally:
+        con.close()
+
+
 def test_si_la_auditoria_de_la_corrida_falla_se_avisa_en_consola_con_el_id(srv_auditoria):
     s = srv_auditoria
-    _renombrar(s, "audit_events", "audit_events_guardada")
+    _romper_auditoria(s)
     try:
         r = correr(s, P1, {"descripcion_sistema": DESCRIPCION})
         assert r.status_code == 200
         cid = r.json()["corrida_id"]
     finally:
-        _renombrar(s, "audit_events_guardada", "audit_events")
+        _reparar_auditoria(s)
     salida = s.output()
     assert f"No se pudo auditar la corrida {cid}" in salida
     assert "planillas de papel" not in salida and DESCRIPCION[:40] not in salida
@@ -767,13 +786,13 @@ def test_si_la_auditoria_de_la_decision_falla_se_vuelve_atras_todo(srv_auditoria
     s = srv_auditoria
     cid, cat = sembrar_corrida(s, P1, guia)
     poner_gamp(s, P1, "GAMP 3")
-    _renombrar(s, "audit_events", "audit_events_guardada")
+    _romper_auditoria(s)
     try:
         r = decidir_v(s, P1, cid, {"decision": "modificada", "categoria_final": "5" if cat != "5" else "4",
                                  "motivo": "Motivo suficientemente largo.", "confirmar_cambio": True})
         assert r.status_code == 500 and r.json()["ok"] is False
     finally:
-        _renombrar(s, "audit_events_guardada", "audit_events")
+        _reparar_auditoria(s)
     f = fila_corrida(s, cid)
     assert f["decision"] is None and f["categoria_final"] is None and f["decision_usuario"] is None
     assert gamp_de(s, P1) == "GAMP 3"

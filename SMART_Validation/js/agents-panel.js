@@ -178,6 +178,7 @@
                 ? { texto: 'Falta el consentimiento de este proyecto.', reintentar: false }
                 : { texto: 'No tenés permiso para usar agentes en este proyecto.', reintentar: false };
         }
+        if (status === 409 && d.reason === 'proyecto_cerrado') return { texto: 'El proyecto está cerrado: ya no se clasifica ni se cambian sus datos. Una corrección va por adenda (un documento nuevo).', reintentar: false };
         if (status === 429) return { texto: 'Se alcanzó un tope de uso. Probá más tarde o avisá al administrador.', reintentar: false };
         if (status === 502) return { texto: 'El proveedor de IA no pudo completar la solicitud.', reintentar: true };
         if (status === 503) return { texto: 'Los agentes no están disponibles en este servidor.', reintentar: false };
@@ -237,6 +238,7 @@
     function mensajeDeDecision(status, data) {
         const d = data && typeof data === 'object' ? data : {};
         if (status === null || status === undefined) return { texto: 'No hubo respuesta del servidor o se venció la sesión. Lo que escribiste sigue acá; probá de nuevo.', accion: 'ninguna', vigente: null };
+        if (status === 409 && d.reason === 'proyecto_cerrado') return { texto: 'El proyecto está cerrado: ya no se clasifica ni se cambian sus datos. Una corrección va por adenda (un documento nuevo).', accion: 'ninguna', vigente: null };
         if (status === 409 && (d.reason === 'categoria_cambio' || d.reason === 'requiere_confirmacion')) {
             return { texto: 'La categoría del proyecto cambió mientras la mirabas. Revisala y volvé a confirmar.', accion: 'recargar_categoria', vigente: typeof d.vigente === 'string' ? d.vigente : null };
         }
@@ -1036,6 +1038,7 @@
     function mensajeDeEscritura(r) {
         if (!r) return 'No hubo respuesta del servidor o se venció la sesión. Lo que escribiste sigue acá; probá de nuevo.';
         if (r.status === 404) return MSG_SIN_SERVIDOR;
+        if (r.status === 409 && r.data && r.data.reason === 'proyecto_cerrado') return 'El proyecto está cerrado: ya no se clasifica ni se cambian sus datos. Una corrección va por adenda (un documento nuevo).';
         if (r.status === 403) return 'No tenés permiso para hacer esto en este proyecto.';
         if (r.status === 429) return 'Hay demasiados pedidos seguidos. Esperá un momento y probá de nuevo.';
         if (r.status === 400 && r.data && r.data.reason === 'version_distinta') return 'El texto del consentimiento cambió. Leelo de nuevo y aceptá otra vez.';

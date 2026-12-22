@@ -16,6 +16,11 @@ try {
   ok(NOMBRES.every((n) => typeof F[n] === 'function'), 'se pueden extraer las funciones de la propuesta de js/lector-manual.js');
 } catch (e) { ok(false, 'se pueden extraer las funciones (' + e.message + ')'); }
 
+if (typeof F.mensajePropuesta === 'function') {
+  const t = F.mensajePropuesta(409, { reason: 'proyecto_cerrado' }, 'proponer');
+  ok(/cerrado/.test(t) && /adenda/.test(t), 'mensajePropuesta: 409 proyecto_cerrado dice el motivo');
+}
+
 if (typeof F.componerDescripcion === 'function') {
   const L = { encendido: true, habilitada: true, motivo_no: null, tope_usd: 5, gastado_usd: 0.2, reservado_usd: 0, saldo_usd: 4.8,
     estimacion: { car_por_token: 3.5, tokens_sistema: 1500, tokens_salida: 4000, precio_entrada: 2.0, precio_salida: 10.0 } };

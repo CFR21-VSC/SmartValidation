@@ -390,6 +390,7 @@
         if ((status === null || status === undefined) && contexto !== 'proponer') return mensajeLector(null, null);
         if (status === null || status === undefined) return 'La lectura tardó más de lo esperado o se cortó la conexión. Mirá en la lista de manuales si quedó una propuesta antes de pedirla de nuevo.';
         if (status === 409) {
+            if (r === 'proyecto_cerrado') return 'El proyecto está cerrado: ya no se clasifica ni se cambian sus datos. Una corrección va por adenda (un documento nuevo).';
             if (r === 'lectura_en_curso') return 'Ya hay una lectura de estas secciones en curso, tal vez en otra pestaña o de otra persona. Esperá a que termine y abrí la lista de manuales.';
             if (r === 'tope_proyecto') return 'El saldo del proyecto no alcanza para reservar el máximo que puede costar esta lectura.';
             if (r === 'lectura_vencida') return 'La lectura tardó demasiado y se cerró sola. No se muestra nada de ella. Probá de nuevo.';

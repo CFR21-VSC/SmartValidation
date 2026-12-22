@@ -5839,7 +5839,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             "error": "El proyecto está cerrado: no se reabre ni se cambian sus datos. Una corrección va por adenda."
             if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
 
-    def _proyecto_cerrado_rechaza(self, db, proj_id):
+    def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False):
         """True (y ya respondio 409 proyecto_cerrado, o 503 si no hay dato) cuando el proyecto esta cerrado (status, snapshot
         finalizado o VSR sellado en Omega, en fresco). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
         todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir."""
@@ -5848,6 +5848,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
         if codigo is None:
             return False
+        if descartar:
+            self._descartar_cuerpo(max_bytes=_AGENTES_MAX_BODY)     # respuesta temprana: el cuerpo sin leer se descarta antes
         self._send_json_cierre(codigo)
         return True
 
@@ -7691,6 +7693,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return
         if not self._exigir(db, user, "ver_proyecto", proj_id):
             return
+        # Lo cerrado no gasta ni se reclasifica: sin consulta paga en un proyecto cerrado.
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         ip = self._get_client_ip()
         if not _rate_limit(_AI_ATTEMPTS, ip, _MAX_AI_PER_MIN):
             return self._send_json(429, {"ok": False, "error": "Demasiadas solicitudes. Esperá un momento antes de volver a intentar."})
@@ -8713,6 +8718,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir_lector(db, user, proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):     # la lectura paga no corre en un proyecto cerrado
+            return
         if not isinstance(documento_id, str) or not re.fullmatch(r"[0-9a-f]{32}", documento_id):
             self._descartar_cuerpo()
             return self._send_json(404, self._LECTOR_NO_DOC)
@@ -8930,6 +8937,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not (self._exigir_lector(db, user, proj_id) and self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id)):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         usuario = user.get("u") if isinstance(user, dict) else None
         if not isinstance(usuario, str) or not usuario:
             return self._send_json(401, {"ok": False, "error": "No autenticado"})
@@ -9096,6 +9105,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir_descripcion(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
+            return
         data = self._leer_cuerpo_agentes({"campo": "descripcion_sistema"})
         if data is None:
             return
@@ -9136,6 +9147,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "usar_ia"):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         data = self._leer_cuerpo_agentes()
         if data is None:
@@ -9196,6 +9209,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         data = self._leer_cuerpo_agentes()
         if data is None:
@@ -9304,6 +9319,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if not self._exigir(db, user, "leer_documentos", proj_id):
             return
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id, descartar=True):
             return
         data = self._leer_cuerpo_agentes()
         if data is None:

@@ -7,7 +7,7 @@ import pytest
 import requests
 
 from _permisos_helper import _con, sembrar_usuario, dar_acceso
-from test_agentes_rutas import (NO_ENCONTRADA, P1, _renombrar, _servidor, auditoria, gamp_de, n_corridas, poner_gamp, ses)
+from test_agentes_rutas import (NO_ENCONTRADA, P1, _reparar_auditoria, _romper_auditoria, _servidor, auditoria, gamp_de, n_corridas, poner_gamp, ses)
 
 MOTIVO = "Cambio acordado con el responsable de calidad."
 
@@ -154,13 +154,13 @@ def test_cuerpo_que_no_es_objeto_da_400(srv, crudo):
 def test_si_la_auditoria_falla_se_vuelve_atras_todo(srv):
     poner_gamp(srv, P1, "GAMP 4")
     antes = origen_de(srv)
-    _renombrar(srv, "audit_events", "audit_events_guardada")
+    _romper_auditoria(srv)
     try:
         r = cambiar(srv, {"categoria": "3", "motivo": MOTIVO, "categoria_vigente_vista": "GAMP 4"})
         assert r.status_code == 500 and r.json()["ok"] is False
         assert "Traceback" not in r.text and "audit_events" not in r.text
     finally:
-        _renombrar(srv, "audit_events_guardada", "audit_events")
+        _reparar_auditoria(srv)
     assert gamp_de(srv, P1) == "GAMP 4" and origen_de(srv) == antes
     # control positivo: con la auditoría de vuelta, el mismo cambio entra
     assert cambiar(srv, {"categoria": "3", "motivo": MOTIVO, "categoria_vigente_vista": "GAMP 4"}).status_code == 200

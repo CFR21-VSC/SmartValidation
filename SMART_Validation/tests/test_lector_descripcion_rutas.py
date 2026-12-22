@@ -817,6 +817,7 @@ def _en_proceso(monkeypatch, tmp_path, proponer_fn):
     monkeypatch.setattr(server, "_get_db", lambda: con)
     monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
     monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})   # la base es falsa
+    monkeypatch.setattr(server._red_bloqueo, "del_proyecto", lambda *a, **k: None)   # la base es falsa: sin cierre (el cierre se prueba en test_proyecto_cerrado_agentes)
     monkeypatch.setattr(server, "_budget_take", lambda b: None)
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)
     monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
@@ -1045,6 +1046,7 @@ def _en_hilos(monkeypatch, tmp_path, modelo_fn, tope):
     monkeypatch.setattr(server, "_get_db", _db)
     monkeypatch.setattr(server, "_agentes_encendidos", lambda: True)
     monkeypatch.setattr(server._ag_proyecto, "estado_consentimiento", lambda db, p: {"vigente": True})   # la base es falsa
+    monkeypatch.setattr(server._red_bloqueo, "del_proyecto", lambda *a, **k: None)   # la base es falsa: sin cierre (el cierre se prueba en test_proyecto_cerrado_agentes)
     monkeypatch.setattr(server, "_budget_take", lambda b: None)
     monkeypatch.setattr(server, "_auditar", lambda *a, **k: True)
     monkeypatch.setattr(server, "_rate_limit", lambda *a, **k: True)
