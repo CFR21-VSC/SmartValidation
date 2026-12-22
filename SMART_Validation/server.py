@@ -2986,16 +2986,20 @@ def _firma_remoto(proj_id: str, fresh: bool = False) -> dict | None:
     """Estado remoto de los documentos de un proyecto (con caché), o None si no hay dato confiable.
     El proj_id se valida antes de ir a la ruta; la URL de Firmas sale solo de configuracion.
     fresh=True ignora la caché para LEER (las escrituras no pueden decidir con un dato de hace 30 s: el
-    documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla."""
+    documento pudo sellarse justo ahora); igual guarda el resultado para las lecturas de pantalla.
+    fresh="cache": solo la cache vigente, sin consulta remota (para decidir dentro de una transaccion de escritura)."""
     if not _is_valid_proj_id(proj_id) or not _FIRMAS_BASE_URL or not config._BRIDGE_API_KEY:
         return None
     now = time.monotonic()
+    solo_cache = fresh == "cache"       # dentro de una transaccion de escritura no se sale a la red: lo que no esta en cache es "sin dato"
     with _FIRMA_CACHE_LOCK:
         hit = _FIRMA_CACHE.get(proj_id)
         if hit is not None:
-            if now < hit[0] and not fresh:
+            if now < hit[0] and (solo_cache or not fresh):
                 return hit[1]
             _FIRMA_CACHE.pop(proj_id, None)         # nunca se sirve un valor vencido
+    if solo_cache:
+        return None
     remoto = None
     try:
         r = _bridge_request("GET", f"/bridge/projects/{quote(proj_id, safe='')}/documents-status",
@@ -4527,12 +4531,12 @@ def _entidades_por_id(lista):
     return con_id, sorted(sin_id)
 
 
-def _cierre_del_cambio(db, proj_id, antes, despues):
-    """Lo cerrado no se reabre ni se edita (la correccion va por adenda). Devuelve (codigo, claves) si el cambio de snapshot
-    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData, executor) o cualquier prueba,
-    carpeta o protocolo (cambiar, quitar, agregar) de un proyecto cerrado
-    (status, snapshot finalizado o VSR sellado en Omega, en fresco; sin dato falla cerrado); si no, None. Cerrar el proyecto
-    (projectData.finalized de falso a verdadero) no cuenta como cambio. Solo claves fijas: ningun texto libre."""
+_CLAVES_DELICADAS = ("systemInfo", "exportConfig", "projectData", "executor", "reapertura")
+
+
+def _claves_del_cambio(antes, despues):
+    """Claves fijas de lo que el cambio de snapshot toca y un proyecto cerrado no admite (datos de proyecto, ejecutor, pruebas,
+    carpetas, protocolos, reaperturas). Cerrar el proyecto (projectData.finalized de falso a verdadero) no cuenta."""
     claves = []
     for k in _CLAVES_SNAPSHOT_DE_PROYECTO:
         a, b = antes.get(k) or {}, despues.get(k) or {}
@@ -4548,11 +4552,49 @@ def _cierre_del_cambio(db, proj_id, antes, despues):
             claves.append(k)
     if any(t == "reabierta" for _k, _i, t in sync_delta.transitions(antes, despues)):
         claves.append("reapertura")
+    return claves
+
+
+def _firma_fresca_requerida(db, proj_id, snapshot_nuevo=None, meta_delta=None):
+    """Antes de abrir la transaccion de escritura: None si el proyecto no tiene ni envio un VSR (no hay nada que preguntarle a Omega);
+    si no, True cuando el cambio toca datos de proyecto o reabre algo (se decide con el estado sellado de este instante) y False
+    cuando es contenido de pruebas (alcanza la cache de ~30 s). `meta_delta`: claves del `meta` de un delta; `snapshot_nuevo`: guardado completo."""
+    if not _red_bloqueo._vsr_posible(db, proj_id):
+        return None
+    if meta_delta is not None:
+        return any(k in meta_delta for k in sync_delta.META_KEYS)
+    row = db.execute("SELECT snapshot_json FROM projects WHERE id=?", (proj_id,)).fetchone()
+    if row is None or not row["snapshot_json"]:
+        return False
+    try:
+        antes = json.loads(row["snapshot_json"])
+        return any(k in _CLAVES_DELICADAS for k in _claves_del_cambio(antes, snapshot_nuevo))
+    except Exception:
+        return True
+
+
+def _precalentar_firmas(db, proj_id, fresca):
+    """Consulta a Omega FUERA de la transaccion (deja el resultado en la cache que luego lee la transaccion). No decide nada."""
+    if fresca is None:
+        return
+    try:
+        _red_bloqueo.consultar_firmas(sys.modules[__name__], db, proj_id, fresh=bool(fresca))
+    except Exception:
+        pass
+
+
+def _cierre_del_cambio(db, proj_id, antes, despues):
+    """Lo cerrado no se reabre ni se edita (la correccion va por adenda). Devuelve (codigo, claves) si el cambio de snapshot
+    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData, executor) o cualquier prueba,
+    carpeta o protocolo (cambiar, quitar, agregar) de un proyecto cerrado
+    (status, snapshot finalizado o VSR sellado en Omega; sin dato falla cerrado); si no, None. Se llama DENTRO de la transaccion:
+    el estado de Omega sale de la cache que dejo `_precalentar_firmas` (nunca consulta a la red aca). Solo claves fijas: ningun texto libre."""
+    claves = _claves_del_cambio(antes, despues)
     if not claves:
         return None
     pd = antes.get("projectData") if isinstance(antes, dict) else None
     ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False      # `antes` es el snapshot guardado: no se relee
-    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True, finalizado=ya_finalizado)
+    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh="cache", solo_con_vsr=True, finalizado=ya_finalizado)
     return (codigo, claves) if codigo is not None else None
 
 
@@ -5863,19 +5905,15 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
 
     def _proyecto_cerrado_rechaza(self, db, proj_id, descartar=False, salvo_snapshot=False):
         """True (y ya respondio 409 proyecto_cerrado, o 503 si no hay dato) cuando el proyecto esta cerrado (status, snapshot
-        finalizado o VSR sellado en Omega, en fresco). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
-        todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir."""
+        finalizado o VSR sellado en Omega). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
+        todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir (y antes de abrir la transaccion).
+        `salvo_snapshot` (camino caliente: ejecuciones, evidencia y fotos): el proyecto finalizado en el snapshot ya lo decide
+        la regla de evidencia de cada ruta (con su excepcion de la primera subida), asi que aca no se parsea el snapshot; y el
+        estado de Omega sale de la cache de ~30 s (una consulta remota por ventana, no una por pedido)."""
         if not _proyecto_existe(db, proj_id):
             return False
-        if salvo_snapshot:
-            # Ejecuciones y evidencia: el proyecto finalizado en el snapshot ya lo decide _evidencia_bloqueada (con su excepcion
-            # de la primera subida de una imagen referenciada); aca solo se agrega el cierre por estado o por VSR sellado.
-            try:
-                if _estado_finalizado(db, proj_id)["proyecto"]:
-                    return False
-            except Exception:
-                pass
-        codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+        codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=not salvo_snapshot, solo_con_vsr=True,
+                                           finalizado=False if salvo_snapshot else None)
         if codigo is None:
             return False
         if descartar:
@@ -5956,6 +5994,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 db.execute("ROLLBACK")
             except Exception:
                 pass
+            if not is_new_project:
+                _precalentar_firmas(db, proj_id, _firma_fresca_requerida(db, proj_id, snapshot_nuevo=_snapshot_light))
             db.execute("BEGIN IMMEDIATE")
             # Control de concurrencia optimista: un navegador con copia local atrasada (IndexedDB /
             # localStorage) no puede pisar un snapshot más nuevo del servidor. El cliente manda la
@@ -6130,6 +6170,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 db.execute("ROLLBACK")
             except Exception:
                 pass
+            _meta_pre = changes.get("meta")
+            _precalentar_firmas(db, proj_id, _firma_fresca_requerida(db, proj_id, meta_delta=_meta_pre if isinstance(_meta_pre, dict) and puede_proyecto else {}))
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT snapshot_json, snapshot_rev, updated_at, gamp_category, gamp_origen FROM projects WHERE id=?",

@@ -221,3 +221,50 @@ def test_autoguardado_identico_de_ejecucion_no_escribe(ent):
     dar_acceso(ent.db, "bea", P)
     f3 = fila()
     assert ent.llamar("bea", "POST", ruta, json={**cuerpo, "status": "fail"}).json()["ok"] and fila() == f3
+
+
+# ---- proyecto abierto con VSR enviado a Firmas: el camino caliente no consulta a Omega en cada pedido ----
+
+@pytest.fixture(scope="module")
+def ent_vsr():
+    from test_firma_status import BRIDGE_KEY, Firmas, doc as firma_doc
+    f = Firmas()
+    f.docs["*"] = [firma_doc("VSR")]          # el VSR esta en revision (no sellado): el proyecto sigue abierto
+    tmp = tempfile.mkdtemp(prefix="sv_rend_vsr_")
+    s = _Srv2(tmp, extra_env={"CONTAR_SQL": "1", "FIRMAS_BASE_URL": f.url, "BRIDGE_API_KEY": BRIDGE_KEY})
+    try:
+        sembrar_usuario(s.db, "ana", "analyst")
+        q = "proj_1900000709_dddddd"
+        sembrar_proyecto(s.db, q, "Proyecto V")
+        dar_acceso(s.db, "ana", q)
+        import json as _j
+        snap = {"systemInfo": {}, "tests": [{"id": f"t{i}", "name": "prueba %d" % i, "x": "y" * 40} for i in range(120)],
+                "groups": [], "protocols": []}
+        c = sqlite3.connect(s.db)
+        c.execute("UPDATE projects SET snapshot_json=? WHERE id=?", (_j.dumps(snap), q))
+        c.execute("INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at) "
+                  "VALUES (?, 'VSR', 'ana', 'sent_to_firmas', 'x', '127.0.0.1', 1.0)", (q,))
+        c.commit()
+        largo = len(c.execute("SELECT snapshot_json FROM projects WHERE id=?", (q,)).fetchone()[0])
+        c.close()
+        yield s, f, q, largo
+    finally:
+        s.stop()
+        f.srv.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_subidas_de_evidencia_en_proyecto_con_vsr_enviado_consultan_a_omega_una_vez_y_parsean_una_vez(ent_vsr):
+    s, f, q, largo = ent_vsr
+    f.calls.clear()
+    h = {"Cookie": "smart_token=" + cookie_para(s.db, SECRET, "ana")["smart_token"]}
+    antes = len(s.llamadas())
+    n = 6
+    for i in range(n):
+        r = requests.post(f"{s.base}/api/projects/{q}/evidence/{q}_PLA-001_evidence_v{i}", json={"data": uri(i)},
+                          headers=h, timeout=40)
+        assert r.status_code == 200, r.text
+    lin = s.llamadas()[antes:]
+    consultas = [c for c in f.calls if "documents-status" in c]
+    assert len(consultas) <= 1, consultas                      # dentro de la ventana de cache: una sola consulta remota
+    assert lin.count(f"loads {largo}") <= n, [l for l in lin if l.startswith("loads")]   # un parseo del snapshot por subida
