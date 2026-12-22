@@ -77,15 +77,17 @@ def salida(**kw):
     return s
 
 
-EXTRA = "Se registra cada verificación del respaldo realizada por el equipo"
-ESTRATEGIA = ("Se verifica el registro de muestras con casos de prueba del sistema", "Se verifica el control de acceso con roles definidos",
-              "Se compensa el respaldo con un procedimiento de verificación periódica")
+# La estrategia ya no la escribe el modelo: elige un TIPO de una lista cerrada y la funcion o brecha a la que se refiere; el texto lo arma el codigo.
+EXTRA = ("revisar_evidencia_proveedor", "Control de acceso")
+ESTRATEGIA = (("verificar_funcion", "Registro de muestras"), ("verificar_funcion", "Control de acceso"),
+              ("cubrir_brecha", "Respaldo con frecuencia distinta"))
+MAS = (("verificar_interfaz", "Control de acceso"), ("verificar_interfaz", "Registro de muestras"), ("revisar_evidencia_proveedor", "Registro de muestras"))
 CONCLUSION = ("El sistema aplica un enfoque proporcional al riesgo: las funciones críticas se verifican y la "
               "brecha del respaldo se compensa con un control documentado.")
 
 
-def estrategia(textos=ESTRATEGIA, ref=R1):
-    return [{"texto": t, "origenes": [o(ref)]} for t in textos]
+def estrategia(elegidas=ESTRATEGIA, ref=R1):
+    return [{"tipo": t, "referencia": r, "origenes": [o(ref)]} for t, r in elegidas]
 
 
 def conclusion(texto=CONCLUSION, ref=R1):
@@ -109,7 +111,7 @@ def test_el_origen_se_define_una_vez_y_el_esquema_no_crece():
     assert set(esq["$defs"]) == {"origen"} and texto.count('"#/$defs/origen"') == 7
     cuerpo = json.dumps({k: v for k, v in esq.items() if k != "$defs"})
     assert '"ref": {"type": "string"}' not in cuerpo           # ningun origen en linea
-    assert len(texto) <= 4200, len(texto)
+    assert len(texto) <= 4300, len(texto)      # 4200 hasta agregar el tipo y la referencia de la estrategia (2026-12-22): confirmar con llamada real
 
 
 def test_salida_valida_se_acepta_y_arma_items_canonicos():
@@ -324,10 +326,9 @@ def test_estrategia_con_menos_de_tres_vinietas_queda_la_plantilla():
     assert v["descartados"] == {"estrategia_corta": 2} and not any(i["clase"] == "estrategia" for i in v["items"])
     v = ver(salida(estrategia=estrategia(ESTRATEGIA * 2 + (EXTRA,))))
     assert len([i for i in v["items"] if i["clase"] == "estrategia"]) == 4 and v["descartados"] == {"duplicado": 3}
-    seis = ver(salida(estrategia=estrategia(ESTRATEGIA + (EXTRA, "Se documenta cada cambio de configuración aprobado", "Se revisa la ficha del sistema"))))
+    seis = ver(salida(estrategia=estrategia(ESTRATEGIA + MAS)))
     assert len([i for i in seis["items"] if i["clase"] == "estrategia"]) == 6 and seis["descartados"] == {}
-    siete = ver(salida(estrategia=estrategia(ESTRATEGIA + (EXTRA, "Se documenta cada cambio de configuración aprobado",
-                                                           "Se revisa la ficha del sistema", "Se firma cada informe por rol definido"))))
+    siete = ver(salida(estrategia=estrategia(ESTRATEGIA + MAS + (EXTRA,))))
     assert len([i for i in siete["items"] if i["clase"] == "estrategia"]) == 6 and siete["descartados"] == {"largo": 1}
 
 
@@ -338,9 +339,6 @@ def test_estrategia_y_conclusion_pasan_las_mismas_verificaciones():
     buena = ver(salida(conclusion=conclusion("El sistema bloquea la cuenta tras 5 intentos fallidos y se valida con un "
                                              "enfoque proporcional al riesgo.")))
     assert buena["descartados"] == {}
-    for texto in ("Se cumple ANMAT 4159 en el control de acceso del sistema", "Se verifica el URS-004 del control de acceso del sistema",
-                  "Se resuelve el GAP-001 del respaldo del sistema con un control"):
-        assert ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))))["descartados"] == {"id_o_norma": 1}, texto
     assert ver(salida(conclusion=conclusion("corto")))["descartados"] == {"largo": 1}
     assert ver(salida(conclusion=conclusion("x" * 601)))["descartados"] == {"largo": 1}
     dos = ver(salida(conclusion=conclusion(CONCLUSION) + conclusion(CONCLUSION.replace("aplica", "adopta").replace("brecha", "falla"))))
@@ -351,11 +349,11 @@ def test_documentos_que_no_aplican_no_se_nombran():
     p3 = paquete()
     p3["gamp"] = "3"
     texto = "Se verifica el control de acceso y se redacta el FRS del sistema con detalle"
-    v = ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))), p3)
+    v = ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")), p3)
     assert v["descartados"] == {"documento_no_aplica": 1}                                   # en GAMP 3 el FRS no aplica
     assert "FRS" in mod.no_aplican("3") and {"DS", "PPQ", "IPQ", "RPQ", "PQ"} <= mod.no_aplican("3")
     assert mod.no_aplican("4") == {"DS", "PPQ", "IPQ", "RPQ", "PQ"} and mod.no_aplican("5") == frozenset()      # 4: el juicio es de la persona
-    assert ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))))["descartados"] == {}             # GAMP 4: FRS es obligatorio
+    assert ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")))["descartados"] == {}   # GAMP 4: FRS es obligatorio
     p5 = paquete()
     p5["gamp"] = "5"
     assert ver(salida(conclusion=conclusion("Se verifica el protocolo PPQ del sistema y se valida con enfoque de riesgo.")), p5
@@ -437,7 +435,7 @@ def test_documentos_que_no_aplican_se_detectan_tambien_por_su_nombre_completo():
     for texto in ("Se redacta la especificación de requerimientos funcionales del sistema", "Se redacta la Especificación de Diseño del sistema",
                   "Se ejecuta el protocolo de calificación de desempeño del sistema", "Se redacta el frs del sistema con detalle"):
         assert mod.verificar_texto_editado(texto, item, TANDA, p3) == "documento_no_aplica", texto
-        v = ver(salida(estrategia=estrategia((texto,) + ESTRATEGIA[1:] + (EXTRA,))), p3)
+        v = ver(salida(conclusion=conclusion(texto + " segun lo relevado por las fuentes citadas")), p3)
         assert v["descartados"] == {"documento_no_aplica": 1}, texto
     assert mod.verificar_texto_editado("Se redacta la especificación de diseño del sistema", item, TANDA, paquete()) == "documento_no_aplica"   # GAMP 4
     p5 = paquete()
@@ -591,11 +589,41 @@ def test_columna_fuente_proceso():
 def test_una_conclusion_o_estrategia_con_juicio_se_descarta_con_codigo_cerrado():
     con = ver(salida(conclusion=conclusion("El sistema es viable de validar porque sus funciones críticas están descriptas y son verificables.")))
     assert con["descartados"] == {"juicio_de_aptitud": 1} and not any(i["clase"] == "conclusion" for i in con["items"])
-    est = ver(salida(estrategia=estrategia(("Se recomienda validar el registro de muestras con casos de prueba",) + ESTRATEGIA[1:] + (EXTRA,))))
-    assert est["descartados"] == {"juicio_de_aptitud": 1}
     assert ver(salida(conclusion=conclusion()))["descartados"] == {}
     assert mod.verificar_texto_editado("El sistema es viable de validar con un enfoque proporcional.", {"clase": "conclusion", "origenes": [{"tipo": "manual", "ref": R1}]},
                                        TANDA, paquete()) == "juicio_de_aptitud"
+
+
+# ── Estrategia por tipo cerrado: el texto lo arma el codigo con el nombre de lo que cita ─────────────────────────────
+def test_la_estrategia_elige_un_tipo_cerrado_y_el_codigo_arma_el_texto():
+    v = ver(salida(estrategia=estrategia()))
+    textos = [i["texto"] for i in v["items"] if i["clase"] == "estrategia"]
+    assert v["descartados"] == {} and textos == ["Verificar en la calificación la función: Registro de muestras.",
+                                                 "Verificar en la calificación la función: Control de acceso.",
+                                                 "Cubrir la brecha: Respaldo con frecuencia distinta."]
+    esq = mod.esquema_salida()["properties"]["estrategia"]["items"]
+    assert set(esq["properties"]) == {"tipo", "referencia", "origenes"} and esq["properties"]["tipo"]["enum"] == list(mod.TIPOS_ESTRATEGIA)
+    assert set(mod.TIPOS_ESTRATEGIA) == {"verificar_funcion", "verificar_interfaz", "cubrir_brecha", "revisar_evidencia_proveedor"}
+
+
+def test_una_estrategia_que_no_apunta_a_algo_del_documento_se_descarta():
+    for mala in (("verificar_funcion", "Funcion que nadie levanto"), ("cubrir_brecha", "Control de acceso"), ("verificar_funcion", "Respaldo con frecuencia distinta")):
+        v = ver(salida(estrategia=estrategia(ESTRATEGIA + (mala,))))
+        assert v["descartados"] == {"estrategia_sin_referencia": 1}, mala
+    assert ver(salida(estrategia=estrategia(ESTRATEGIA + (("inventado", "Control de acceso"),))))["descartados"] == {"forma": 1}
+    sin_ref = salida(estrategia=[{"tipo": "verificar_funcion", "texto": "Compensar con controles", "origenes": [o(R1)]}])
+    assert ver(sin_ref)["forma_ok"] is True and ver(sin_ref)["descartados"] == {"forma": 1}
+
+
+def test_la_estrategia_propuesta_se_presenta_a_confirmar_y_la_plantilla_no():
+    import test_redactor_hlra_documento as td
+    its = td.items_base() + [td.item(20 + k, "estrategia", t) for k, t in enumerate(("Verificar en la calificación la función: Registro de muestras.",
+                                                                                      "Verificar en la calificación la función: Control de acceso.",
+                                                                                      "Cubrir la brecha: Respaldo sin evidencia."))]
+    sec = next(s for s in td.armar(its)["documento"]["secciones"] if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]
+    assert "Estrategia propuesta, a confirmar por el responsable de la validación" in sec["texto"]
+    base = next(s for s in td.armar(td.items_base())["documento"]["secciones"] if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]
+    assert "a confirmar" not in base["texto"]
 
 
 def test_las_instrucciones_prohiben_el_juicio_y_piden_resumir_lo_relevado():

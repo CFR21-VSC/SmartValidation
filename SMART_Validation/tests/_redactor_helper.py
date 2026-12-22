@@ -40,9 +40,9 @@ def salida_hlra(**cambios):
                       "control": "Definir un procedimiento que registre cada verificación del respaldo.",
                       "impacto": "Posible pérdida de datos GxP sin que se detecte.", "severidad": "mayor", "tema": "respaldo_restauracion",
                       "contradiccion": False, "origenes": [o(3)]}],
-         "estrategia": [{"texto": t, "origenes": [o(k)]} for k, t in (
-             (1, "Se verifica el registro de muestras con casos de prueba del sistema"), (2, "Se verifica el control de acceso con roles definidos"),
-             (3, "Se compensa el respaldo con un procedimiento de verificación periódica"))],
+         "estrategia": [{"tipo": t, "referencia": r, "origenes": [o(k)]} for k, t, r in (
+             (1, "verificar_funcion", "Registro de muestras"), (2, "verificar_funcion", "Control de acceso"),
+             (3, "cubrir_brecha", "Respaldo sin evidencia"))],
          "conclusion": [{"texto": "El sistema aplica un enfoque proporcional al riesgo: las funciones críticas se verifican "
                                   "y la brecha del respaldo se compensa con un control documentado.", "origenes": [o(1), o(3)]}],
          "contexto": [{"factor": f, "nivel": "Media", "descripcion": f"Descripción del factor {f.lower()} del caso concreto."}

@@ -119,7 +119,7 @@ def test_recorrido_completo_hlra(srv):
     contenido = json.loads(sql(srv, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["json_data"])
     assert len(contenido["secciones"]) == 17 and contenido["document"]["escalaRiesgo"] == "v2"
     est = next(x for x in contenido["secciones"] if x["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]["bullets"]
-    assert est[0] == "Se verifica el registro de muestras con casos de prueba del sistema" and len(est) == 3
+    assert est[0] == "Verificar en la calificación la función: Registro de muestras." and len(est) == 3
     assert next(x for x in contenido["secciones"] if x["titulo"] == "CONCLUSIÓN")["parrafos"][1].startswith("El sistema aplica")
     assert next(x for x in contenido["secciones"] if x["titulo"] == "PROCESOS GxP IMPACTADOS")["filas"][0][2] == "Alta"
     assert next(x for x in contenido["secciones"] if x["tipo"] == "tarjeta-gap")["severidad"] == "mayor"

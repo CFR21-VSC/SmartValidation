@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.7", "R-HLRA-VER-0.16"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.8", "R-HLRA-VER-0.18"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -34,7 +34,14 @@ TOPES = {"alcance_incluido": MAX_ALCANCE, "alcance_excluido": MAX_ALCANCE, "proc
          "brecha": MAX_BRECHAS, "estrategia": MAX_ESTRATEGIA, "conclusion": 1}
 MOTIVOS_DESCARTE = ("forma", "largo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "id_o_norma",
                     "control_alude_a_documentos", "brecha_sin_item", "contradiccion_sin_dos_documentos", "severidad", "tema",
-                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen", "juicio_de_aptitud")
+                    "verif_oq", "duplicado", "documento_no_aplica", "estrategia_corta", "proceso_sin_origen", "juicio_de_aptitud",
+                    "estrategia_sin_referencia")
+# La estrategia no la escribe el modelo: elige un tipo de esta lista y la funcion o brecha del documento a la que se refiere; el texto lo arma el codigo.
+PLANTILLAS_ESTRATEGIA = {"verificar_funcion": "Verificar en la calificación la función: {}.",
+                         "verificar_interfaz": "Verificar en la calificación la interfaz: {}.",
+                         "cubrir_brecha": "Cubrir la brecha: {}.",
+                         "revisar_evidencia_proveedor": "Revisar la evidencia del proveedor sobre: {}."}
+TIPOS_ESTRATEGIA = tuple(PLANTILLAS_ESTRATEGIA)
 TIPOS_ORIGEN = ("manual", "ficha", "descripcion")
 TIPOS_ORIGEN_Q = TIPOS_ORIGEN + ("proceso",)      # con varios procesos, un origen puede ser un proceso del proyecto («PR2»)
 TEMAS = um.TEMAS
@@ -49,7 +56,7 @@ _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "promp
 _DELIMITADOR = re.compile(r"<\s*/?\s*(descripcion|gamp|arbol|sistema|pregunta|sin_documentos)\b", re.IGNORECASE)
 _CLAVES_SALIDA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia",
                             "conclusion"))
-_CLAVES = {"alcance": frozenset(("texto", "origenes")), "proceso": frozenset(("proceso", "funcion_sistema", "criticidad", "origenes")),
+_CLAVES = {"alcance": frozenset(("texto", "origenes")), "estrategia": frozenset(("tipo", "referencia", "origenes")), "proceso": frozenset(("proceso", "funcion_sistema", "criticidad", "origenes")),
            "funcion": frozenset(("funcion", "impacto", "criticidad", "verif_oq", "origenes")),
            "brecha": frozenset(("titulo", "descripcion", "control", "impacto", "severidad", "tema", "contradiccion", "origenes")),
            "contexto": frozenset(("factor", "nivel", "descripcion")), "indice": frozenset(("valor", "justificacion"))}
@@ -133,7 +140,7 @@ def esquema_salida(calificado: bool = False) -> dict:
         "contexto": lista({"factor": {"type": "string", "enum": list(FACTORES_CONTEXTO)},
                            "nivel": {"type": "string", "enum": list(NIVELES)}, "descripcion": cad}),
         "indice": _obj({"S": valor(5), "P": valor(3), "D": valor(3)}),
-        "estrategia": lista({"texto": cad, "origenes": origenes}),
+        "estrategia": lista({"tipo": {"type": "string", "enum": list(TIPOS_ESTRATEGIA)}, "referencia": cad, "origenes": origenes}),
         "conclusion": lista({"texto": cad, "origenes": origenes}),
     }
     esquema = _obj(props)
@@ -351,6 +358,8 @@ def _forma(r, clase: str, tipos=TIPOS_ORIGEN) -> bool:
         return False
     if clase == "alcance":
         return _cadenas(r, "texto")
+    if clase == "estrategia":
+        return _cadenas(r, "tipo", "referencia") and r["tipo"] in PLANTILLAS_ESTRATEGIA
     if clase == "proceso":
         return _cadenas(r, "proceso", "funcion_sistema", "criticidad") and r["criticidad"] in CRIT_PROCESO
     if clase == "funcion":
@@ -501,10 +510,25 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             return af.CODIGO_JUICIO                   # viabilidad, aptitud o recomendacion: lo decide la persona
         return "documento_no_aplica" if any(m in sin_doc for m in siglas_nombradas(r["texto"])) else None
 
+    nombres = {"funcion": {af.norm(i["texto"]): i["texto"] for i in items if i["clase"] == "funcion"},
+               "brecha": {af.norm(i["campos"]["titulo"]): i["campos"]["titulo"] for i in items if i["clase"] == "brecha"}}
+
+    def referencia_valida(r):
+        donde = "brecha" if r["tipo"] == "cubrir_brecha" else "funcion"
+        return None if af.norm(limpio(r["referencia"])) in nombres[donde] else "estrategia_sin_referencia"
+
     for clase, largo in (("estrategia", LARGO_TEXTO), ("conclusion", LARGO_CONCLUSION)):
         aceptados, vistos = [], []
         for r in crudo[clase]:
-            if revisar(r, "alcance", [("texto", largo, False)], sin_documentos_ajenos) and not duplicado(vistos, limpio(r["texto"])):
+            if clase == "estrategia":
+                if not revisar(r, "estrategia", [], referencia_valida):
+                    continue
+                donde = "brecha" if r["tipo"] == "cubrir_brecha" else "funcion"
+                texto = PLANTILLAS_ESTRATEGIA[r["tipo"]].format(nombres[donde][af.norm(limpio(r["referencia"]))])
+                if not duplicado(vistos, texto):
+                    aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": texto, "campos": {},
+                                      "origenes": [dict(o) for o in r["origenes"]]})
+            elif revisar(r, "alcance", [("texto", largo, False)], sin_documentos_ajenos) and not duplicado(vistos, limpio(r["texto"])):
                 aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": limpio(r["texto"]), "campos": {},
                                   "origenes": [dict(o) for o in r["origenes"]]})
         aceptados = tope(aceptados, clase)
