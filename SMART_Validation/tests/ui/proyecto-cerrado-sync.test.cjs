@@ -61,5 +61,16 @@ const snap = (n) => ({ tests: [{ id: 't1', name: n }], groups: [], protocols: []
   assert.strictEqual(hacer({}, false, 'P1'), false, 'abierto: se puede reabrir como siempre');
   const reabrir = ['reopenTest', 'reopenFolder', 'reopenProtocol'].map((n) => extraerFuncion(fuente, n));
   assert.ok(reabrir.every((f) => f && /_proyectoCerradoConocido\(\)/.test(f)), 'las tres acciones de reabrir consultan el cierre conocido');
+  // 503 sin dato de Omega (firmas_sin_dato / estado_sin_dato) NO es proyecto cerrado: no se marca, no hay aviso de cierre y se vuelve a intentar
+  let intentos = 0;
+  const f503 = () => { intentos++; return resp(503, { ok: false, reason: 'firmas_sin_dato', error: 'sin dato' }); };
+  const c503 = cargar(f503), S5 = c503.ctx.VS.Storage;
+  const q1 = await S5.syncSnapshot('P3', snap('A'), 'Proy3', 5);
+  assert.strictEqual(q1.status, 503);
+  assert.strictEqual(S5.estaCerrado('P3'), false, 'un 503 no marca el proyecto como cerrado');
+  assert.ok(!c503.eventos.includes('vs:proyecto-cerrado'), 'ni avisa cierre');
+  const previos = intentos;
+  await S5.syncSnapshot('P3', snap('B'), 'Proy3', 5);
+  assert.ok(intentos > previos, 'el siguiente guardado vuelve a intentar (reintentable)');
   console.log('OK   proyecto cerrado: un aviso, sin reintentos, solo ese proyecto'); process.exit(0);
 })().catch((e) => { console.log('FALLA ' + e.message.split('\n')[0]); process.exit(1); });
