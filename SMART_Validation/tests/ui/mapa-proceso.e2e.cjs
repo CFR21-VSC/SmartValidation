@@ -29,7 +29,7 @@ const esperar = A.esperar;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_mapa_'));
     const guion = path.join(tmp, 'guion.json');
     fs.writeFileSync(guion, JSON.stringify([RESP]), 'utf8');
-    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '0', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
+    s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', MAPEADOR_HABILITADO: '1', MAPEADOR_PROCESOS_HABILITADO: '0', MAPEADOR_EDICION_AVANZADA_HABILITADA: '0', AGENTES_GUION: guion, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000', AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: [[P1, 'Planilla de estabilidad', 'LAB-014']],
       users: [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [P1] }, { u: 'ana', d: 'Analista', role: 'analyst', projects: [P1] }], docs: [], exec: [] });
     browser = await A.chromium.launch();
@@ -70,6 +70,8 @@ const esperar = A.esperar;
     await p.click('svg.sv-mapa-svg [data-paso="P2"]');
     ok(await p.locator('.sv-mapa-detalle').count() === 1, 'al elegir un paso se ve su detalle con el origen de cada dato');
     ok((await p.locator('.sv-mapa-detalle').textContent()).includes('Propuesto por Mapi: falta confirmar'), 'lo propuesto por Mapi se marca como pendiente de confirmar');
+    ok((await p.locator('.sv-mapa-detalle button:has-text("Conectar con"), .sv-mapa-detalle button:has-text("Unir con"), .sv-mapa-detalle button:has-text("Mover")').count()) === 0,
+      'con la edicion avanzada apagada no hay botones de conectar, unir ni mover (como en E1)');
     await p.click('.sv-mapa__pestana:has-text("Revisiones")');
     await p.locator('.sv-mapa__huecos li').first().waitFor({ timeout: 10000 });
     ok((await p.locator('.sv-mapa__huecos li').count()) >= 1, 'la pestana de revisiones lista el historial');

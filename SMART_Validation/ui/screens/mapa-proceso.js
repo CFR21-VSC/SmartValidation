@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { abrirDialogo, campoEtiquetado } from '../dialogo.js';
 import '/js/personajes.js';   // el mismo código de los personajes que usa la página clásica (define window.Personajes)
 import { buildHash } from '../router.js';
+import { candidatosConectar, candidatosMover, textoDescartes } from '../mapa-tramo-logica.js';
 import { dibujar } from '../mapa-diagrama.js';
 import { nombreArchivo, svgAutocontenido, descargarSvg, descargar, svgAPng } from '../mapa-exportar.js';
 import {
@@ -32,7 +33,7 @@ export async function renderMapaProceso(ctx) {
       el('div', { class: 'sv-cabecera__titulos' }, titulo, el('span', { class: 'sv-sub' }, (ctx.proyecto && ctx.proyecto.name) || '')), acciones),
     barra, aviso, cuerpo, impresion);
 
-  const S = { revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
+  const S = { avisoReapertura: false, reabierto: false, revisiones: null, datos: null, mensajes: [], pestana: 'diagrama', elegido: null, ocupado: false, borrador: '', vaciarCaja: false, enfocar: false };
 
   function avisar(texto, tipo) {
     aviso.className = 'sv-aviso' + (tipo ? ' sv-aviso--' + tipo : '');
@@ -47,6 +48,8 @@ export async function renderMapaProceso(ctx) {
       if (!vivo()) return null;
       if (r.sin_cambios) avisar('No hubo nada para cambiar: el mapa ya estaba así.', 'atencion');
       if (r.mapa) { S.datos.rev = r.rev; S.datos.mapa = r.mapa; S.datos.huecos = r.huecos; }
+      if (r.reabierto) S.reabierto = true;          // editar un mapa cerrado lo reabrio: queda un aviso hasta que se vuelva a cerrar
+      if (ruta === 'cerrar' || ruta === 'reabrir') S.reabierto = false;
       if (r.auditoria_pendiente) avisar('Se guardó, pero el registro de auditoría quedó pendiente. Avisale a quien administra el servidor.', 'atencion');
       return r;
     } catch (e) {
@@ -57,7 +60,9 @@ export async function renderMapaProceso(ctx) {
         throw new Error('La respuesta tardó demasiado. Se muestra el estado actual del mapa: revisá si el turno se aplicó antes de repetirlo.');
       }
       if (e.estado === 409 && e.datos && (e.datos.reason === 'conflicto_rev' || e.datos.reason === 'turno_en_curso')) await recargar();
-      throw new Error(mensajeDeError(e));
+      const motivo = textoDescartes(e.datos && e.datos.descartadas);       // por que el servidor descarto una operacion manual (texto fijo)
+      if (e.datos && e.datos.reabierto) { S.reabierto = true; try { await recargar(); } catch (_) { /* queda el aviso */ } }
+      throw new Error(motivo && e.datos && e.datos.reason === 'sin_cambios' ? motivo : mensajeDeError(e));
     }
   }
 
@@ -80,6 +85,17 @@ export async function renderMapaProceso(ctx) {
   // Un proceso archivado o fuera de alcance se ve pero no se edita (el servidor tambien lo rechaza).
   function procesoEditable() {
     return !ctx.proceso || !S.datos.proceso || S.datos.proceso.estado === 'activo';
+  }
+
+  // Con la edicion avanzada un mapa cerrado se puede editar (se reabre solo); sin ella, hay que reabrirlo a mano.
+  const avanzada = () => !!(S.datos.motor && S.datos.motor.edicion_avanzada);
+  const cierraEdicion = () => S.datos.mapa.estado === 'cerrado' && !avanzada();
+
+  // Primer cambio sobre un mapa cerrado: se avisa que se reabre (una vez por sesion de pantalla, en memoria).
+  function conReapertura(fn) {
+    if (S.datos.mapa.estado !== 'cerrado' || !avanzada() || S.avisoReapertura) return fn();
+    return abrirDialogo(ctx.vista, { titulo: 'Editar un mapa cerrado', intro: 'Si editás, el mapa se reabre. Lo que no cambies sigue confirmado.',
+      campos: [], textoOk: 'Editar y reabrir', alEnviar: async () => { S.avisoReapertura = true; await fn(); } });
   }
 
   function permiteEditar() {
@@ -269,6 +285,8 @@ export async function renderMapaProceso(ctx) {
     return el('section', { class: 'sv-mapa-derecha', 'aria-labelledby': 'sv-mapa-der-t' },
       el('h2', { id: 'sv-mapa-der-t', class: 'sv-mapa__subtitulo' }, 'Mapa'),
       el('p', { class: 'sv-sub' }, resumenHuecos(d.huecos) + (d.mapa.estado === 'cerrado' ? ' · Mapa cerrado (revisión ' + d.rev + ')' : ' · Revisión ' + d.rev)),
+      S.reabierto && d.mapa.estado !== 'cerrado' ? el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status' },
+        'Se reabrió el mapa al editarlo. Lo que no cambiaste sigue confirmado; volvé a cerrarlo cuando termines.') : null,
       barraAcciones(), barra, vista, detalle());
   }
 
@@ -287,8 +305,8 @@ export async function renderMapaProceso(ctx) {
 
   function barraAcciones() {
     const d = S.datos, edita = permiteEditar() && !S.ocupado;
-    const agregar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: !edita || d.mapa.estado === 'cerrado',
-      on: { click: () => dialogoPaso(null) } }, 'Agregar paso');
+    const agregar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: !edita || cierraEdicion(),
+      on: { click: () => conReapertura(() => dialogoPaso(null)) } }, 'Agregar paso');
     const cerrar = d.mapa.estado === 'cerrado'
       ? el('button', { type: 'button', class: 'sv-btn', disabled: !edita, on: { click: () => accion(async () => { await llamar('reabrir', {}); }) } }, 'Reabrir el mapa')
       : el('button', { type: 'button', class: 'sv-btn sv-btn--primario', disabled: !edita || d.huecos.some((h) => h.bloqueante),
@@ -390,7 +408,8 @@ export async function renderMapaProceso(ctx) {
   function detalle() {
     const p = S.datos.mapa.pasos.find((x) => x.id === S.elegido);
     if (!p) return null;
-    const edita = permiteEditar() && !S.ocupado && S.datos.mapa.estado !== 'cerrado';
+    const edita = permiteEditar() && !S.ocupado && !cierraEdicion();
+    const confirma = edita && S.datos.mapa.estado !== 'cerrado';         // confirmar y reabrir un paso siguen pidiendo un mapa abierto
     const filas = ['proceso', 'quien', 'donde', 'dato'].map((c) => el('div', { class: 'sv-mapa-detalle__fila' },
       el('dt', null, NOMBRE_CAMPO[c]), el('dd', null,
         el('div', null, (c === 'dato' ? textoDato(p) : c === 'donde' && p.donde.v ? p.donde.v + (p.donde.fuera ? ' (fuera del sistema)' : '') : p[c].v) || el('span', { class: 'sv-mapa-vacio' }, 'falta')),
@@ -398,7 +417,8 @@ export async function renderMapaProceso(ctx) {
     filas.push(el('div', { class: 'sv-mapa-detalle__fila' }, el('dt', null, NOMBRE_CAMPO.decision),
       el('dd', null, p.decision ? fraseSalidas(p) : el('span', { class: 'sv-sub' }, 'En este paso no se decide nada'),
         p.decision ? el('div', { class: 'sv-mapa-origen sv-mapa-origen--' + tonoOrigen(p.decision.pregunta.o) }, textoOrigen(p.decision.pregunta.o)) : null)));
-    const boton = (txt, fn, clase) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'), disabled: !edita, on: { click: fn } }, txt);
+    const boton = (txt, fn, clase, soloAbierto) => el('button', { type: 'button', class: 'sv-btn ' + (clase || 'sv-btn--secundario'),
+      disabled: !(soloAbierto ? confirma : edita), on: { click: () => (soloAbierto ? fn() : conReapertura(fn)) } }, txt);
     const ed = (ops) => accion(async () => { await llamar('editar', { operaciones: ops }); });
     const conf = (a) => accion(async () => { await llamar('confirmar', { paso: p.id, accion: a }); });
     const hayPropuestos = S.datos.huecos.some((h) => h.paso === p.id && h.tipo === 'propuesto_sin_confirmar');
@@ -409,12 +429,45 @@ export async function renderMapaProceso(ctx) {
       el('div', { class: 'sv-mapa__acciones' },
         boton('Editar', () => dialogoPaso(p)),
         boton(p.decision ? 'Editar la decisión' : 'Agregar una decisión', () => dialogoDecision(p)),
-        hayPropuestos ? boton('Confirmar lo propuesto', () => conf('campos'), 'sv-btn--primario') : null,
-        p.estado === 'confirmado' ? boton('Reabrir el paso', () => conf('reabrir')) : boton('Confirmar el paso', () => conf('paso'), hayPropuestos ? 'sv-btn--secundario' : 'sv-btn--primario'),
+        hayPropuestos ? boton('Confirmar lo propuesto', () => conf('campos'), 'sv-btn--primario', true) : null,
+        p.estado === 'confirmado' ? boton('Reabrir el paso', () => conf('reabrir'), null, true) : boton('Confirmar el paso', () => conf('paso'), hayPropuestos ? 'sv-btn--secundario' : 'sv-btn--primario', true),
         boton('Marcar como inicio', () => ed([{ op: 'marcar_inicio', paso: p.id }])),
         p.decision ? null : boton(p.fin ? 'Ya es un final' : 'Marcar como final', () => ed([{ op: 'marcar_fin', paso: p.id }])),
+        avanzada() ? [boton('Conectar con…', () => dialogoOperacion(p, 'conectar')), boton('Desconectar de…', () => dialogoOperacion(p, 'desconectar')),
+          boton('Unir con…', () => dialogoOperacion(p, 'unir')), boton('Mover (va después de…)', () => dialogoOperacion(p, 'mover'))] : null,
         boton('Quitar el paso', () => abrirDialogo(ctx.vista, { titulo: 'Quitar el paso ' + p.id, intro: 'Se quitan también sus conexiones con los otros pasos.',
           campos: [], textoOk: 'Quitar', peligro: true, alEnviar: async () => { await llamar('editar', { operaciones: [{ op: 'quitar_paso', paso: p.id }] }); S.elegido = null; dibujarTodo(); } }), 'sv-btn--peligro')));
+  }
+
+  // Conectar, desconectar, unir y mover: lista cerrada de candidatos y un texto que explica el efecto; el servidor decide.
+  function dialogoOperacion(p, tipo) {
+    const m = S.datos.mapa;
+    const nombre = (id) => { const x = m.pasos.find((q) => q.id === id); return id + ' · ' + ((x && x.proceso.v) || '').slice(0, 40); };
+    const salidas = m.conexiones.filter((c) => c.desde === p.id).map((c) => c.hasta);
+    const cfg = {
+      conectar: { titulo: 'Conectar el paso ' + p.id, etiqueta: 'Sigue con', ids: candidatosConectar(m, p.id), ok: 'Conectar',
+        intro: 'El paso ' + p.id + ' pasa a seguir también con el paso que elijas. Queda marcado para volver a confirmarlo.',
+        op: (d) => ({ op: 'conectar', paso: p.id, hasta: d }) },
+      desconectar: { titulo: 'Desconectar el paso ' + p.id, etiqueta: 'Dejar de seguir con', ids: salidas, ok: 'Desconectar',
+        intro: 'Se quita solo esa conexión; los dos pasos siguen en el mapa.', op: (d) => ({ op: 'desconectar', paso: p.id, hasta: d }) },
+      unir: { titulo: 'Unir el paso ' + p.id + ' con otro', etiqueta: 'Unir con', ids: m.pasos.filter((x) => x.id !== p.id).map((x) => x.id), ok: 'Unir',
+        intro: 'Los dos pasos pasan a ser uno solo (' + p.id + '): el otro desaparece y sus conexiones pasan a este.', confirmar: true,
+        op: (d) => ({ op: 'unir_pasos', paso: p.id, paso_b: d }) },
+      mover: { titulo: 'Mover el paso ' + p.id, etiqueta: 'Va después de', ids: candidatosMover(m, p.id), ok: 'Mover',
+        intro: 'El paso ' + p.id + ' sale de donde está y va justo después del que elijas. Solo se mueven pasos en línea, sin ramas.',
+        op: (d) => ({ op: 'mover_paso', paso: p.id, despues_de: d }) }
+    }[tipo];
+    if (!cfg.ids.length) { avisar('No hay con qué hacerlo desde este paso.', 'atencion'); return null; }
+    const sel = el('select', { class: 'sv-campo' }, el('option', { value: '' }, 'Elegí un paso'), cfg.ids.map((id) => el('option', { value: id }, nombre(id))));
+    const ack = cfg.confirmar ? el('input', { type: 'checkbox' }) : null;
+    return abrirDialogo(ctx.vista, { titulo: cfg.titulo, intro: cfg.intro, textoOk: cfg.ok, primerCampo: sel, peligro: !!cfg.confirmar,
+      campos: [campoEtiquetado(cfg.etiqueta, sel), ack ? el('label', { class: 'sv-etiqueta' }, ack, ' Entiendo que el otro paso desaparece') : null],
+      validar: () => (!sel.value ? 'Elegí un paso.' : ack && !ack.checked ? 'Confirmá que entendés que el otro paso desaparece.' : null),
+      alEnviar: async () => {
+        const r = await llamar('editar', { operaciones: [cfg.op(sel.value)] });
+        if (r && r.mapa && !r.mapa.pasos.some((x) => x.id === S.elegido)) S.elegido = null;
+        dibujarTodo();
+      } });
   }
 
   function selectPasos(excluir, vacio) {
