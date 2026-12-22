@@ -153,3 +153,19 @@ def test_migracion_alcance_idempotente_postgres(base):
     t = ba.crear(c, "P1", tipo="URS", **{**KW, "clave": "nueva"}, alcance={"procesos": ["PR1", "PR2"]})
     assert ba.obtener(c, "P1", t)["alcance"] == {"procesos": ["PR1", "PR2"]}
     c.close()
+
+
+def test_registro_de_fuentes_usadas_idempotente_y_append_only_postgres(base, monkeypatch):
+    from agentes import redactor_fuentes_usadas as rfu
+    monkeypatch.setattr(rfu, "_TABLA_OK", False)
+    c = Pg(base)
+    rfu.crear_tabla(c)
+    rfu.crear_tabla(c)
+    assert rfu.tabla_disponible() is True
+    paquete = {"calificado": True, "procesos": [{"codigo": "PR1", "nombre": "Uno", "rev": 3, "funciones": ["d1:a"]},
+                                                {"codigo": "PR2", "nombre": "Dos", "rev": 4, "funciones": []}]}
+    assert rfu.registrar(c, "P1", "URS", 2, paquete) == 2
+    assert rfu.registrar(c, "P1", "URS", 2, paquete) == 0
+    assert [(f["proceso"], f["proceso_rev"]) for f in rfu.leer(c, "P1", "URS", 2)] == [("PR1", 3), ("PR2", 4)]
+    assert rfu.leer(c, "P1", "URS", 1) is None
+    c.close()

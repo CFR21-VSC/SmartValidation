@@ -144,6 +144,21 @@ def test_borrar_proyecto_deja_cero_filas_de_procesos(ent):
 
 
 
+def test_borrar_el_proyecto_borra_las_fuentes_usadas_de_los_documentos(ent):
+    V = "proj_1900000407_aaaaab"
+    sembrar_proyecto(ent.db, V, "Proyecto aaaaab")
+    c = ent.con()
+    try:
+        c.execute("INSERT INTO redactor_fuentes_usadas (project_id, doc_type, doc_rev, proceso, proceso_rev, huellas_json, funciones_json, creado_en) "
+                  "VALUES (?, 'URS', 1, 'PR1', 1, '{}', '[]', 1.0)", (V,))
+    finally:
+        c.close()
+    assert ent.n("SELECT COUNT(*) FROM redactor_fuentes_usadas WHERE project_id=?", V) == 1
+    r = ent.llamar("sup", "DELETE", f"/api/projects/{V}")
+    assert r.status_code == 200, r.text
+    assert ent.n("SELECT COUNT(*) FROM redactor_fuentes_usadas WHERE project_id=?", V) == 0
+
+
 def test_borrar_un_proyecto_no_revienta_si_la_tabla_del_lector_no_se_creo(ent, monkeypatch):
     import server
     S = "proj_1900000404_dddddd"

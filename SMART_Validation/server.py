@@ -47,6 +47,7 @@ import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 from agentes import mapeador_almacen as _mp_almacen, mapeador_procesos as _mp_procesos, mapeador_asignaciones as _mp_asig, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
 from agentes import redactor_urs_almacen as _rur_almacen  # REDACTORES: almacen de los redactores (nombre historico)
+from agentes import redactor_fuentes_usadas as _rfu  # REDACTORES: registro de las revisiones de cada proceso que uso un documento
 from agentes import redactor_base_rutas as _red_rutas, redactor_base_bloqueo as _red_bloqueo  # REDACTORES: rutas genericas por tipo y bloqueo por proyecto cerrado
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
@@ -444,6 +445,7 @@ def _db_init():
     _mp_procesos.crear_tabla(db)     # MAPEADOR: procesos, areas y version de la lista (migra los mapas existentes a PR1)
     _mp_asig.crear_tabla(db)         # MAPEADOR: pertenencia funcion-proceso (siembra PR1 desde los pasos del mapa)
     _rur_almacen.crear_tablas(db)    # REDACTORES: trabajos, items y libro de reservas (genericos, con tipo)
+    _rfu.crear_tabla(db)             # REDACTORES: fuentes usadas por cada documento (append-only)
     try:
         _rur_almacen.migrar_desde_urs(db)   # copia lo de redactor_urs_* si hubiera (idempotente; antes de recuperar_al_arrancar)
     except Exception as _e_mig:   # una falla de la copia no tira el arranque; nunca se imprime el mensaje (podria traer texto)
@@ -5731,6 +5733,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                                     ("procesos del mapeador", "mapeador_procesos"),                     # MAPEADOR
                                     ("revisiones del mapeador", "mapeador_revisiones"),   # MAPEADOR
                                     ("turnos del mapeador", "mapeador_turnos"),           # MAPEADOR
+                                    ("fuentes usadas por los documentos", "redactor_fuentes_usadas"),   # REDACTORES
                                     ("items de los redactores", "redactor_items"),   # REDACTORES (hijas antes del trabajo)
                                     ("reservas de los redactores", "redactor_reservas"),
                                     ("trabajos de los redactores", "redactor_trabajos"),
@@ -5744,6 +5747,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                         or (tabla == "lector_selecciones" and not _ag_lector_sel.tabla_disponible())
                         or (tabla.startswith("mapeador_") and not _mp_almacen.tabla_disponible())   # MAPEADOR
                         or (tabla == "mapeador_proceso_funciones" and not _mp_asig.tabla_disponible())
+                        or (tabla == "redactor_fuentes_usadas" and not _rfu.tabla_disponible())
                         or (tabla.startswith("redactor_") and not tabla.startswith("redactor_urs_") and not _rur_almacen.tabla_disponible())
                         or (tabla.startswith("redactor_urs_") and not _rur_almacen.legado_disponible())):   # REDACTORES; las viejas solo si existen
                     continue      # el sondeo del arranque dijo que no se creo: un proyecto igual se puede borrar

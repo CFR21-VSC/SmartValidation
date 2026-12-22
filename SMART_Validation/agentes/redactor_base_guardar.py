@@ -12,6 +12,7 @@ import threading
 import weakref
 
 from . import redactor_base_almacen as alm, redactor_base_autoverificar as av, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+from . import redactor_fuentes_usadas as rfu
 
 RAZONES = ("trabajo_no_encontrado", "en_marcha", "no_listo", "ya_guardado", "faltan_confirmaciones", "total_distinto", "urs_cambio",
            "documento_cambio", "urs_aprobado", "documento_aprobado", "desactualizado", "fuentes_cambiaron", "bloqueos_de_coherencia",
@@ -259,6 +260,15 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         return _error(status if isinstance(status, int) and 400 <= status < 600 else 500, "error_escritura")
     for accion_, texto_ in asientos:
         auditar(db, usuario, accion_, pid, texto_)
+    registro_pendiente = False
+    if rfu.tabla_disponible():
+        try:
+            rfu.registrar(db, pid, perfil.documento, int(r["rev"]), paquete)
+        except Exception as e:      # el documento ya esta escrito: se informa y se audita en vez de callarlo
+            registro_pendiente = True
+            print(f"[REDACTOR] no se pudo registrar las fuentes del documento ({type(e).__name__})")
+            auditar(db, usuario, f"{perfil.agente}_fuentes_pendiente", pid,
+                    f"Trabajo {tid}: {perfil.tipo} guardado (rev {r['rev']}) pero no se pudo asentar el registro de fuentes usadas.")
     ids = armado["ids"]
     try:
         alm.marcar_guardado(db, tid, rev=int(r["rev"]), ids=ids)
@@ -273,6 +283,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
               "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera,
               "avisos": _avisos_cruzados(db, perfil, pid, leer_documento)}
+    if registro_pendiente:
+        salida["registro_fuentes_pendiente"] = True
     if aceptada:
         salida["autoverificacion_aceptada"], salida["total_autoverificacion_aceptada"] = aceptada, len(aceptada)
     if avisos:
