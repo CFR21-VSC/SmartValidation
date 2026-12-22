@@ -17,11 +17,11 @@ from . import config, lector_lecturas, versiones
 from .lector_entrada import normalizar_linea
 
 AGENTE = "verificador"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "VERIF-INS-0.1", "VERIF-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "VERIF-INS-0.1", "VERIF-VER-0.2"
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "verificador.sistema.txt")
 
 LOTE_MAX = 15                     # items por llamada
-FUENTES_MAX = 10                  # fuentes citadas por item
+FUENTES_MAX = 20                  # fuentes citadas por item (los items de alcance del HLRA citan hasta 13)
 TEXTO_MAX, FUENTE_MAX = 2000, 8000   # caracteres; mas que eso se rechaza (no se recorta: recortar escondería respaldo)
 FRAGMENTO_MIN, FRAGMENTO_MAX, FRAGMENTOS_MAX = 2, 120, 3
 VEREDICTOS_MODELO = ("sostenido", "parcial", "no_sostenido", "no_juzgable")

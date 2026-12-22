@@ -58,7 +58,7 @@ def lote_n(n):
 @pytest.mark.parametrize("item", [
     {"id": "x1", "texto": "t", "fuentes": ["f"]}, {"id": "i01", "texto": "t", "fuentes": []}, {"id": "i01", "texto": "", "fuentes": ["f"]},
     {"id": "i01", "texto": "t", "fuentes": [""]}, {"id": "i01", "texto": "t", "fuentes": [3]}, {"id": "i01", "texto": "t" * 2001, "fuentes": ["f"]},
-    {"id": "i01", "texto": "t", "fuentes": ["f" * 8001]}, {"id": "i01", "texto": "t", "fuentes": ["f"] * 11}, "no es un dict"])
+    {"id": "i01", "texto": "t", "fuentes": ["f" * 8001]}, {"id": "i01", "texto": "t", "fuentes": ["f"] * 21}, "no es un dict"])
 def test_items_mal_formados_se_rechazan_sin_copiar_su_texto(item):
     with pytest.raises(ValueError) as e:
         vi.armar_lote([item])
