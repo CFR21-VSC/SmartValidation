@@ -210,6 +210,7 @@ def trabajador(S) -> Trabajador:
                 lambda db, pid, tipo, alcance=None: leer_fuentes(S, db, pid, tipo, alcance),
                 lambda db, pid: bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"]),
                 tipo_habilitado=lambda tipo: habilitado(S, tipo),
+                verificacion_habilitada=lambda tipo: _verificacion_del_tipo(S, tipo),
                 tomar_lugar=lambda: S._lector_modelo_tomar(llec.max_simultaneas() or llec.MAX_SIMULTANEAS_DEFECTO),
                 soltar_lugar=S._lector_modelo_soltar)
         return _trabajador
@@ -218,6 +219,13 @@ def trabajador(S) -> Trabajador:
 def habilitado(S, tipo="URS") -> bool:
     """Interruptor del tipo (REDACTORES_HABILITADOS manda; REDACTOR_URS_HABILITADO solo si no hay lista) y tablas creadas."""
     return bool(config.redactor_habilitado(S.config._IS_PROD, tipo) and alm.tabla_disponible())
+
+
+def _verificacion_del_tipo(S, tipo) -> bool:
+    try:
+        return habilitada_verificacion(S, redactor_perfiles.perfil_de(tipo))
+    except KeyError:
+        return False
 
 
 def habilitada_verificacion(S, perfil) -> bool:
@@ -264,7 +272,7 @@ def resumen(t: dict) -> dict:
     prog = [{"tanda": p.get("tanda"), "resultado": p.get("resultado"), "requisitos": p.get("requisitos", 0),
              "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
              "sin_aceptados": bool(p.get("sin_aceptados"))}
-            for p in t["progreso"]]
+            for p in t["progreso"] if p.get("tanda") != "VERIF"]      # la fase de verificacion la muestra la seccion `verificacion`
     return {"id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
             "cancelando": bool(t["cancelar"]) and t["estado"] == "en_curso",
             "tandas_total": t["tandas_total"], "tandas_hechas": t["tandas_hechas"], "gastado_usd": t["gastado_usd"],

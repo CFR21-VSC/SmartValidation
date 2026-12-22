@@ -8,18 +8,13 @@ Lo que se le muestra al verificador es lo mismo que midio el banco de medicion: 
 proceso, la descripcion de la brecha); de cada fuente que el item cita, el nombre del item del manual con su detalle y sus citas
 (o el valor de la ficha, o la descripcion del sistema). Solo las fuentes que el item cita, ninguna otra.
 """
-import hashlib
-
-from . import redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
+from . import redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
 from .redactor_base_perfil import Verificacion
 
 AGENTE = "HLRA"
 CLASES = ("alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha")      # estrategia y conclusion las arma el codigo
 TIPICO = 20                                                  # items verificados en un HLRA corriente (para el estimado)
 MAXIMO = sum(n for c, n in mod.TOPES.items() if c in CLASES)   # tope de items verificables de un HLRA (para el techo)
-# Causas extra de un item sin verificar que no son del nucleo (viven en `_verif.c`, el nucleo no cambia).
-CAUSAS_EXTRA = ("lote_invalido", "apagado")
-CAUSAS_REINTENTABLES = ("tope", "error_proveedor", "respuesta_invalida", "apagado")   # las que «Verificar lo pendiente» vuelve a intentar
 
 
 def texto_de_verificacion(fila: dict) -> str:
@@ -33,7 +28,7 @@ def texto_visto(fila: dict) -> str:
 
 
 def hash_texto(visto: str) -> str:
-    return hashlib.sha256(visto.encode("utf-8")).hexdigest()[:16]
+    return alm.huella_texto_visto(visto)
 
 
 def _texto_de_origen(o, paquete: dict) -> str | None:

@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from . import bitacora, lector_lecturas, redactor_base_almacen as alm, redactor_perfiles
+from . import bitacora, config, lector_lecturas, redactor_base_almacen as alm, redactor_perfiles, verificador_items as vi
 from . import redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_con_reserva, transaccion_proyecto
 
@@ -36,11 +36,16 @@ def unir_vinculos(vincular, vinculos, otras, actualizar):
 
 class Trabajador:
     def __init__(self, get_db, release_db, crear_proveedor, auditar, leer_fuentes, consentimiento_vigente, *, perfiles_de=None,
-                 tipo_habilitado=None, espera_s: float = 300.0, tomar_lugar=None, soltar_lugar=None, espera_lugar_s: float = 0.5):
+                 tipo_habilitado=None, espera_s: float = 300.0, tomar_lugar=None, soltar_lugar=None, espera_lugar_s: float = 0.5,
+                 verificar_lote=None, armar_lote=None, verificacion_habilitada=None):
         self._get_db, self._release_db, self._crear_proveedor, self._auditar = get_db, release_db, crear_proveedor, auditar
         self._leer_fuentes, self._consentimiento = leer_fuentes, consentimiento_vigente      # leer_fuentes(db, pid, tipo)
         self._perfiles_de = perfiles_de or redactor_perfiles.perfil_de
         self._tipo_habilitado = tipo_habilitado or (lambda tipo: True)
+        # Segunda lectura de los items (solo los trabajos creados con ella y los tipos que la declaran). Sin el interruptor, apagada.
+        self._verificar_lote = verificar_lote or vi.verificar_lote
+        self._armar_lote = armar_lote or vi.armar_lote
+        self._verificacion_habilitada = verificacion_habilitada or (lambda tipo: False)
         self._espera_s = espera_s
         self._tomar_lugar = tomar_lugar or (lambda: True)       # lugar entre las llamadas simultaneas al modelo del servidor
         self._soltar_lugar = soltar_lugar or (lambda: None)
@@ -251,7 +256,9 @@ class Trabajador:
 
         final, error = None, None
         cola = list(pendientes)
-        repescado = any(str(t["id"]).startswith("R") for t in trabajo["plan"])      # la repesca se hace una sola vez por trabajo
+        quiere_verificar = self._quiere_verificar(trabajo, perfil)
+        # la repesca se hace una sola vez por trabajo; una pasada que solo verifica (todas las tandas hechas) no vuelve a pedir redaccion
+        repescado = any(str(t["id"]).startswith("R") for t in trabajo["plan"]) or (quiere_verificar and not pendientes)
         while True:
             if not cola:
                 if repescado or final is not None:
@@ -372,6 +379,14 @@ class Trabajador:
                     final, error = ("parcial" if hechas else "error"), cod
                 break
 
+        if final is None and quiere_verificar:
+            # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
+            # los items `sin_verificar` con su causa; no degradan el trabajo (continuar volveria a pagar redaccion).
+            gastado, info = self._verificar(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
+            if info["perdido"]:
+                return "perdido"
+            if info["cancelado"]:
+                final = "cancelado"
         db = self._get_db()
         sit = alm.situacion(db, tid, self._duenio)
         if sit == "perdido":
@@ -386,6 +401,202 @@ class Trabajador:
                   f"Trabajo {tid}: {final}{f' (motivo: {error})' if error else ''}. Tandas {len(hechas)}/{trabajo['tandas_total']}, "
                   f"descartados {sum(descartados.values())}, costo USD {gastado}.")
         return final
+
+    # ── segunda lectura ───────────────────────────────────────────────────
+    @staticmethod
+    def _quiere_verificar(trabajo, perfil) -> bool:
+        """El trabajo decide al crearse si verifica (`versiones.verificador`); sin eso o sin la declaracion del tipo, nada cambia."""
+        return getattr(perfil, "verificacion", None) is not None and bool((trabajo.get("versiones") or {}).get("verificador"))
+
+    def _verificar(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+        """Segunda lectura de los items propuestos que todavia no tienen veredicto, en lotes de hasta 15. Cada lote usa la reserva y el cierre
+        del libro como una tanda (clave `<trabajo>:V<n>:<k>`). Devuelve (gastado, info); info: perdido, cancelado, lotes, costo_usd,
+        veredictos {veredicto: n} y causas {causa: n}. Nunca imprime ni audita texto: solo ids, conteos y codigos."""
+        tid, pid, tipo = trabajo["id"], trabajo["project_id"], trabajo["tipo"]
+        ver = perfil.verificacion
+        info = {"perdido": False, "cancelado": False, "lotes": 0, "costo_usd": 0.0, "veredictos": {}, "causas": {}}
+        modelo_v = config.modelo_de(vi.AGENTE)
+        db = self._get_db()
+        fuentes = self._fuentes_de(db, pid, tipo, trabajo.get("alcance"))
+        filas = alm.filas_de(db, tid)
+        pendientes = alm.filas_por_verificar(filas, ver.clases)
+        if not pendientes:
+            return gastado, info
+        listos, resultados = [], {}
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            entradas = [{"fila_id": f["id"], "texto": f["texto"], "fuentes": []} for f in pendientes]
+            por_fila = {e["fila_id"]: e for e in entradas}
+            cambiaron = True
+        else:
+            entradas = ver.items(pendientes, fuentes["paquete"])
+            por_fila = {e["fila_id"]: e for e in entradas}
+            cambiaron = False
+
+        def sin_verificar(entrada, causa):
+            resultados[entrada["fila_id"]] = {"v": "sin_verificar", "m": "ninguno", "f": [], "c": causa, "vv": alm.VERSION_VERIFICADOR,
+                                              "th": alm.huella_texto_visto(vi._san(entrada["texto"]))}
+            info["causas"][causa] = info["causas"].get(causa, 0) + 1
+
+        for f in pendientes:        # lo que no se puede armar (sin fuentes, texto o fuente demasiado largos) queda sin verificar, a la vista
+            e = por_fila.get(f["id"])
+            if e is None:
+                continue
+            if cambiaron:
+                sin_verificar(e, "fuentes_cambiaron")
+                continue
+            try:
+                self._armar_lote([{"id": "i01", "texto": e["texto"], "fuentes": e["fuentes"]}])
+                listos.append(e)
+            except ValueError:
+                sin_verificar(e, "lote_invalido")
+
+        def guardar(parcial) -> bool:
+            return not parcial or alm.guardar_veredictos(self._get_db(), perfil, tid, pid, parcial, self._duenio)
+
+        def resto(causa):
+            for e in listos[consumidos:]:
+                sin_verificar(e, causa)
+
+        consumidos, n = 0, 0
+        while consumidos < len(listos):
+            pedazo = listos[consumidos:consumidos + vi.LOTE_MAX]
+            n += 1
+            lote = self._armar_lote([{"id": f"i{k:02d}", "texto": e["texto"], "fuentes": e["fuentes"]} for k, e in enumerate(pedazo, 1)])
+            db = self._get_db()
+            sit = alm.situacion(db, tid, self._duenio)
+            if sit == "perdido":
+                info["perdido"] = True
+                break
+            if sit == "cancelar":
+                info["cancelado"] = True
+                break
+            if not self._verificacion_habilitada(tipo):
+                resto("apagado")
+                break
+            if not self._consentimiento(db, pid):
+                resto("sin_consentimiento")
+                break
+            fr = self._fuentes_de(db, pid, tipo, trabajo.get("alcance"))
+            if not fr.get("ok") or fu.huella_paquete(fr["paquete"]) != trabajo["huella_fuentes"]:
+                resto("fuentes_cambiaron")
+                break
+            reserva = lector_lecturas.techo_usd(vi.AGENTE, modelo_v, len(lote["mensaje"]))
+            if gastado + reserva > techo:
+                resto("tope")
+                break
+            lugar = self._lugar(tid)
+            if lugar in ("perdido", "parar"):
+                info["perdido"] = True
+                break
+            if lugar == "cancelar":
+                info["cancelado"] = True
+                break
+            if not self._consentimiento(self._get_db(), pid):
+                self._soltar_lugar()
+                resto("sin_consentimiento")
+                break
+            tope = lector_lecturas.tope_usd()
+            barridas = []
+            try:
+                if tope is None:
+                    raise lector_lecturas.ErrorLectura("tope_mal_configurado", "tope", estado=503)
+                k = alm.reservas_de_tanda(db, pid, tid, f"V{n}") + 1
+                reserva_id = transaccion_proyecto(db, pid, lambda d: alm.reservar(
+                    d, pid, tid, clave=f"{tid}:V{n}:{k}", reserva_usd=reserva, tope=tope, usuario=alm.usuario_de(trabajo), barridas=barridas))
+            except lector_lecturas.ErrorLectura as e:
+                self._soltar_lugar()
+                if e.razon == "sin_acceso":
+                    info["perdido"] = True      # el proyecto se borro: las filas se fueron con el
+                    break
+                resto("tope" if e.razon == "tope_proyecto" else "sin_reserva")
+                break
+            except alm.ErrorRedactor:
+                self._soltar_lugar()
+                resto("sin_reserva")
+                break
+            except BaseException:
+                self._soltar_lugar()
+                raise
+            self._barridas(trabajo, perfil, barridas)
+            self._release_db()
+            try:
+                try:
+                    res = self._verificar_lote(lote, _ProveedorLatido(prov, lambda: self._latir(tid, reserva_id)), modelo=modelo_v, tope_usd=reserva)
+                finally:
+                    self._soltar_lugar()
+            except Exception:
+                # el verificador no tendria que lanzar: si lo hace, el lote se cobra con la reserva y queda sin verificar (falla cerrada)
+                self._cerrar_libro(trabajo, perfil, self._get_db(), reserva_id, False, reserva, reserva)
+                gastado = round(gastado + reserva, 6)
+                info["costo_usd"] += reserva
+                resto("error_proveedor")
+                break
+            db = self._get_db()
+            ok = res["resultado"] == "verificado"
+            costo = float(res["uso"].get("costo_usd") or 0.0)
+            cod = (res.get("error") or {}).get("codigo") or "otro"
+            if not ok:
+                costo = costo_con_reserva(costo, res["resultado"], cod, reserva)      # sin uso informado no se da por gratis
+            lote_res = {}
+            for it, r in zip(pedazo, res["items"]):
+                visto = next(x["texto_visto"] for x in lote["items"] if x["id"] == r["id"])
+                lote_res[it["fila_id"]] = {"v": r["veredicto"], "m": r["motivo"], "f": r["fragmentos"], "c": r["causa"], "vv": alm.VERSION_VERIFICADOR,
+                                           "th": alm.huella_texto_visto(visto)}
+                v = r["veredicto"]
+                info["veredictos"][v] = info["veredictos"].get(v, 0) + 1
+                if r["causa"]:
+                    info["causas"][r["causa"]] = info["causas"].get(r["causa"], 0) + 1
+            corrida = self._registrar_verificacion(db, perfil, trabajo, n, lote, res, lote_res, [e["fila_id"] for e in pedazo], costo)
+            self._cerrar_libro(trabajo, perfil, db, reserva_id, ok, costo, reserva, corrida)
+            gastado = round(gastado + costo, 6)
+            info["costo_usd"] = round(info["costo_usd"] + costo, 6)
+            info["lotes"] += 1
+            consumidos += len(pedazo)
+            if not guardar(lote_res) or not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso,
+                                                                descartados=descartados, duenio=self._duenio):
+                info["perdido"] = True
+                break
+            if res["resultado"] == "error_proveedor":
+                resto("error_proveedor")        # un fallo del proveedor corta la fase: no se sigue pagando contra un servicio caido
+                break
+        if info["perdido"]:
+            return gastado, info
+        if not guardar(resultados):      # lo que quedo sin verificar (y su causa) se anota; lo cancelado queda sin veredicto
+            info["perdido"] = True
+            return gastado, info
+        if info["lotes"] or resultados:
+            sinv = sum(info["causas"].values())
+            progreso.append({"tanda": "VERIF", "resultado": "verificado" if not sinv else "parcial", "lotes": info["lotes"],
+                             "costo_usd": round(info["costo_usd"], 6), "causas": dict(sorted(info["causas"].items()))})
+            if not alm.guardar_avance(self._get_db(), tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso,
+                                      descartados=descartados, duenio=self._duenio):
+                info["perdido"] = True
+                return gastado, info
+            v = info["veredictos"]
+            self._aud(trabajo, perfil, "verificacion",
+                      f"Trabajo {tid}: segunda lectura de {len(pendientes)} item(s) en {info['lotes']} lote(s): sostenido {v.get('sostenido', 0)}, "
+                      f"parcial {v.get('parcial', 0)}, no sostenido {v.get('no_sostenido', 0)}, sin verificar {sum(info['causas'].values())}"
+                      f"{' (causas: ' + ', '.join(f'{c} {k}' for c, k in sorted(info['causas'].items())) + ')' if info['causas'] else ''}, "
+                      f"costo USD {round(info['costo_usd'], 6)}.")
+        return gastado, info
+
+    def _registrar_verificacion(self, db, perfil, trabajo, n, lote, res, lote_res, fila_ids, costo):
+        """Una corrida por lote en la bitacora (agente `verificador`): la entrada va como huella y largo; la salida lleva solo ids de fila,
+        veredicto, motivo, desplazamientos y causa. Nunca el texto de un item, de un fragmento ni de una fuente."""
+        uso = dict(res["uso"])
+        uso["costo_usd"] = costo
+        registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None, "lote": n,
+                    "items": [{"id": i, **{k: lote_res[i][k] for k in ("v", "m", "f", "c")}} for i in fila_ids]}
+        try:
+            return bitacora.registrar(db, agente=vi.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),
+                                      entrada=lote["mensaje"], salida=registro)
+        except Exception as e:
+            print(f"[REDACTOR] No se pudo registrar la corrida: {type(e).__name__}")
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            return None
 
     def _registrar_corrida(self, db, perfil, trabajo, tanda, mensaje: str, res: dict, costo: float):
         """Una corrida por tanda en la bitacora: huella y tamano de la entrada, resultado y uso; nunca el texto de los items."""

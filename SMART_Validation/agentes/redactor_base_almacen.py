@@ -691,8 +691,17 @@ def _verificar_campos_editados(perfil, campos):
 # `_pregunta`: {"inf": True (brecha inferida), "resp": si|no|no_se, "por", "en"}. Nada de esto lleva texto de items ni de fuentes.
 RESPUESTAS = ("si", "no", "no_se")
 SALIDAS_VERIFICACION = ("confirmar_fuente", "guardar_igual", "quitar")
-CAUSAS_SIN_VERIFICAR = tuple(vi.CAUSAS) + ("lote_invalido", "apagado")
+# Causas extra de un item sin verificar que no son del nucleo del verificador (viven en `_verif.c`; el nucleo no cambia).
+CAUSAS_EXTRA = ("lote_invalido", "apagado", "sin_consentimiento", "fuentes_cambiaron", "sin_reserva")
+CAUSAS_SIN_VERIFICAR = tuple(vi.CAUSAS) + CAUSAS_EXTRA
+CAUSAS_REINTENTABLES = ("tope", "error_proveedor", "respuesta_invalida", "apagado", "sin_consentimiento", "fuentes_cambiaron", "sin_reserva")
+VERSION_VERIFICADOR = f"{vi.VERSION_INSTRUCCIONES}/{vi.VERSION_VERIFICACION}"
 _RE_HUELLA = re.compile(r"[0-9a-f]{16}", re.ASCII)
+
+
+def huella_texto_visto(visto: str) -> str:
+    """Huella corta del texto tal como lo vio el verificador (saneado): dice si el texto de un item cambio despues de verificarlo."""
+    return hashlib.sha256(visto.encode("utf-8")).hexdigest()[:16]
 
 
 def _verif_de(c) -> dict:
@@ -760,13 +769,12 @@ def _veredicto_limpio(r) -> dict:
 def filas_por_verificar(filas: list, clases: tuple) -> list:
     """Las filas que la segunda lectura todavia tiene que mirar: propuestas, de una clase verificable y sin veredicto (o con uno
     `sin_verificar` por una causa que vale la pena reintentar y sin decision)."""
-    reintentables = ("tope", "error_proveedor", "respuesta_invalida", "apagado")
     out = []
     for f in filas:
         if f["estado"] != "propuesto" or f["clase"] not in clases:
             continue
         v = _verif_de(f["confirmado"])
-        if not v or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in reintentables):
+        if not v or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in CAUSAS_REINTENTABLES):
             out.append(f)
     return out
 

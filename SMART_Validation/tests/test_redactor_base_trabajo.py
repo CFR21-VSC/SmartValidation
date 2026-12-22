@@ -14,7 +14,8 @@ from agentes import bitacora, lector_documentos, lector_lecturas, mapeador_almac
 from agentes import redactor_perfiles, redactor_urs_fuentes as fu  # noqa: E402
 from agentes.proveedor import ProveedorSimulado  # noqa: E402
 from agentes.redactor_base_trabajo import Trabajador  # noqa: E402
-from _redactor_perfil_prueba import MARCA, PAQUETE, PERFIL, PLAN, registrar_agente_de_prueba, salida  # noqa: E402
+from _redactor_perfil_prueba import (MARCA, PAQUETE, PERFIL, PERFIL_VERIF, PLAN, registrar_agente_de_prueba, salida, sostenido,  # noqa: E402
+                                     verificacion)
 from test_agentes_filas_dict import DbDict  # noqa: E402
 
 MODELO = "claude-sonnet-5-5"
@@ -26,7 +27,7 @@ def _agente(monkeypatch):
 
 
 class Mundo:
-    def __init__(self, ruta, guion, *, consentimiento=None, tipo_habilitado=None, perfiles_de="prueba", proyectos=("P1", "P2")):
+    def __init__(self, ruta, guion, *, consentimiento=None, tipo_habilitado=None, perfiles_de="prueba", proyectos=("P1", "P2"), **extra):
         self.con = sqlite3.connect(ruta, timeout=30, isolation_level=None)
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys = ON")
@@ -45,11 +46,12 @@ class Mundo:
                             lambda db, u, accion, pid, texto: self.eventos.append((accion, pid, texto)) or True,
                             lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": PAQUETE},
                             lambda db, pid: self.consentimiento.pop(0) if self.consentimiento else True,
-                            tipo_habilitado=tipo_habilitado, **kw)
+                            tipo_habilitado=tipo_habilitado, **kw, **extra)
 
-    def crear(self, tipo="HLRA", proyecto="P1", clave=None, plan=None, techo=5.0):
+    def crear(self, tipo="HLRA", proyecto="P1", clave=None, plan=None, techo=5.0, verifica=False):
+        versiones = {**PERFIL.versiones_vigentes(), **({"verificador": {"instrucciones": "x"}} if verifica else {})}
         self.tid = ba.crear(self.db, proyecto, tipo=tipo, clave=clave or f"c{tipo}{proyecto}", huella_fuentes=fu.huella_paquete(PAQUETE),
-                            modo="nuevo", base_rev=None, modelo=MODELO, versiones=PERFIL.versiones_vigentes(), plan=plan or PLAN,
+                            modo="nuevo", base_rev=None, modelo=MODELO, versiones=versiones, plan=plan or PLAN,
                             estimado_usd=0.1, techo_usd=techo, usuario="adm")
         return self.tid
 
@@ -189,3 +191,209 @@ def test_el_maximo_confirmado_se_redondea_hacia_arriba():
     bruto = sum(lector_lecturas.costos(PERFIL.agente, MODELO, len(PERFIL.mensaje_usuario(t, PAQUETE)))["techo_usd"] for t in PLAN)
     assert e["techo_usd"] >= bruto - 1e-9 and e["techo_usd"] - bruto < 0.0001 + 1e-9 and e["maximo_usd"] == e["techo_usd"]
     assert bm.estimar_generico(PERFIL, PAQUETE, PLAN, MODELO, saldo_usd=0.0)["maximo_usd"] == 0.0
+
+
+# ── Segunda lectura (fase de verificacion despues de las tandas) ──────────────────────────────────────────────────────────────
+
+import dataclasses  # noqa: E402
+
+from agentes import gasto_proyecto  # noqa: E402
+
+DOS = ("Funcion critica numero uno de prueba", "Funcion critica numero dos de prueba")
+
+
+def mundo_v(tmp, guion, *, habilitada=lambda tipo: True, perfil=PERFIL_VERIF, **kw):
+    return Mundo(tmp, guion, perfiles_de=lambda t: perfil, verificacion_habilitada=habilitada, **kw)
+
+
+def verifs(m):
+    return {f["texto"]: f["confirmado"].get("_verif") for f in ba.filas_de(m.db, m.tid)}
+
+
+def test_verifica_despues_de_las_tandas_y_cierra_reserva(tmp):
+    m = mundo_v(tmp, [salida(DOS), verificacion(("i01", "sostenido", "ninguno", ()), ("i02", "parcial", "valor_distinto", ("numero dos",)))])
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    assert m.prov.llamadas == 2 and "<lote>" in m.prov.usuarios[1] and DOS[0] in m.prov.usuarios[1]
+    assert m.prov.sistemas[1].startswith("Sos") or m.prov.sistemas[1] != m.prov.sistemas[0]          # otra instruccion: la del verificador
+    v = verifs(m)
+    assert v[DOS[0]]["v"] == "sostenido" and v[DOS[1]]["v"] == "parcial" and v[DOS[1]]["f"] == [[DOS[1].index("numero dos"), DOS[1].index("numero dos") + 10]]
+    assert len(v[DOS[1]]["th"]) == 16 and v[DOS[1]]["vv"] == ba.VERSION_VERIFICADOR
+    claves = sorted(r["clave"].split(":", 1)[1] for r in m.con.execute("SELECT clave FROM redactor_reservas").fetchall())
+    assert claves == ["T01:1", "V1:1"]
+    assert {r["estado"] for r in m.con.execute("SELECT estado FROM redactor_reservas").fetchall()} == {"lista"}
+    assert ba.reservas_abiertas(m.db, "P1", m.tid) == []
+    t = ba.obtener(m.db, "P1", m.tid)
+    assert t["estado"] == "listo" and t["tandas_hechas"] == 1 and t["progreso"][-1]["tanda"] == "VERIF" and t["progreso"][-1]["resultado"] == "verificado"
+    assert t["progreso"][-1]["lotes"] == 1 and t["progreso"][-1]["causas"] == {}
+    assert [e[0] for e in m.eventos] == ["redactor_hlra_marcha", "redactor_hlra_verificacion", "redactor_hlra_fin"]
+    assert m.con.execute("SELECT COUNT(*) AS n FROM agent_runs WHERE agente = 'verificador'").fetchone()["n"] == 1
+    assert ba.resumen_verificacion(ba.filas_de(m.db, m.tid))["parcial"] == 1
+
+
+def test_un_no_sostenido_se_descarta_y_la_fase_no_toca_lo_demas(tmp):
+    m = mundo_v(tmp, [salida(DOS), verificacion(("i01", "no_sostenido", "contradice_la_fuente", ()), ("i02", "sostenido", "ninguno", ()))])
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    por = {f["texto"]: f for f in ba.filas_de(m.db, m.tid)}
+    assert por[DOS[0]]["estado"] == "descartado" and por[DOS[0]]["decidido_por"] == "segunda_lectura" and por[DOS[1]]["estado"] == "propuesto"
+
+
+def test_gasto_total_suma_la_verificacion(tmp):
+    m = mundo_v(tmp, [salida(DOS), sostenido("i01", "i02")])
+    m.t.ejecutar(m.en_curso(verifica=True))
+    t = ba.obtener(m.db, "P1", m.tid)
+    runs = m.con.execute("SELECT agente, costo_usd FROM agent_runs ORDER BY agente").fetchall()
+    assert [r["agente"] for r in runs] == ["redactor_hlra", "verificador"] and all(r["costo_usd"] > 0 for r in runs)
+    assert t["gastado_usd"] == pytest.approx(sum(r["costo_usd"] for r in runs))
+    assert gasto_proyecto.gasto_total(m.db, "P1")["gastado_usd"] == pytest.approx(t["gastado_usd"])      # nada se cuenta dos veces
+    assert gasto_proyecto.gasto_total(m.db, "P1")["reservado_usd"] == 0
+
+
+def test_tope_deja_sin_verificar_y_trabajo_listo(tmp):
+    reserva = _reserva_de_la_tanda()
+    m = mundo_v(tmp, [salida(DOS)])
+    assert m.t.ejecutar(m.en_curso(verifica=True, techo=reserva)) == "listo"          # entra la redaccion y no la verificacion
+    assert m.prov.llamadas == 1 and m.n("redactor_reservas") == 1
+    v = verifs(m)
+    assert {x["v"] for x in v.values()} == {"sin_verificar"} and {x["c"] for x in v.values()} == {"tope"}
+    t = ba.obtener(m.db, "P1", m.tid)
+    assert t["estado"] == "listo" and t["error_codigo"] is None and t["progreso"][-1]["causas"] == {"tope": 2} and t["progreso"][-1]["resultado"] == "parcial"
+    assert ba.resumen_verificacion(ba.filas_de(m.db, m.tid))["sin_verificar"] == 2
+
+
+def test_error_proveedor_cobra_reserva_y_sin_verificar(tmp):
+    m = mundo_v(tmp, [salida(DOS), {"_error": "conexion"}])
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    r = m.con.execute("SELECT estado, reserva_usd, costo_usd FROM redactor_reservas WHERE clave LIKE '%:V1:%'").fetchone()
+    assert r["estado"] == "fallida" and r["costo_usd"] == pytest.approx(r["reserva_usd"])        # sin uso informado: se cobra la reserva
+    assert {x["c"] for x in verifs(m).values()} == {"error_proveedor"}
+    assert ba.reservas_abiertas(m.db, "P1", m.tid) == []
+    assert ba.obtener(m.db, "P1", m.tid)["gastado_usd"] > r["reserva_usd"]
+
+
+def test_un_error_del_proveedor_corta_la_fase_sin_seguir_pagando(tmp):
+    textos = tuple(f"Funcion critica numero {k} de prueba" for k in range(1, 17))      # dos lotes
+    m = mundo_v(tmp, [salida(textos), {"_error": "conexion"}])
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo" and m.prov.llamadas == 2
+    assert {x["c"] for x in verifs(m).values()} == {"error_proveedor"} and len(verifs(m)) == 16
+
+
+def test_respuesta_invalida_un_reintento_y_sin_verificar(tmp):
+    m = mundo_v(tmp, [salida(DOS), "esto no es json", "tampoco"])
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    assert m.prov.llamadas == 3                                 # redaccion + verificacion + UN reintento
+    assert {x["c"] for x in verifs(m).values()} == {"respuesta_invalida"} and all(x["v"] == "sin_verificar" for x in verifs(m).values())
+
+
+def test_un_item_sin_fuentes_o_demasiado_largo_queda_sin_verificar_a_la_vista(tmp):
+    import agentes.redactor_base_perfil as bp
+    largo = "Funcion " + "x" * 2100
+
+    def items(filas, paquete):
+        return [{"fila_id": f["id"], "texto": f["texto"], "fuentes": [] if "numero uno" in f["texto"] else ["Fuente de prueba"]} for f in filas]
+    perfil = dataclasses.replace(PERFIL_VERIF, verificacion=bp.Verificacion(agente="HLRA", clases=("funcion",), items=items))
+    m = mundo_v(tmp, [salida((DOS[0], DOS[1], largo)), sostenido("i01")], perfil=perfil)
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    v = verifs(m)
+    assert v[DOS[0]]["c"] == "lote_invalido" and v[largo]["c"] == "lote_invalido" and v[DOS[1]]["v"] == "sostenido"
+    assert m.prov.llamadas == 2
+
+
+def test_interruptor_apagado_a_mitad_marca_apagado(tmp):
+    m = mundo_v(tmp, [salida(DOS)], habilitada=lambda tipo: False)
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    assert m.prov.llamadas == 1 and m.n("redactor_reservas") == 1
+    assert {x["c"] for x in verifs(m).values()} == {"apagado"} and all(x["v"] != "sostenido" for x in verifs(m).values())
+
+
+def test_interruptor_apagado_deja_todo_igual_que_antes(tmp):
+    """Sin la clave `verificador` del trabajo (o con el tipo sin declaracion) la ejecucion es la de siempre."""
+    m = mundo_v(tmp, [salida(DOS)])
+    assert m.t.ejecutar(m.en_curso(verifica=False)) == "listo"
+    assert m.prov.llamadas == 1 and all(f["confirmado"] == {} for f in ba.filas_de(m.db, m.tid))
+    assert [e[0] for e in m.eventos] == ["redactor_hlra_marcha", "redactor_hlra_fin"] and all(p["tanda"] != "VERIF" for p in ba.obtener(m.db, "P1", m.tid)["progreso"])
+    m2 = Mundo(str(tmp) + "2", [salida(DOS)], verificacion_habilitada=lambda tipo: True)       # el perfil de prueba no declara verificacion
+    assert m2.t.ejecutar(m2.en_curso(verifica=True)) == "listo" and m2.prov.llamadas == 1
+    assert all(f["confirmado"] == {} for f in ba.filas_de(m2.db, m2.tid))
+    m3 = Mundo(str(tmp) + "3", [salida(DOS)], perfiles_de=lambda t: PERFIL_VERIF)            # el interruptor por defecto del trabajador esta apagado
+    assert m3.t.ejecutar(m3.en_curso(verifica=True)) == "listo" and m3.prov.llamadas == 1
+    assert {x["c"] for x in verifs(m3).values()} == {"apagado"}
+
+
+def test_no_repesca_en_pasada_solo_verificar(tmp):
+    llamadas = []
+    perfil = dataclasses.replace(PERFIL_VERIF, repesca=lambda filas, paquete, tandas: llamadas.append(1) or [])
+    reserva = _reserva_de_la_tanda()
+    m = mundo_v(tmp, [salida(DOS), sostenido("i01", "i02")], perfil=perfil)
+    tid = m.crear(verifica=True, techo=reserva)           # solo entra la redaccion: la verificacion queda sin hacer
+    t = ba.tomar_siguiente(m.db, m.t._duenio)
+    assert m.t.ejecutar(t) == "listo" and len(llamadas) == 1 and m.prov.llamadas == 1
+    assert {x["c"] for x in verifs(m).values()} == {"tope"}
+    # «verificar lo pendiente»: reencola desde listo con un maximo mayor; solo verifica (ni repesca ni redaccion)
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
+    assert m.t.procesar_cola() == 1
+    assert len(llamadas) == 1 and m.prov.llamadas == 2 and "<lote>" in m.prov.usuarios[1]
+    v = verifs(m)
+    assert {x["v"] for x in v.values()} == {"sostenido"} and all("c" not in x for x in v.values())
+    t = ba.obtener(m.db, "P1", tid)
+    assert t["estado"] == "listo" and t["tandas_hechas"] == 1 and [p["tanda"] for p in t["progreso"]] == ["T01", "VERIF", "VERIF"]
+    assert len(ba.filas_de(m.db, tid)) == 2                          # no se duplico nada
+
+
+def test_una_pasada_de_verificar_no_vuelve_a_verificar_lo_ya_verificado(tmp):
+    m = mundo_v(tmp, [salida(DOS), sostenido("i01", "i02")])
+    tid = m.crear(verifica=True)
+    assert m.t.ejecutar(ba.tomar_siguiente(m.db, m.t._duenio)) == "listo"
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
+    assert m.t.procesar_cola() == 1 and m.prov.llamadas == 2          # nada pendiente: no llama
+
+
+def test_cancelar_entre_lotes_deja_pendientes(tmp):
+    textos = tuple(f"Funcion critica numero {k} de prueba" for k in range(1, 17))      # 15 + 1
+    m = mundo_v(tmp, [salida(textos), sostenido(*[f"i{k:02d}" for k in range(1, 16)]), sostenido("i01")])
+    tid = m.crear(verifica=True)
+    original = m.t._verificar_lote
+
+    def cancelando(lote, prov, **kw):
+        r = original(lote, prov, **kw)
+        ba.pedir_cancelacion(m.db, "P1", tid)           # la persona cancela mientras corre el primer lote
+        return r
+    m.t._verificar_lote = cancelando
+    assert m.t.ejecutar(ba.tomar_siguiente(m.db, m.t._duenio)) == "cancelado"
+    assert m.prov.llamadas == 2                          # redaccion + un solo lote
+    v = verifs(m)
+    assert sum(1 for x in v.values() if x) == 15 and sum(1 for x in v.values() if x is None) == 1      # el que falto queda sin veredicto
+    assert ba.reservas_abiertas(m.db, "P1", tid) == []
+
+
+@pytest.mark.parametrize("secuencia", [[True, True, False], [True, True, True, False]])      # antes de pedir lugar y despues de tenerlo
+def test_consentimiento_retirado_corta_la_verificacion(tmp, secuencia):
+    m = mundo_v(tmp, [salida(DOS)], consentimiento=secuencia)
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo" and m.prov.llamadas == 1
+    assert {x["c"] for x in verifs(m).values()} == {"sin_consentimiento"}
+
+
+def test_el_tope_del_proyecto_al_reservar_deja_sin_verificar(tmp, monkeypatch):
+    m = mundo_v(tmp, [salida(DOS), sostenido("i01", "i02")])
+    tid = m.crear(verifica=True)
+    original, llamadas = lector_lecturas.tope_usd, []
+    monkeypatch.setattr(lector_lecturas, "tope_usd", lambda: original() if not llamadas.append(1) and len(llamadas) == 1 else 1e-7)      # alcanza para redactar, no para verificar
+    assert m.t.ejecutar(ba.tomar_siguiente(m.db, m.t._duenio)) == "listo" and m.prov.llamadas == 1
+    assert {x["c"] for x in verifs(m).values()} == {"tope"}
+    assert ba.reservas_abiertas(m.db, "P1", tid) == [] and m.n("redactor_reservas") == 1
+
+
+def test_sin_texto_libre_en_la_segunda_lectura(tmp, capsys):
+    perfil = dataclasses.replace(PERFIL_VERIF, verificacion=dataclasses.replace(
+        PERFIL_VERIF.verificacion, items=lambda filas, paquete: [{"fila_id": f["id"], "texto": f["texto"], "fuentes": [f"FUENTE con {MARCA}"]} for f in filas]))
+    m = mundo_v(tmp, [salida((f"Funcion con la {MARCA} adentro", "Otra funcion de prueba larga")),
+                      verificacion(("i01", "parcial", "valor_distinto", (MARCA,)), ("i02", "sostenido", "ninguno", ()))], perfil=perfil)
+    assert m.t.ejecutar(m.en_curso(verifica=True)) == "listo"
+    fuera = capsys.readouterr()
+    assert MARCA not in fuera.out and MARCA not in fuera.err
+    assert all(MARCA not in e[2] for e in m.eventos)
+    for r in m.con.execute("SELECT * FROM agent_runs").fetchall():
+        assert MARCA not in " ".join(str(x) for x in tuple(r))
+    for tabla in ("redactor_reservas", "redactor_trabajos"):
+        assert all(MARCA not in " ".join(str(x) for x in tuple(r)) for r in m.con.execute(f"SELECT * FROM {tabla}").fetchall())
+    v = verifs(m)
+    assert MARCA not in str(list(v.values()))               # el veredicto guarda desplazamientos, no el fragmento

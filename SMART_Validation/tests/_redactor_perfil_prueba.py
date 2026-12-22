@@ -2,10 +2,11 @@
 
 El agente es `redactor_hlra`: `registrar_agente_de_prueba(monkeypatch)` lo agrega a las tablas de config mientras dura la prueba.
 """
+import dataclasses
 import json
 
 from agentes import config, redactor_base_modelo as bm, versiones
-from agentes.redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil
+from agentes.redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, Verificacion
 
 AGENTE = "redactor_hlra"
 MARCA = "FRASE-MARCADORA-DE-PRUEBA-7731"
@@ -64,3 +65,21 @@ PLAN = [{"id": "T01", "clase": "hlra", "grupo": "HLRA", "items": [], "pasos": []
 
 def salida(textos=("Funcion critica numero uno de prueba",), s=3):
     return {"items": list(textos), "S": s}
+
+
+def _items_verificables(filas, paquete):
+    return [{"fila_id": f["id"], "texto": f["texto"], "fuentes": [f"Fuente de prueba que respalda: {f['texto']}", "Otra fuente de prueba"]}
+            for f in filas if f["clase"] == "funcion"]
+
+
+# El mismo perfil con segunda lectura (los textos de las fuentes son inventados).
+PERFIL_VERIF = dataclasses.replace(PERFIL, verificacion=Verificacion(agente="HLRA", clases=("funcion",), items=_items_verificables))
+
+
+def verificacion(*resultados):
+    """La respuesta del verificador a un lote: [(id, veredicto, motivo, fragmentos)]."""
+    return {"resultados": [{"id": i, "veredicto": v, "motivo": m, "fragmentos": list(f)} for i, v, m, f in resultados]}
+
+
+def sostenido(*ids):
+    return verificacion(*[(i, "sostenido", "ninguno", ()) for i in ids])
