@@ -99,3 +99,21 @@ def test_las_instrucciones_tratan_una_contradiccion_entre_fuentes_como_punto_abi
         t = m.texto_sistema()
         assert "se contradicen en un hecho" in t and "punto abierto que resuelve la persona" in t
     assert "brecha con contradiccion true" in redactor_hlra_modelo.texto_sistema()
+
+
+@pytest.mark.parametrize("fuente", [
+    "No se puede editar un resultado una vez firmado.", "El sistema no permite editar resultados firmados.", "No es posible editar un resultado firmado.",
+    "Solo el supervisor puede editar un resultado firmado.", "Los resultados firmados quedan inaccesibles para su edición."])
+def test_una_fuente_que_niega_la_posibilidad_habilita_el_control_del_sistema(fuente):
+    assert not af.control_sin_fuente("Impedir la edición de resultados firmados", fuente)
+
+
+@pytest.mark.parametrize("fuente", ["El analista no debe editar resultados firmados.", "Los resultados firmados se registran con fecha.",
+                                    "El supervisor revisa y puede comentar los resultados."])
+def test_sin_negacion_de_posibilidad_el_control_sigue_siendo_hallazgo(fuente):
+    assert af.control_sin_fuente("Impedir la edición de resultados firmados", fuente)
+
+
+def test_bloques_como_sustantivo_no_es_un_control():
+    assert not af.control_sin_fuente("Importar los resultados en bloques de diez muestras", "Los resultados se importan por lotes.")
+    assert af.control_sin_fuente("Bloquear la edición de resultados", "Los resultados se importan en bloques.")

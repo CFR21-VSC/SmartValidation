@@ -128,13 +128,16 @@ def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, cam
 
 # ── «No debe» (regla para la persona) no es un control del sistema ────────────────────────────────────────────────────────────
 CODIGO_CONTROL = "control_sin_fuente"
-_RE_CONTROL = re.compile(r"\b(?:impid\w*|imped\w*|bloque\w*|restring\w*|restrinj\w*|restric\w*|prohib\w*|inhabilit\w*)")
+_RE_CONTROL = re.compile(r"\b(?:impid\w*|imped\w*|bloque(?!s?\b)\w*|restring\w*|restrinj\w*|restric\w*|prohib\w*|inhabilit\w*)")      # «bloques» (sustantivo) no
+# La fuente que niega la posibilidad dice lo mismo que un control con otras palabras: «no se puede editar», «no permite», «solo X puede», «inaccesible».
+_RE_NEGACION_POSIBLE = re.compile(r"\bno\s+(?:se\s+)?(?:puede|pueden|permite|permiten|admite|admiten)\b|\bno\s+es\s+posible\b|\bsolo\b[^.;]{0,60}\bpuede\w*|\binaccesib\w*|\bimposible\b")
 
 
 def control_sin_fuente(texto, base) -> bool:
     """¿El texto dice que el sistema impide, bloquea, restringe o prohibe algo y ninguna de esas ideas figura en la fuente? (Si la fuente
     solo dice que una persona «no debe» hacerlo, convertirlo en un control del sistema es agregar algo que la fuente no trae)."""
-    return bool(_RE_CONTROL.search(norm(texto))) and not _RE_CONTROL.search(norm(base))
+    b = norm(base)
+    return bool(_RE_CONTROL.search(norm(texto))) and not _RE_CONTROL.search(b) and not _RE_NEGACION_POSIBLE.search(b)
 
 
 def hallazgos_de_controles(ctx, base_de) -> list:
