@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.22"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.23"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -271,6 +271,18 @@ def _forma_punto(p) -> bool:
             and _forma_origenes([{"tipo": x["tipo"], "ref": x["ref"]} for x in p["origenes"]]))
 
 
+_RE_NEGACION_PREVIA = re.compile(r"(?<![a-z0-9])(?:no|ni|nunca|sin|tampoco|jamas)\s+$")
+
+
+def _cita_en_fuente(cita_n: str, fuente_n: str) -> bool:
+    """La cita (ya normalizada) esta en la fuente como palabras completas (no un trozo de «130» ni de una palabra) y, en al menos una de
+    sus apariciones, no la precede inmediatamente una negacion que cambie el sentido («no se permite» no respalda «se permite»)."""
+    for m in re.finditer(rf"(?<![a-z0-9]){re.escape(cita_n)}(?![a-z0-9])", fuente_n):
+        if cita_n.split(" ", 1)[0] in ("no", "ni", "nunca", "sin", "tampoco", "jamas") or not _RE_NEGACION_PREVIA.search(fuente_n[:m.start()]):
+            return True
+    return False
+
+
 def _motivo_contradiccion(p: dict, paquete: dict):
     """Que las dos fuentes hablen del mismo hecho y no digan lo mismo, comprobado por codigo: de cada fuente la cita literal del valor en
     disputa (esta en el texto de esa fuente), las citas distintas entre si, y el hecho comun (una palabra del hecho figura en todas las citas)."""
@@ -282,9 +294,9 @@ def _motivo_contradiccion(p: dict, paquete: dict):
     for x, c in zip(p["origenes"], citas):
         try:
             fuente = af.norm(_texto_del_origen({"tipo": x["tipo"], "ref": x["ref"]}, paquete))
-        except Exception:      # noqa: BLE001 - un origen que no se puede leer no respalda ninguna cita (su propio motivo lo da _motivo_punto)
-            return None
-        if af.norm(c) not in fuente:
+        except Exception:      # noqa: BLE001 - un origen que no se puede leer no respalda ninguna cita: falla cerrada
+            return "cita_no_literal"
+        if not _cita_en_fuente(af.norm(c), fuente):
             return "cita_no_literal"
     if len({af.norm(c) for c in citas}) < len(citas):
         return "citas_iguales"

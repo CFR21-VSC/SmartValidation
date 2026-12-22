@@ -217,3 +217,30 @@ def test_el_mismo_conjunto_de_fuentes_en_otra_tanda_es_la_misma_contradiccion():
     previa = {"id": "x", "tanda": "T01", "estado": "propuesto", "clase": c["clase"], "texto": c["texto"], "origenes": c["origenes"]}
     ok, desc = mod.repetidos([nuevo], [previa["texto"]], None, previas=[previa])
     assert ok == [] and desc == {"duplicado": 1}
+
+
+def _con_fuentes(monkeypatch, textos, citas, hecho="retencion"):
+    """_motivo_contradiccion con el texto de cada origen dado a mano: {ref: texto de la fuente}."""
+    monkeypatch.setattr(mod, "_texto_del_origen", lambda o, paquete: textos[o["ref"]])
+    p = {"hecho": hecho, "texto": PUNTO, "origenes": [{"tipo": "manual", "ref": r, "cita": c} for r, c in citas.items()]}
+    return mod._motivo_contradiccion(p, {})
+
+
+def test_una_cita_que_es_un_trozo_de_otra_palabra_o_cifra_no_es_literal(monkeypatch):
+    textos = {"a": "El tiempo de retencion es de 130 minutos por lote.", "b": "El tiempo de retencion es de 60 minutos por lote."}
+    assert _con_fuentes(monkeypatch, textos, {"a": "30 minutos por lote", "b": "60 minutos por lote"}, hecho="minutos") == "cita_no_literal"
+    assert _con_fuentes(monkeypatch, textos, {"a": "130 minutos por lote", "b": "60 minutos por lote"}, hecho="minutos") is None
+
+
+def test_una_cita_que_omite_la_negacion_que_la_precede_en_la_fuente_no_es_literal(monkeypatch):
+    textos = {"a": "En el sistema no se permite borrar el registro de retencion.", "b": "En el sistema se permite borrar el registro de retencion."}
+    assert _con_fuentes(monkeypatch, textos, {"a": "se permite borrar el registro de retencion", "b": "sistema se permite borrar el registro de retencion"}) == "cita_no_literal"
+    assert _con_fuentes(monkeypatch, textos, {"a": "no se permite borrar el registro de retencion", "b": "sistema se permite borrar el registro de retencion"}) is None
+
+
+def test_si_no_se_puede_leer_un_origen_la_contradiccion_se_descarta(monkeypatch):
+    def falla(o, paquete):
+        raise KeyError("origen")
+    monkeypatch.setattr(mod, "_texto_del_origen", falla)
+    p = {"hecho": "retencion", "texto": PUNTO, "origenes": [{"tipo": "manual", "ref": r, "cita": "tiempo de retencion " + r} for r in ("a", "b")]}
+    assert mod._motivo_contradiccion(p, {}) == "cita_no_literal"
