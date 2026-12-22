@@ -336,10 +336,10 @@ def test_interruptor_por_agente(monkeypatch, general, lista, prod, agente, esper
 
 
 def test_solo_los_redactores_conectados_usan_el_verificador():
-    """El nucleo se conecta solo desde el trabajador de los redactores y el modulo del HLRA (el resto del producto no lo toca)."""
+    """El nucleo se conecta solo desde el trabajador de los redactores , el modulo del HLRA y las rutas de los redactores (que anotan sus versiones) (el resto del producto no lo toca)."""
     raiz = Path(__file__).resolve().parent.parent
     usuarios = [p.name for p in list(raiz.glob("*.py")) + list((raiz / "agentes").glob("*.py"))
-                if p.name not in ("verificador_items.py", "config.py", "redactor_base_trabajo.py", "redactor_base_almacen.py", "redactor_verif_hlra.py")
+                if p.name not in ("verificador_items.py", "config.py", "redactor_base_trabajo.py", "redactor_base_almacen.py", "redactor_verif_hlra.py", "redactor_base_rutas.py")
                 and "verificador_items" in p.read_text(encoding="utf-8")]
     assert usuarios == []
 
