@@ -686,3 +686,32 @@ def test_la_propuesta_de_contexto_sube_el_proveedor_a_media_en_gamp_5_con_una_no
     asi = doc("5", "Baja")
     assert asi["nivel"] == "Media" and mod.NOTA_PISO_PROVEEDOR in asi["descripcion"]
     assert doc("5", "Alta")["nivel"] == "Alta" and doc("4", "Baja")["nivel"] == "Baja" and mod.NOTA_PISO_PROVEEDOR not in doc("4", "Baja")["descripcion"]
+
+
+def test_el_nombre_de_una_funcion_o_proceso_que_junta_dos_fuentes_suma_la_que_no_cita_o_se_descarta():
+    def con(nombre, ref=R2, p=None):
+        s = salida()
+        s["funciones"] = [funcion(nombre, refs=(ref,)), funcion("Control de acceso")]
+        return ver(s, p or paquete())
+    v = con("Registro de muestras con copia nocturna")
+    f = next(i for i in v["items"] if i["texto"].startswith("Registro de muestras con copia"))
+    assert v["descartados"] == {} and [x["ref"] for x in f["origenes"]] == [R2, R3]            # el termino esta en una sola fuente: se suma
+    assert con("Registro de muestras con respaldo")["descartados"] == {"elemento_en_otra_fuente": 1}      # en dos fuentes: no se elige
+    p = paquete()
+    p["documentos"][0]["items"][2]["detalle"] = "El respaldo cifra con XQZ-9 cada noche."
+    v = con("Registro de muestras con XQZ-9", p=p)                                              # una sigla de otra fuente tambien
+    assert [x["ref"] for x in next(i for i in v["items"] if "XQZ-9" in i["texto"])["origenes"]] == [R2, R3]
+    ok = con("Registro de muestras con su codigo unico")
+    assert ok["descartados"] == {} and [x["ref"] for x in next(i for i in ok["items"] if "codigo unico" in i["texto"])["origenes"]] == [R2]
+
+
+def test_la_estrategia_hereda_los_origenes_del_item_que_nombra():
+    s = salida()
+    s["funciones"] = [funcion("Registro de muestras con copia nocturna", refs=(R2,)), funcion("Control de acceso")]
+    s["estrategia"] = estrategia((("verificar_funcion", "Registro de muestras con copia nocturna"), ("verificar_funcion", "Control de acceso"),
+                                  ("cubrir_brecha", "Respaldo con frecuencia distinta")), ref=R1)
+    v = ver(s)
+    est = [i for i in v["items"] if i["clase"] == "estrategia"]
+    assert len(est) == 3 and "copia nocturna" in est[0]["texto"]
+    assert [x["ref"] for x in est[0]["origenes"]] == [R1, R2, R3]          # lo que cito el modelo mas los de la funcion que nombra (R3 la sumo el control de elemento)
+    assert [x["ref"] for x in est[1]["origenes"]] == [R1]

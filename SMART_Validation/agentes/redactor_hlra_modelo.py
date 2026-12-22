@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.32"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.33"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 NOTA_PISO_PROVEEDOR = "Nivel mínimo Media por regla para un desarrollo a medida (GAMP 5): el código subió la propuesta."
@@ -319,7 +319,15 @@ def elementos_de_otra_fuente(texto: str, origenes: list, paquete: dict):
         for r in raices(t):
             donde.setdefault(r, []).append(k)
     sumar, ambiguo = [], False
-    for r in sorted(raices(texto) - propias):
+    normas = {k: af.norm(t) for k, t in unidades.items()}
+    propio_n = af.norm(citado + " " + paquete["descripcion"] + " " + str((paquete.get("sistema") or {}).get("nombre") or ""))
+    siglas = []
+    for m in af._RE_SIGLA.finditer(str(texto)):          # una sigla (con guiones) es un elemento aunque tenga menos de 6 letras
+        tn = af.norm(m.group(0))
+        if tn not in af.PERMITIDAS and not af._en(propio_n, tn):
+            siglas.append(tn)
+            donde[tn] = [k for k, n in normas.items() if af._en(n, tn)]
+    for r in sorted(raices(texto) - propias) + siglas:
         fuentes = donde.get(r) or []
         if not fuentes or len(fuentes) > _FUENTES_MAX_ELEMENTO:
             continue
@@ -502,13 +510,25 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                                   "origenes": [dict(o) for o in r["origenes"]]})
         items += tope(aceptados, clase)
 
+    def nombre_en_otra_fuente(campo):
+        """El nombre no trae un elemento que solo esta en una fuente que el item no cita: si es una sola se suma a sus origenes; si es ambiguo se descarta."""
+        def control(r):
+            if any(o["tipo"] not in ("manual", "ficha", "descripcion") for o in r["origenes"]):
+                return None
+            sumar, ambiguo = elementos_de_otra_fuente(r[campo], r["origenes"], paquete)
+            if ambiguo:
+                return "elemento_en_otra_fuente"
+            r["origenes"] = list(r["origenes"]) + [{"tipo": t, "ref": ref} for t, ref in sumar]
+            return None
+        return control
+
     def proceso_con_origen(r):
         return None if any(o["tipo"] == "proceso" for o in r["origenes"]) else "proceso_sin_origen"
 
     aceptados, vistos = [], []
     for r in (crudo["procesos"] if en_procesos or not con_tandas_de_procesos else []):
         if revisar(r, "proceso", [("proceso", LARGO_NOMBRE, False), ("funcion_sistema", LARGO_TEXTO, False)],
-                   proceso_con_origen if en_procesos else None) \
+                   proceso_con_origen if en_procesos else nombre_en_otra_fuente("proceso")) \
                 and not duplicado(vistos, limpio(r["proceso"])):
             aceptados.append({"clase": "proceso", "grupo": GRUPOS["proceso"], "texto": limpio(r["proceso"]),
                               "campos": {"funcion_sistema": limpio(r["funcion_sistema"]), "criticidad_propuesta": r["criticidad"]},
@@ -522,9 +542,12 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     def verif_oq_ok(r):
         return "verif_oq" if r["verif_oq"] == "si" and r["criticidad"] != "critica" else None
 
+    def funcion_ok(r):
+        return verif_oq_ok(r) or nombre_en_otra_fuente("funcion")(r)
+
     aceptados, vistos = [], []
     for r in crudo["funciones"]:
-        if revisar(r, "funcion", [("funcion", LARGO_NOMBRE, False), ("impacto", LARGO_TEXTO, False)], verif_oq_ok) \
+        if revisar(r, "funcion", [("funcion", LARGO_NOMBRE, False), ("impacto", LARGO_TEXTO, False)], funcion_ok) \
                 and not duplicado(vistos, limpio(r["funcion"])):
             crit = {"critica": "CRITICO", "alta": "ALTO", "media": "MEDIO"}[r["criticidad"]]
             aceptados.append({"clase": "funcion", "grupo": GRUPOS["funcion"], "texto": limpio(r["funcion"]),
@@ -568,6 +591,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
 
     nombres = {"funcion": {af.norm(i["texto"]): i["texto"] for i in items if i["clase"] == "funcion"},
                "brecha": {af.norm(i["campos"]["titulo"]): i["campos"]["titulo"] for i in items if i["clase"] == "brecha"}}
+    origenes_de = {"funcion": {af.norm(i["texto"]): i["origenes"] for i in items if i["clase"] == "funcion"},
+                   "brecha": {af.norm(i["campos"]["titulo"]): i["origenes"] for i in items if i["clase"] == "brecha"}}
 
     def referencia_valida(r):
         donde = "brecha" if r["tipo"] == "cubrir_brecha" else "funcion"
@@ -582,8 +607,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 donde = "brecha" if r["tipo"] == "cubrir_brecha" else "funcion"
                 texto = PLANTILLAS_ESTRATEGIA[r["tipo"]].format(nombres[donde][af.norm(limpio(r["referencia"]))])
                 if not duplicado(vistos, texto):
+                    heredados = origenes_de[donde][af.norm(limpio(r["referencia"]))]      # la estrategia cita tambien lo que cita el item que nombra
+                    propios = [dict(o) for o in r["origenes"]]
                     aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": texto, "campos": {},
-                                      "origenes": [dict(o) for o in r["origenes"]]})
+                                      "origenes": propios + [dict(o) for o in heredados if not any(o["tipo"] == p["tipo"] and o["ref"] == p["ref"] for p in propios)]})
             elif revisar(r, "alcance", [("texto", largo, False)], sin_documentos_ajenos) and not duplicado(vistos, limpio(r["texto"])):
                 aceptados.append({"clase": clase, "grupo": GRUPOS[clase], "texto": limpio(r["texto"]), "campos": {},
                                   "origenes": [dict(o) for o in r["origenes"]]})
