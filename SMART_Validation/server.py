@@ -4517,12 +4517,18 @@ def _categoria_de_pantalla(sys_info):
     return _ag_proyecto.categoria_de_pantalla(sys_info)
 
 
-def _entidades_por_id(lista):
+# Estado de pantalla que viaja en el snapshot pero no es dato GxP: plegar una carpeta o un protocolo no es un cambio.
+_CAMPOS_DE_VISTA = {"groups": ("collapsed",), "protocols": ("collapsed",)}
+
+
+def _entidades_por_id(lista, vista=()):
     """Contenido de una lista de entidades (sin sellos `_srev`), por id y sin importar el orden entre ids distintos; las que no traen id
     van aparte. Con un id repetido se conservan TODAS (en orden): quedarse con una sola dejaba pasar `[alterada, original]`."""
     con_id, sin_id = {}, []
     for e in (lista if isinstance(lista, list) else []):
         e = sync_delta._strip(e)
+        if vista and isinstance(e, dict):
+            e = {k: v for k, v in e.items() if k not in vista}
         i = e.get("id") if isinstance(e, dict) else None
         if sync_delta._valid_id(i):
             con_id.setdefault(str(i), []).append(e)
@@ -4548,7 +4554,8 @@ def _claves_del_cambio(antes, despues):
     if not sync_delta._same(antes.get("executor") or {}, despues.get("executor") or {}):
         claves.append("executor")
     for k in sync_delta.KINDS:                              # pruebas, carpetas y protocolos: ni se cambian, ni se quitan, ni se agregan
-        if _entidades_por_id(antes.get(k)) != _entidades_por_id(despues.get(k)):
+        v = _CAMPOS_DE_VISTA.get(k, ())
+        if _entidades_por_id(antes.get(k), v) != _entidades_por_id(despues.get(k), v):
             claves.append(k)
     if any(t == "reabierta" for _k, _i, t in sync_delta.transitions(antes, despues)):
         claves.append("reapertura")
@@ -4596,6 +4603,39 @@ def _cierre_del_cambio(db, proj_id, antes, despues):
     ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False      # `antes` es el snapshot guardado: no se relee
     codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh="cache", solo_con_vsr=True, finalizado=ya_finalizado)
     return (codigo, claves) if codigo is not None else None
+
+
+def _fijar_lo_no_comparado(db, proj_id, antes, despues, completo):
+    """Para un cambio que `_cierre_del_cambio` dejo pasar (no toca nada comparado): si el proyecto esta cerrado (o no se puede saber:
+    falla cerrado), lo que no se compara queda como estaba guardado. Sin eso, un guardado de un proyecto cerrado podia persistir claves
+    nuevas de primer nivel o el estado de pantalla (carpetas plegadas). Modifica `despues`. Solo mira si hay diferencias; no consulta a la red."""
+    comparadas = set(_CLAVES_SNAPSHOT_DE_PROYECTO) | {"executor"} | set(sync_delta.KINDS)
+    extra = [k for k in (set(antes) | set(despues)) if k not in comparadas and k != "packageDocs"
+             and not sync_delta._same(antes.get(k), despues.get(k))] if completo else []
+    vista = []
+    for k, campos in _CAMPOS_DE_VISTA.items():
+        previos = {str(e.get("id")): e for e in (antes.get(k) or []) if isinstance(e, dict)}
+        for e in despues.get(k) or []:
+            a = previos.get(str(e.get("id"))) if isinstance(e, dict) else None
+            if a is not None and any(bool(a.get(c)) != bool(e.get(c)) for c in campos):
+                vista.append((e, a, campos))
+    if not extra and not vista:
+        return
+    pd = antes.get("projectData") if isinstance(antes, dict) else None
+    ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False
+    if _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh="cache", solo_con_vsr=True, finalizado=ya_finalizado) is None:
+        return                                              # abierto: se guarda todo como siempre
+    for k in extra:
+        if k in antes:
+            despues[k] = antes[k]
+        else:
+            despues.pop(k, None)
+    for e, a, campos in vista:
+        for c in campos:
+            if c in a:
+                e[c] = a[c]
+            else:
+                e.pop(c, None)
 
 
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
@@ -6054,6 +6094,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 _c = _cierre_del_cambio(db, proj_id, _old_snap, _snapshot_light)
                 if _c:
                     return self._rechazar_por_cierre(db, proj_id, user, *_c)
+                _fijar_lo_no_comparado(db, proj_id, _old_snap, _snapshot_light, True)
             _estampado = sync_delta.stamp_entities(_old_snap, _snapshot_light, now)
             snapshot_str = json.dumps(_estampado)
             _stamp = sync_delta.max_stamp(_estampado)
@@ -6225,6 +6266,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 _c = _cierre_del_cambio(db, proj_id, before, snap)
                 if _c:
                     return self._rechazar_por_cierre(db, proj_id, user, *_c)
+                _fijar_lo_no_comparado(db, proj_id, before, snap, False)
                 # El servidor hace cumplir la jerarquía de lo finalizado (carpeta -> pruebas, protocolo ->
                 # carpetas, proyecto -> todo): un cambio que introduce una violación nueva se rechaza entero.
                 _nuevas = sync_delta.violations(snap) - sync_delta.violations(before)

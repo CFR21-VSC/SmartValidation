@@ -205,3 +205,50 @@ def test_ids_repetidos_en_un_guardado_de_proyecto_cerrado_cuentan_como_cambio(sr
         assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (tests, r.text)
     assert _guardado(srv, pid) == antes
     assert guardar(srv, pid, extra=BASE_CERRADA).status_code == 200            # el guardado identico sigue andando
+
+
+def _stored(s, pid):
+    return json.loads(_guardado(s, pid))
+
+
+def test_plegar_una_carpeta_o_protocolo_no_es_un_cambio_de_un_proyecto_cerrado_y_no_se_persiste(srv):
+    """`collapsed` es estado de pantalla, no dato GxP: no dispara el rechazo, y en un proyecto cerrado queda el valor guardado."""
+    pid = _cerrado_con_entidades(srv)
+    antes = _stored(srv, pid)
+    plegado = _variante(groups=[{"id": "g1", "finalized": True, "collapsed": True}],
+                        protocols=[{"id": "p1", "finalized": True, "collapsed": True}])
+    r = guardar(srv, pid, extra=plegado)
+    assert r.status_code == 200, r.text
+    des = _stored(srv, pid)
+    assert "collapsed" not in des["groups"][0] and "collapsed" not in des["protocols"][0], des
+    assert [g.get("name") for g in des["groups"]] == [g.get("name") for g in antes["groups"]]
+    assert _eventos(srv, pid) == []
+    # por diferencias tambien
+    r = _delta(srv, pid, {"groups": {"upsert": [{"id": "g1", "finalized": True, "collapsed": True}], "remove": []}})
+    assert r.status_code == 200, r.text
+    assert "collapsed" not in _stored(srv, pid)["groups"][0]
+    # y lo que si es contenido sigue rechazado aunque venga con collapsed
+    r = guardar(srv, pid, extra=_variante(groups=[{"id": "g1", "finalized": True, "collapsed": True, "name": "otro"}]))
+    assert r.status_code == 409, r.text
+
+
+def test_en_un_proyecto_abierto_collapsed_si_se_guarda(srv):
+    pid = pid_nuevo()
+    assert guardar(srv, pid, extra={"groups": [{"id": "g1", "name": "G"}]}).status_code == 200
+    assert guardar(srv, pid, extra={"groups": [{"id": "g1", "name": "G", "collapsed": True}]}).status_code == 200
+    assert _stored(srv, pid)["groups"][0]["collapsed"] is True
+
+
+def test_guardado_completo_de_proyecto_cerrado_conserva_las_claves_no_comparadas_que_ya_tenia(srv):
+    """Una clave de primer nivel que no se compara no se persiste ni se pisa en un proyecto cerrado (no entran claves extra)."""
+    pid = _cerrado_con_entidades(srv)
+    antes = _stored(srv, pid)
+    r = guardar(srv, pid, extra=_variante(clave_nueva={"x": 1}, otra="y"))
+    assert r.status_code == 200, r.text
+    des = _stored(srv, pid)
+    assert "clave_nueva" not in des and "otra" not in des, des
+    assert set(des) == set(antes), (set(des), set(antes))
+    # un proyecto abierto si las guarda
+    pid2 = pid_nuevo()
+    assert guardar(srv, pid2, extra={"clave_nueva": {"x": 1}}).status_code == 200
+    assert _stored(srv, pid2)["clave_nueva"] == {"x": 1}
