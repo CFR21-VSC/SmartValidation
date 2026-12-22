@@ -67,6 +67,12 @@ def fila_publica(item: dict, paquete) -> dict:
             fila["fuente"] = columna_fuente(item["origenes"], paquete)
         except Exception:
             fila["fuente"] = ""
+        try:                         # la marca de carencia del URS de origen se hereda por codigo (no la pide al modelo ni cambia el paquete)
+            por_id = dfr.fu_urs.por_id(paquete["urs"])
+            if any(udoc.FRASE_CARENCIA in str((por_id.get(u) or {}).get("fuente") or "") for u in campos.get("urs_origen") or []):
+                fila["fuente"] = (fila["fuente"] + " | " if fila["fuente"] else "") + udoc.FRASE_CARENCIA
+        except Exception:
+            pass
         try:
             heredado = dfr.heredar(campos.get("urs_origen") or [], paquete["urs"])
             campos["tipo_heredado"], campos["criticidad_heredada"] = heredado["tipo"], heredado["criticidad"]

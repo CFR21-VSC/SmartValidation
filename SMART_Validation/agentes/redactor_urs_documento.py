@@ -135,6 +135,9 @@ def _item_por_ref(paquete: dict) -> dict:
     return {i["ref"]: (d, i) for d in paquete["documentos"] for i in d["items"]}
 
 
+FRASE_CARENCIA = "Surge de una carencia documentada"
+
+
 def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno", carencia: bool = False) -> str:
     """«MAN §4.2 (pág. 37)» o «MAN pág. 37» (sin seccion reconocible); «Mapa P7»; «Ficha: roles»; separados por « | ». En los no
     funcionales agrega la cita normativa que elige el codigo."""
@@ -166,7 +169,7 @@ def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno", carenci
     if cita:
         partes.append(cita)
     if carencia:
-        partes.append("Surge de una carencia documentada")
+        partes.append(FRASE_CARENCIA)
     unicos = []
     for p in partes:
         if p not in unicos:

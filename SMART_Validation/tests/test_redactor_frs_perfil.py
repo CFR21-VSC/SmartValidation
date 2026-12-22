@@ -131,3 +131,21 @@ def test_el_perfil_no_conoce_otros_tipos():
     import inspect
     fuente = inspect.getsource(pf)
     assert not re.search(r"if\s+\w*tipo\w*\s*==", fuente)
+
+
+# ── B: el FRS hereda la marca de carencia del URS de origen, calculada por codigo ─────────────────────────────
+def test_la_fuente_del_frs_hereda_la_carencia_del_urs_de_origen_sin_tocar_el_paquete():
+    items = items_escenario()
+    it = next(i for i in items if i["campos"]["urs_origen"] == ["URS-001", "URS-002"])
+    paq = copy.deepcopy(PAQUETE)
+    antes = copy.deepcopy(paq["urs"])
+    assert "carencia" not in pf.fila_publica(it, paq)["fuente"]
+    for r in paq["urs"]["requisitos"]:
+        if r["id"] == "URS-002":
+            r["fuente"] += " | Surge de una carencia documentada"
+    antes_marcado = copy.deepcopy(paq["urs"])
+    fila = pf.fila_publica(it, paq)
+    assert fila["fuente"].endswith("Surge de una carencia documentada") and fila["fuente"].count("Surge de una carencia documentada") == 1
+    assert paq["urs"] == antes_marcado and set(antes_marcado) == set(antes)          # el paquete (lo que ve el modelo) no cambia
+    otro = next(i for i in items if "URS-002" not in i["campos"]["urs_origen"] and "URS-001" not in i["campos"]["urs_origen"])
+    assert "carencia" not in pf.fila_publica(otro, paq)["fuente"]
