@@ -450,5 +450,29 @@ def test_armar_conclusion_pluraliza_nombra_interfaces_y_une_los_origenes():
     r = do.armar_conclusion(its, p)
     assert r["texto"].endswith("; 2 interfaces: Sistema de planta, Correo.") and "2 funciones críticas" in r["texto"]
     refs = [(o["tipo"], o["ref"]) for o in r["origenes"]]
-    assert ("manual", "d1:i1") in refs and ("manual", "d1:i2") in refs and ("ficha", "interfaces.1") in refs and len(refs) == len(set(refs))
+    assert ("manual", "d1:i1") in refs and ("manual", "d1:i2") in refs and ("ficha", "interfaces") in refs and len(refs) == len(set(refs))
     assert len(r["texto"]) <= 600 and not __import__("agentes.redactor_afirmaciones", fromlist=["x"]).tiene_juicio(r["texto"])
+
+
+def test_cada_categoria_que_nombra_la_conclusion_tiene_un_origen_de_esa_categoria():
+    """Todo lo que la conclusion menciona esta entre sus origenes: funciones y brechas con los de sus items, interfaces con la ficha."""
+    import itertools
+    base = items_base()
+    funciones = [i for i in base if i["clase"] == "funcion"]
+    brechas = [i for i in base if i["clase"] == "brecha"]
+    for k, i in enumerate(funciones):
+        i["origenes"] = [{"tipo": "manual", "ref": f"d1:f{k}"}]
+    for k, i in enumerate(brechas):
+        i["origenes"] = [{"tipo": "manual", "ref": f"d1:b{k}"}]
+    for con_f, con_b, con_i in itertools.product((True, False), repeat=3):
+        its = [i for i in base if (i["clase"] == "funcion" and con_f) or (i["clase"] == "brecha" and con_b)]
+        p = paquete()
+        p["ficha"] = {"interfaces": [{"nombre": "Sistema de planta"}]} if con_i else {}
+        r = do.armar_conclusion(its, p)
+        refs = {(o["tipo"], o["ref"]) for o in r["origenes"]}
+        if con_f or con_b or con_i:
+            assert ("funcion" in r["texto"]) == con_f and ("brecha" in r["texto"]) == con_b and ("interfaz" in r["texto"]) == con_i
+        else:
+            assert r["origenes"] == []          # la frase neutra no nombra nada
+        assert any(x[1].startswith("d1:f") for x in refs) == con_f and any(x[1].startswith("d1:b") for x in refs) == con_b
+        assert (("ficha", "interfaces") in refs) == con_i

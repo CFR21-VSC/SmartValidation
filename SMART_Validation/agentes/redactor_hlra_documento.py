@@ -15,7 +15,7 @@ import re
 import sys
 import threading
 
-from . import numeracion_secciones, redactor_urs_documento as udoc
+from . import numeracion_secciones, redactor_afirmaciones as af, redactor_urs_documento as udoc
 
 RAZONES = ("indice_invalido", "categoria_sin_matriz", "sin_funciones", "tema_desconocido", "norma_no_confirmada",
            "confirmacion_faltante", "modo_no_soportado", "motor_no_disponible", "catalogo_no_disponible", "norma_sin_etiqueta")
@@ -351,7 +351,7 @@ def armar_conclusion(items: list, paquete: dict) -> dict:
     if len(t) > LARGO_MAX_CONCLUSION:
         t = texto(2)
     origenes, vistos = [], set()
-    fuentes = [i.get("origenes") or [] for i in funciones + brechas] + [[{"tipo": "ficha", "ref": f["ref"]}] for f in interfaces if f.get("ref")]
+    fuentes = [i.get("origenes") or [] for i in funciones + brechas] + ([[{"tipo": "ficha", "ref": "interfaces"}]] if interfaces else [])      # lo que nombra esta entre sus origenes: las interfaces, con el grupo de la ficha
     for og in fuentes:
         for o in og:
             k = (o.get("tipo"), o.get("ref"))
