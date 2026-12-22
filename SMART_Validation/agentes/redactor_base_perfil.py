@@ -116,6 +116,11 @@ def _sin_cambio(items, paquete=None):
     return items
 
 
+def _sin_repesca(filas, paquete, tandas):
+    """Sin repesca: lo que el modelo no devolvio no se vuelve a pedir."""
+    return []
+
+
 def _sin_vinculos(vinculos, previas=()):
     """Lo que no se vincula a otra fila se conserva: (items a conservar, cambios de filas, fusionados)."""
     return [v["item"] for v in vinculos or []], [], 0
@@ -157,6 +162,7 @@ class Perfil:
     verificar_texto_editado: Callable = _ninguno   # (texto, item, tanda, paquete) -> motivo|None
     repetidos: Callable = _ninguno         # (items, previos, existentes, previas=filas de las otras tandas) -> (items, {motivo: n})
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
+    repesca: Callable = _sin_repesca       # (filas del trabajo, paquete, tandas del plan) -> tandas nuevas para lo que quedo sin cubrir ([] = nada)
     enriquecer: Callable = _sin_cambio     # (items, paquete) -> items
     campos_de_item: Callable = _ninguno    # (item) -> dict validado para campos_json; ErrorPerfil si no vale
     fila_publica: Callable = _ninguno      # (item, paquete|None) -> dict que viaja al navegador

@@ -480,6 +480,19 @@ def guardar_avance(db, trabajo_id, *, tandas_hechas: int, gastado_usd: float, pr
          _ahora(), trabajo_id, duenio, duenio)).rowcount == 1
 
 
+def agregar_tandas(db, trabajo_id, tandas: list, duenio=None) -> bool:
+    """Suma tandas al final del plan del trabajo en curso (la repesca de lo que quedo sin cubrir). False = ya no es mio."""
+    f = db.execute("SELECT plan_json FROM redactor_trabajos WHERE id = ? AND estado = 'en_curso' AND (? IS NULL OR duenio = ?)",
+                   (trabajo_id, duenio, duenio)).fetchone()
+    if f is None:
+        return False
+    plan = json.loads(f["plan_json"]) + list(tandas)
+    return db.execute(
+        "UPDATE redactor_trabajos SET plan_json = ?, tandas_total = ?, actualizado_en = ? WHERE id = ? AND estado = 'en_curso' "
+        "AND (? IS NULL OR duenio = ?)",
+        (json.dumps(plan, ensure_ascii=False, sort_keys=True), len(plan), _ahora(), trabajo_id, duenio, duenio)).rowcount == 1
+
+
 def finalizar(db, trabajo_id, *, estado: str, error_codigo, gastado_usd: float, duenio=None) -> bool:
     """en_curso -> estado final. False si ya no estaba en_curso (o no era de este trabajador)."""
     if estado not in ("listo", "parcial", "tope", "error", "cancelado"):

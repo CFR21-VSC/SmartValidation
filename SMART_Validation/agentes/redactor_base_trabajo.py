@@ -122,6 +122,28 @@ class Trabajador:
                       f"Trabajo {trabajo['id']}: {len(barridas)} reserva(s) vencida(s) cerrada(s) al reservar, "
                       f"USD {round(sum(m for _i, m in barridas), 6)} cobrados (ids {', '.join(i for i, _m in barridas)}).")
 
+    def _repesca(self, trabajo, perfil, tipo, pid, gastado, techo) -> list:
+        """Tras la ultima tanda: lo que el modelo omitio o se descarto y dejo un item sin cubrir se vuelve a pedir en tandas propias, con el
+        mismo tope de gasto (si no entra, no se pide y la cobertura lo sigue mostrando). Las tandas nuevas quedan en el plan."""
+        db = self._get_db()
+        fuentes = self._fuentes_de(db, pid, trabajo["tipo"], trabajo.get("alcance"))
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            return []
+        paquete = fuentes["paquete"]
+        nuevas = perfil.repesca(alm.filas_de(db, trabajo["id"]), paquete, trabajo["plan"])
+        if not nuevas:
+            return []
+        reserva = lector_lecturas.techo_usd(perfil.agente, trabajo["modelo"], len(perfil.mensaje_usuario(nuevas[0], paquete)))
+        if gastado + reserva > techo:
+            self._aud(trabajo, perfil, "repesca", f"Trabajo {trabajo['id']}: {len(nuevas)} tanda(s) de repesca no entran en el maximo confirmado.")
+            return []
+        if not alm.agregar_tandas(db, trabajo["id"], nuevas, self._duenio):
+            return []
+        trabajo["plan"] = list(trabajo["plan"]) + nuevas
+        trabajo["tandas_total"] = len(trabajo["plan"])
+        self._aud(trabajo, perfil, "repesca", f"Trabajo {trabajo['id']}: {len(nuevas)} tanda(s) de repesca para lo que quedo sin cubrir.")
+        return nuevas
+
     def _cerrar_libro(self, trabajo, perfil, db, reserva_id, ok: bool, costo: float, reserva: float, corrida_id=None):
         try:
             cerrada = alm.cerrar_reserva(db, reserva_id, estado="lista" if ok else "fallida", costo_usd=costo, corrida_id=corrida_id)
@@ -215,7 +237,17 @@ class Trabajador:
             return "parcial" if hechas else "error"
 
         final, error = None, None
-        for tanda in pendientes:
+        cola = list(pendientes)
+        repescado = any(str(t["id"]).startswith("R") for t in trabajo["plan"])      # la repesca se hace una sola vez por trabajo
+        while True:
+            if not cola:
+                if repescado or final is not None:
+                    break
+                repescado = True
+                cola = self._repesca(trabajo, perfil, tipo, pid, gastado, techo)
+                if not cola:
+                    break
+            tanda = cola.pop(0)
             db = self._get_db()
             sit = alm.situacion(db, tid, self._duenio)
             if sit == "perdido":

@@ -403,3 +403,62 @@ def test_volver_a_pendiente_deshace_lo_corregido(srv):
     assert decidir(srv, pid, tid, [iface["id"]], "pendiente").status_code == 200
     f = next(f for f in propuesta(srv, pid, tid)["filas"] if f["id"] == iface["id"])
     assert f["campos"]["protocolo"] == "" and f["estado"] == "propuesto" and f["texto"] == f["texto_original"]
+
+
+def _guion_con_omision(repesca_cubre: bool):
+    """El guion de siempre, pero la tanda T02 vuelve vacia (el modelo se olvida de URS-003); la quinta salida es la de la repesca."""
+    g = guion_frs()
+    g[1] = {"requisitos": []}
+    if repesca_cubre:
+        g.append({"requisitos": _salida_t02()})
+    else:
+        g.append({"requisitos": []})
+    return g
+
+
+def _salida_t02():
+    import copy
+    from _frs_helper import salidas_por_tanda
+    reqs = copy.deepcopy(salidas_por_tanda()["T02"])
+    for r in reqs:
+        for o in r["origenes"]:
+            o["ref"] = {"d1:i3": "{DOC}:aaaa000000000003"}.get(o["ref"], o["ref"])
+    return reqs
+
+
+@pytest.fixture(scope="module")
+def srv_omision():
+    yield from _fixture(_guion_con_omision(True))
+
+
+@pytest.fixture(scope="module")
+def srv_omision_persistente():
+    yield from _fixture(_guion_con_omision(False))
+
+
+def test_un_urs_omitido_se_repesca_una_vez_y_llega_al_documento(srv_omision):
+    pid = listo(srv_omision)
+    tid = crear(srv_omision, pid)
+    t = esperar(srv_omision, pid, tid)
+    assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
+    assert [x["tanda"] for x in t["progreso"]][-1] == "R01"
+    assert t["tandas_total"] == 5 and t["tandas_hechas"] == 5
+    pr = propuesta(srv_omision, pid, tid)
+    assert pr["cobertura"]["urs_sin_frs"] == [] and pr["cobertura"]["total_sin_frs"] == 0
+    filas = aceptar_todo(srv_omision, pid, tid)
+    r = guardar(srv_omision, pid, tid, len(filas))
+    assert r.status_code == 200, r.text
+    contenido = json.loads(sql(srv_omision, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["json_data"])
+    texto = json.dumps(contenido, ensure_ascii=False)
+    assert "Pendiente: " not in texto and "URS-003" in texto
+
+
+def test_si_la_repesca_tampoco_lo_cubre_queda_declarado_y_no_se_repite(srv_omision_persistente):
+    s = srv_omision_persistente
+    pid = listo(s)
+    tid = crear(s, pid)
+    t = esperar(s, pid, tid)
+    assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
+    assert [x["tanda"] for x in t["progreso"]].count("R01") == 1 and t["tandas_total"] == 5
+    pr = propuesta(s, pid, tid)
+    assert [u["id"] for u in pr["cobertura"]["urs_sin_frs"]] == ["URS-003"]

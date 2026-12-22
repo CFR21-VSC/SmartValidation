@@ -61,6 +61,38 @@ def particionar(paquete: dict, existentes=None) -> list:
     return [{k: t[k] for k in ("id", "clase", "grupo", "items", "pasos", "existentes")} for t in tandas]
 
 
+def repesca(urs_sin_frs: list, paquete: dict, tandas: list) -> list:
+    """Tandas «R01», «R02»... solo con los URS en alcance que quedaron sin FRS tras todas las tandas del plan (y que no son un punto
+    abierto): mismas reglas de agrupacion y de tamano que la particion. Funcion pura; sin URS sin cubrir devuelve []."""
+    ids = {u["id"] for u in urs_sin_frs}
+    if not ids:
+        return []
+    tandas_r = []
+    for clase in ("funcional", "no_funcional"):
+        grupos, orden = {}, []
+        for r in paquete["urs"]["requisitos"]:
+            if r["clase"] != clase or r["id"] not in ids:
+                continue
+            g = _grupo(r)
+            if g not in grupos:
+                grupos[g] = []
+                orden.append(g)
+            grupos[g].append(r)
+        for g in orden:
+            for trozo in _partir(grupos[g]):
+                tandas_r.append({"clase": clase, "grupo": g, "items": [r["id"] for r in trozo], "pasos": [], "existentes": []})
+    usados = {t["id"] for t in tandas}
+    out = []
+    for t in tandas_r:
+        n = 1
+        while f"R{n:02d}" in usados:
+            n += 1
+        t["id"] = f"R{n:02d}"
+        usados.add(t["id"])
+        out.append({k: t[k] for k in ("id", "clase", "grupo", "items", "pasos", "existentes")})
+    return out
+
+
 def urs_de_tanda(tanda: dict, paquete: dict) -> list:
     """Los requisitos del URS de la tanda, en el orden de la tanda."""
     por_id = fu_urs.por_id(paquete["urs"])

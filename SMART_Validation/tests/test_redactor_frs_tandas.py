@@ -175,3 +175,13 @@ def test_frs_filtra_pasos_citados_por_proceso():
     t = ta.particionar(p)
     assert ta.contexto_de_tanda(t[0], p)["pasos"] == ["PR1.P1", "PR2.P1"]       # PR2.P2 es fuera del sistema; PR3.P9 no esta en el paquete
     assert ta.contexto_de_tanda(t[1], p)["pasos"] == []
+
+
+def test_la_repesca_arma_tandas_propias_solo_con_los_urs_sin_cubrir():
+    paquete = _p()
+    base = ta.particionar(paquete)
+    r = ta.repesca([{"id": "URS-003"}, {"id": "URS-NF-002"}], paquete, base)
+    assert [t["id"] for t in r] == ["R01", "R02"] and [t["items"] for t in r] == [["URS-003"], ["URS-NF-002"]]
+    assert [t["clase"] for t in r] == ["funcional", "no_funcional"] and all(t["existentes"] == [] and t["pasos"] == [] for t in r)
+    assert ta.repesca([], paquete, base) == []
+    assert [t["id"] for t in ta.repesca([{"id": "URS-003"}], paquete, base + r)] == ["R03"]
