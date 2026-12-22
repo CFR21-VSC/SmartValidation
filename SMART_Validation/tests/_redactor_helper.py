@@ -28,7 +28,7 @@ def o(k, doc=DOC1):
 
 
 def salida_hlra(**cambios):
-    s = {"alcance_incluido": [{"texto": "Registro de muestras y control de acceso del sistema", "origenes": [o(1)]}],
+    s = {"alcance_incluido": [{"texto": "Registro de muestras y control de acceso del sistema", "origenes": [o(1), o(2)]}],
          "alcance_excluido": [{"texto": "Infraestructura del proveedor del servicio", "origenes": [o(3)]}],
          "procesos": [{"proceso": "Recepción de muestras", "funcion_sistema": "Registra cada muestra recibida con su código",
                        "criticidad": "alta", "origenes": [o(1)]}],

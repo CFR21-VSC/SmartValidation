@@ -739,3 +739,53 @@ def test_carencia_ya_marcada_no_es_hallazgo(monkeypatch):
     hs, _ = av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"],
                          ids=c["ids"], documentos=c["documentos"], confirmaciones={})
     assert "carencia_sin_marcar" not in {h["codigo"] for h in hs}
+
+
+# ── mencion_sin_cita (HLRA): la conclusion y el alcance solo nombran lo que sus origenes respaldan ─────────────────
+def _hlra_con_mencion(texto_conclusion, ref_conclusion, clase="conclusion"):
+    import test_redactor_hlra_documento as th
+    its = th.items_base(1)
+    for it in its:
+        if it["clase"] == "funcion" and it["texto"] == "Control de acceso":
+            it["origenes"] = [{"tipo": "manual", "ref": "d1:i1"}]
+        if it["clase"] == "alcance_incluido":
+            it["origenes"] = [{"tipo": "manual", "ref": "d1:i1"}]
+    c = th.item(30, clase, texto_conclusion)
+    c["origenes"] = [{"tipo": "manual", "ref": ref_conclusion}]
+    return H.caso_hlra(its + [c])
+
+
+def _hallazgos(c):
+    return av.verificar(H.PERFILES["HLRA"], c["documento"], paquete=c["paquete"], inventario={}, base=None, items=c["items"], ids=c["ids"],
+                        documentos={}, confirmaciones=c["confirmaciones"])
+
+
+def test_mencion_sin_cita_una_conclusion_que_nombra_una_funcion_que_no_cita_es_hallazgo_con_salida():
+    c = _hlra_con_mencion("El sistema ofrece Control de acceso y registro de eventos relevados en las fuentes del análisis.", "d1:i2")
+    hs, fx = _hallazgos(c)
+    assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "mencion_sin_cita"] == [("mencion_sin_cita", "CONCLUSION")]
+    f = fx[("mencion_sin_cita", "CONCLUSION")]
+    assert f["a"] == "frase neutra del codigo"
+    corregido = av.aplicar_correcciones(c["documento"], [f])
+    assert json.dumps(corregido, ensure_ascii=False).count("Control de acceso y registro de eventos") == 0
+    hs2, _ = _hallazgos({**c, "documento": corregido})
+    assert "mencion_sin_cita" not in {h["codigo"] for h in hs2}
+
+
+def test_mencion_con_cita_o_sin_nombre_no_es_hallazgo():
+    for texto, ref in (("El sistema ofrece Control de acceso y registro de eventos relevados en las fuentes del análisis.", "d1:i1"),
+                       ("El sistema registra muestras y eventos relevados en las fuentes del análisis del sistema.", "d1:i2")):
+        hs, _ = _hallazgos(_hlra_con_mencion(texto, ref))
+        assert "mencion_sin_cita" not in {h["codigo"] for h in hs}, texto
+
+
+def test_el_alcance_que_nombra_una_funcion_sin_citarla_tambien_es_hallazgo():
+    hs, _ = _hallazgos(_hlra_con_mencion("Incluye el Control de acceso del sistema y sus roles", "d1:i2", clase="alcance_incluido"))
+    assert ("mencion_sin_cita", "ALCANCE") in {(h["codigo"], h["donde"]) for h in hs}
+
+
+def test_sin_conclusion_el_documento_conserva_las_frases_fijas_y_no_deja_huecos():
+    import test_redactor_hlra_documento as th
+    sec = next(s for s in th.armar(th.items_base(1))["documento"]["secciones"] if s["tipo"] == "caja-conclusion")
+    assert len(sec["parrafos"]) == 3 and all(isinstance(p, str) and p.strip() for p in sec["parrafos"])
+    assert sec["parrafos"][0].startswith("El sistema ") and "queda categorizado como GAMP" in sec["parrafos"][0]

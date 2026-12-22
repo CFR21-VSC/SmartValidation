@@ -127,6 +127,31 @@ def juicios(ctx):
     return out
 
 
+def menciones_sin_cita(ctx):
+    """La conclusion y el alcance solo nombran funciones o brechas que sus origenes respaldan: si el texto nombra una (por su nombre o titulo) y
+    ninguno de sus origenes es de esa funcion o brecha, es una mencion sin cita. La conclusion tiene correccion (la frase de plantilla)."""
+    nombrados = []
+    for it in ctx["items"] or []:
+        if isinstance(it, dict) and it.get("estado") != "descartado" and it.get("clase") in ("funcion", "brecha"):
+            nombre = it.get("texto") if it["clase"] == "funcion" else (it.get("campos") or {}).get("titulo")
+            if isinstance(nombre, str) and len(_af.norm(nombre)) >= 8:
+                nombrados.append((_af.norm(nombre), _af.claves_de_origen(it.get("origenes"))))
+    out = []
+    en_doc = {t for s, _c in _secs(ctx, "caja-conclusion") for t in s.get("parrafos") or [] if isinstance(t, str)}      # ya corregida: no se repite
+    for it in ctx["items"] or []:
+        if (not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str)
+                or it.get("clase") not in ("conclusion", "alcance_incluido", "alcance_excluido")
+                or (it["clase"] == "conclusion" and it["texto"] not in en_doc)):
+            continue
+        t, citados = _af.norm(it["texto"]), _af.claves_de_origen(it.get("origenes"))
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", t) and o and not (citados & o) for n, o in nombrados):
+            donde = "CONCLUSION" if it["clase"] == "conclusion" else "ALCANCE"
+            out.append(("mencion_sin_cita", donde))
+            if donde == "CONCLUSION":
+                ctx["fixes"][("mencion_sin_cita", donde)] = {"a": "frase neutra del codigo", "aplicar": [("texto", it["texto"], _af.FRASE_NEUTRA)]}
+    return sorted(set(out))
+
+
 def _base_de_item(it, paquete):
     """El texto de las fuentes que cita el item (manual, ficha, descripcion o proceso) y los nombres propios de esas fuentes."""
     from . import redactor_hlra_modelo as hm
@@ -185,5 +210,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, terminos, _pv.hlra), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, menciones_sin_cita, terminos, _pv.hlra), completitud=(completitud,),
     ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))
