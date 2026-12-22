@@ -725,6 +725,12 @@ def _pregunta_abierta(c) -> bool:
     return bool(p.get("inf")) and not p.get("resp")
 
 
+def _fuera_por_decision(c) -> bool:
+    """El item esta fuera del documento por una respuesta («si» o «no se» a la pregunta de una brecha), por la segunda lectura o por
+    arrastre de otro item: solo se vuelve a considerar con su salida (responder «no», «Recuperar», o volver a pendiente el origen)."""
+    return _pregunta_de(c).get("resp") in ("si", "no_se") or bool(_verif_de(c).get("fuera")) or bool(_verif_de(c).get("cascada_de"))
+
+
 def verificacion_abierta(c) -> bool:
     return _verif_abierta(c) or _pregunta_abierta(c)
 
@@ -1047,7 +1053,8 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
                 raise ErrorRedactor("falta_confirmar", "Falta confirmar los datos pedidos.", estado=400, campo="confirmacion")
     if decision in ("aceptar", "fuera_alcance", "editar"):
         for f in filas:
-            if _pregunta_abierta(f["confirmado"]) or (decision != "editar" and _verif_abierta(f["confirmado"])):
+            if (_pregunta_abierta(f["confirmado"]) or (decision != "editar" and _verif_abierta(f["confirmado"]))
+                    or _fuera_por_decision(f["confirmado"])):
                 raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
     t_ahora, n = _ahora(), 0
     for f in filas:

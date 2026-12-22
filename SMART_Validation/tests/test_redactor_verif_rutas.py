@@ -462,3 +462,25 @@ def test_c1_tanda_que_falla_aceptar_reanudar_y_guardar_no_deja_pasar_nada_sin_ve
     r = _guardar(srv_v, pid, tid, len(filas_) - 1)
     assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones", r.text
     assert sql(srv_v, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
+
+
+def test_i1_la_api_no_acepta_lo_descartado_por_respuesta_arrastre_o_segunda_lectura(srv_v):
+    pid, tid = hecho(srv_v, salida_verificador(6, i2=NO_SOST_2))
+    br = por_clase(srv_v, pid, tid, "brecha")[0]
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no_se").status_code == 200       # descartada, «sin confirmar»
+    vinetas = [f for f in propuesta(srv_v, pid, tid)["filas"] if f["clase"] == "estrategia" and f["estado"] == "descartado"]
+    assert vinetas and json.loads(estado_de(srv_v, tid, vinetas[0]["id"])["confirmado_json"])["_verif"]["cascada_de"] == br["id"]
+    exc = por_clase(srv_v, pid, tid, "alcance_excluido")[0]
+    assert exc["estado"] == "descartado" and exc["verif"]["fuera"] is True
+    antes = {f["id"]: f["estado"] for f in propuesta(srv_v, pid, tid)["filas"]}
+    pedidos = [([br["id"]], "aceptar", {"confirmar": {"severidad": "mayor"}}), ([vinetas[0]["id"]], "aceptar", {}), ([exc["id"]], "aceptar", {}),
+               ([exc["id"]], "editar", {"texto": exc["texto"] + " del servicio"})]
+    for ids, decision, extra in pedidos:
+        r = decidir(srv_v, pid, tid, ids, decision, **extra)
+        assert r.status_code == 409 and r.json()["reason"] == "verif_pendiente", (decision, ids, r.status_code, r.text)
+    assert {f["id"]: f["estado"] for f in propuesta(srv_v, pid, tid)["filas"]} == antes
+    # la brecha respondida «si» tampoco entra; responder «no» si es la salida
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_si").status_code == 200
+    assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 409
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200
+    assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 200
