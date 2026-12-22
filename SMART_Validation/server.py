@@ -45,7 +45,7 @@ import sync_delta  # sincronización por diferencias (módulo puro)
 import image_opt  # optimización sin pérdida de imágenes de evidencia + huellas SHA-256
 import evidence_store  # capa de almacenamiento de evidencias (db / disco / R2)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
-from agentes import mapeador_almacen as _mp_almacen, mapeador_procesos as _mp_procesos, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
+from agentes import mapeador_almacen as _mp_almacen, mapeador_procesos as _mp_procesos, mapeador_asignaciones as _mp_asig, mapeador_rutas as _mp_rutas  # MAPEADOR: mapeador de procesos (Mapi)
 from agentes import redactor_urs_almacen as _rur_almacen  # REDACTORES: almacen de los redactores (nombre historico)
 from agentes import redactor_base_rutas as _red_rutas  # REDACTORES: rutas genericas por tipo
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
@@ -442,6 +442,7 @@ def _db_init():
     _ag_lector_sel.crear_tabla(db)   # seleccion de secciones por documento
     _mp_almacen.crear_tabla(db)      # MAPEADOR: revisiones del mapa y libro de turnos
     _mp_procesos.crear_tabla(db)     # MAPEADOR: procesos, areas y version de la lista (migra los mapas existentes a PR1)
+    _mp_asig.crear_tabla(db)         # MAPEADOR: pertenencia funcion-proceso (siembra PR1 desde los pasos del mapa)
     _rur_almacen.crear_tablas(db)    # REDACTORES: trabajos, items y libro de reservas (genericos, con tipo)
     try:
         _rur_almacen.migrar_desde_urs(db)   # copia lo de redactor_urs_* si hubiera (idempotente; antes de recuperar_al_arrancar)
