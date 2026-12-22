@@ -104,3 +104,36 @@ def test_verificar_suma_los_hallazgos_solo_si_el_perfil_declara_verificacion():
     assert {"codigo": "verif_parcial", "donde": "a" * 32} in con_v
     sin_v, _ = av.verificar(P, doc, items=[item("a" * 32, v="parcial")], documentos={})
     assert all(not h["codigo"].startswith("verif_") for h in sin_v)                  # URS y FRS no declaran verificacion: nada cambia
+
+
+# ── M4: el tope de hallazgos no recorta en silencio los de la segunda lectura ─────────────────────────────────────
+
+class ConVerifClases:
+    autoverificacion = None
+
+    class verificacion:      # noqa: N801
+        clases = ("funcion",)
+
+
+def _muchos(n, prefijo="a"):
+    return [item(f"{prefijo}{k:031d}", v="parcial") for k in range(n)]
+
+
+def test_m4_mas_hallazgos_de_verificacion_que_el_tope_no_se_recortan_en_silencio():
+    doc = base_doc(["URS-001", "MAN", "texto"])
+    hs, _f = av.verificar(ConVerifClases, doc, items=_muchos(av.MAX_HALLAZGOS + 10), documentos={})
+    codigos_ = [h["codigo"] for h in hs]
+    assert len(hs) <= av.MAX_HALLAZGOS and "hallazgos_recortados" in codigos_            # el recorte es un hallazgo que hay que reconocer
+    assert hs[-1] == {"codigo": "hallazgos_recortados", "donde": "0"}
+
+
+def test_m4_los_de_verificacion_van_antes_que_los_recortados_de_otros_tipos(monkeypatch):
+    llenos = [{"codigo": "texto_basura", "donde": str(k + 1)} for k in range(av.MAX_HALLAZGOS)]
+    monkeypatch.setattr(av, "_autoverificar", lambda *a, **k: (list(llenos), {}))
+    hs, _f = av.verificar(ConVerifClases, base_doc(["URS-001", "MAN", "texto"]), items=_muchos(3), documentos={})
+    verifs = [h for h in hs if h["codigo"].startswith("verif_")]
+    assert len(verifs) == 3 and len(hs) <= av.MAX_HALLAZGOS and hs[-1]["codigo"] == "hallazgos_recortados"
+    # sin recorte no aparece nada nuevo
+    monkeypatch.setattr(av, "_autoverificar", lambda *a, **k: ([{"codigo": "texto_basura", "donde": "1"}], {}))
+    hs, _f = av.verificar(ConVerifClases, base_doc(["URS-001", "MAN", "texto"]), items=_muchos(3), documentos={})
+    assert len(hs) == 4 and all(h["codigo"] != "hallazgos_recortados" for h in hs)

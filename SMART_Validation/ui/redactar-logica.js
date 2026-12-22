@@ -55,7 +55,8 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   proceso_no_reflejado: 'un proceso incluido que no aparece en el documento',
   verif_parcial: 'un ítem aceptado con una parte que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
-  verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura'
+  verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura',
+  hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 export function textoHallazgoAutoverificacion(h) {
   if (!h || typeof h !== 'object' || typeof h.codigo !== 'string') return '';

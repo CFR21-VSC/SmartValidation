@@ -116,11 +116,28 @@ def verificar(perfil, documento, *, paquete=None, inventario=None, base=None, it
                                           confirmaciones or {})
         if getattr(perfil, "verificacion", None) is not None:       # solo los tipos con segunda lectura (HLRA): URS y FRS no cambian
             clases = tuple(perfil.verificacion.clases) if verificado else ()      # el trabajo hizo la segunda lectura: lo que entra sin veredicto se frena
-            hallazgos = (list(hallazgos) + hallazgos_de_verificacion(items or [], clases))[:MAX_HALLAZGOS]
+            hallazgos = _sumar_verificacion(list(hallazgos), hallazgos_de_verificacion(items or [], clases))
+        return hallazgos, fixes
         return hallazgos, fixes
     except Exception as e:      # noqa: BLE001
         print(f"[REDACTOR] la autoverificacion fallo ({type(e).__name__})")
         return [_h("autoverificacion_fallo", "0")], {}
+
+
+RECORTADOS = "hallazgos_recortados"      # hay mas hallazgos que el tope: el recorte se muestra y se reconoce como cualquier otro
+
+
+def _sumar_verificacion(cuerpo: list, verifs: list) -> list:
+    """Los hallazgos de la segunda lectura no se recortan nunca en silencio: tienen lugar antes que el resto, y si algo no entra (de
+    cualquier tipo) queda un hallazgo `hallazgos_recortados` que la persona tiene que ver y reconocer, para que el guardado no de por
+    «todo reconocido» una lista incompleta."""
+    marca = {"codigo": RECORTADOS, "donde": "0"}
+    recortado = any(h["codigo"] == RECORTADOS for h in cuerpo)
+    cuerpo = [h for h in cuerpo if h["codigo"] != RECORTADOS]
+    if recortado or len(cuerpo) + len(verifs) > MAX_HALLAZGOS:
+        verifs = verifs[:MAX_HALLAZGOS - 1]
+        return cuerpo[:MAX_HALLAZGOS - 1 - len(verifs)] + verifs + [marca]
+    return cuerpo + verifs
 
 
 _CODIGO_DE_VEREDICTO = {"parcial": "verif_parcial", "no_sostenido": "verif_no_sostenido", "sin_verificar": "verif_sin_verificar"}
@@ -291,7 +308,8 @@ def _cerrar(hallazgos: list, fixes: dict, g, doc) -> tuple:
         _fix_menciones(g, doc, fixes)
     except Exception:      # noqa: BLE001 - sin correccion propuesta, el hallazgo igual se informa
         pass
-    hallazgos = hallazgos[:MAX_HALLAZGOS]
+    if len(hallazgos) > MAX_HALLAZGOS:      # el recorte no es silencioso: queda un hallazgo que lo dice
+        hallazgos = hallazgos[:MAX_HALLAZGOS - 1] + [{"codigo": RECORTADOS, "donde": "0"}]
     claves = {(h["codigo"], h["donde"]) for h in hallazgos}
     return hallazgos, {k: v for k, v in fixes.items() if k in claves and _RE_CORRECCION.fullmatch(v["a"])}
 
