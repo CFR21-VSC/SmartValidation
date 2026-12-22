@@ -173,7 +173,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     # salvo que la persona haya decidido guardarlo igual sabiendo exactamente cuales eran (nunca en blanco).
     def verificar(doc):
         return av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=filas, ids=armado["ids"],
-                            documentos=documentos, confirmaciones=t.get("confirmaciones") or {})
+                            documentos=documentos, confirmaciones=t.get("confirmaciones") or {},
+                            verificado=bool((t.get("versiones") or {}).get("verificador")))
 
     def conteo(hs):
         cuenta = {}

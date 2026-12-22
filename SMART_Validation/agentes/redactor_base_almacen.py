@@ -766,12 +766,16 @@ def _veredicto_limpio(r) -> dict:
     return out
 
 
+ESTADOS_VERIFICABLES = ("propuesto", "aceptado", "editado", "fuera_alcance")      # lo que todavia puede entrar al documento
+
+
 def filas_por_verificar(filas: list, clases: tuple) -> list:
-    """Las filas que la segunda lectura todavia tiene que mirar: propuestas, de una clase verificable y sin veredicto (o con uno
-    `sin_verificar` por una causa que vale la pena reintentar y sin decision)."""
+    """Las filas que la segunda lectura todavia tiene que mirar: de una clase verificable, que no esten descartadas (lo aceptado antes de
+    la segunda lectura tambien entra al documento) y sin veredicto (o con uno `sin_verificar` por una causa que vale la pena reintentar
+    y sin decision)."""
     out = []
     for f in filas:
-        if f["estado"] != "propuesto" or f["clase"] not in clases:
+        if f["estado"] not in ESTADOS_VERIFICABLES or f["clase"] not in clases:
             continue
         v = _verif_de(f["confirmado"])
         if not v or (v.get("v") == "sin_verificar" and not v.get("d") and v.get("c") in CAUSAS_REINTENTABLES):
@@ -841,20 +845,26 @@ def guardar_veredictos(db, perfil, trabajo_id, project_id, resultados: dict, due
     t = _ahora()
     for fila_id, verif in limpios.items():
         fila = por_id.get(fila_id)
-        if fila is None or fila["estado"] != "propuesto" or _verif_de(fila["confirmado"]).get("d"):
+        if fila is None or fila["estado"] not in ESTADOS_VERIFICABLES or _verif_de(fila["confirmado"]).get("d"):
             continue
         verif = {**verif, "en": t}
+        previo = fila["estado"]
         if verif["v"] == "no_sostenido":
             verif["fuera"] = True
             conf = {**fila["confirmado"], "_verif": verif}
             db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
-                       "WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
-                       (_json(conf), DECIDE_SEGUNDA_LECTURA, t, fila_id, trabajo_id))
+                       "WHERE id = ? AND trabajo_id = ? AND estado = ?",
+                       (_json(conf), DECIDE_SEGUNDA_LECTURA, t, fila_id, trabajo_id, previo))
             _arrastrar(db, trabajo_id, perfil, fila, filas, DECIDE_SEGUNDA_LECTURA, t)
+        elif previo != "propuesto" and verif["v"] == "parcial":
+            # un item que la persona ya habia aceptado y la segunda lectura objeta vuelve a la persona con el hallazgo abierto
+            conf = {**fila["confirmado"], "_verif": verif}
+            db.execute("UPDATE redactor_items SET estado = 'propuesto', confirmado_json = ?, decidido_por = NULL, decidido_en = NULL "
+                       "WHERE id = ? AND trabajo_id = ? AND estado = ?", (_json(conf), fila_id, trabajo_id, previo))
         else:
             conf = {**fila["confirmado"], "_verif": verif}
-            db.execute("UPDATE redactor_items SET confirmado_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
-                       (_json(conf), fila_id, trabajo_id))
+            db.execute("UPDATE redactor_items SET confirmado_json = ? WHERE id = ? AND trabajo_id = ? AND estado = ?",
+                       (_json(conf), fila_id, trabajo_id, previo))
     return True
 
 

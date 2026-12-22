@@ -409,3 +409,56 @@ def test_aceptar_un_item_con_hallazgo_abierto_409_verif_pendiente_y_aceptar_todo
     assert por_clase(srv_v, pid, tid, "alcance_incluido")[0]["estado"] == "propuesto"
     br = por_clase(srv_v, pid, tid, "brecha")[0]
     assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 409          # la pregunta de la brecha esta abierta
+
+
+# ── Correcciones tras la revision independiente ──────────────────────────────────────────────────────
+
+def _sin_veredictos(s, tid, estado=None):
+    """Deja a los items del trabajo como si la segunda lectura nunca los hubiera mirado (y, si se pide, el trabajo en otro estado):
+    el estado en que queda un trabajo cuya fase de verificacion no corrio."""
+    con = sqlite3.connect(s.db_path)
+    for fid, conf in con.execute("SELECT id, confirmado_json FROM redactor_items WHERE trabajo_id = ?", (tid,)).fetchall():
+        c = json.loads(conf or "{}")
+        c.pop("_verif", None)
+        con.execute("UPDATE redactor_items SET confirmado_json = ? WHERE id = ?", (json.dumps(c), fid))
+    if estado:
+        con.execute("UPDATE redactor_trabajos SET estado = ? WHERE id = ?", (estado, tid))
+    con.commit()
+    con.close()
+
+
+def _reanudar(s, pid, tid):
+    e = pedir(s, "adm_a", "POST", rh(pid, f"trabajos/{tid}/reanudar"), json={})
+    assert e.status_code == 409 and e.json()["reason"] == "falta_confirmar", e.text
+    r = pedir(s, "adm_a", "POST", rh(pid, f"trabajos/{tid}/reanudar"), json={"confirmo_maximo_usd": e.json()["estimado"]["maximo_usd"]})
+    assert r.status_code == 202, r.text
+
+
+def test_c1_el_guardado_frena_lo_que_entra_sin_veredicto_aunque_el_trabajo_verifique(srv_v):
+    pid, tid = hecho(srv_v)
+    _sin_veredictos(srv_v, tid)
+    filas_ = _aceptar_y_confirmar(srv_v, pid, tid)
+    r = _guardar(srv_v, pid, tid, len(filas_))
+    assert r.status_code == 422 and r.json()["reason"] == "autoverificacion" and r.json()["salteable"] is True, r.text
+    hs = [h for h in r.json()["hallazgos"] if h["codigo"].startswith("verif_")]
+    assert len(hs) == 6 and {h["codigo"] for h in hs} == {"verif_sin_verificar"}
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
+    r2 = _guardar(srv_v, pid, tid, len(filas_), autoverificacion_aceptada=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]])
+    assert r2.status_code == 200, r2.text
+
+
+def test_c1_tanda_que_falla_aceptar_reanudar_y_guardar_no_deja_pasar_nada_sin_verificar(srv_v):
+    pid, tid = hecho(srv_v)
+    _sin_veredictos(srv_v, tid, estado="parcial")          # la fase de segunda lectura no corrio; la persona acepta lo que ya hay
+    filas_ = _aceptar_y_confirmar(srv_v, pid, tid)
+    srv_v.ruta_guion.write_text(json.dumps([salida_verificador(6, i1=PARCIAL_1)]), encoding="utf-8")
+    p = propuesta(srv_v, pid, tid)["verificacion"]
+    assert p["por_verificar"] == 6                           # lo aceptado sin veredicto tambien se verifica
+    _reanudar(srv_v, pid, tid)
+    assert esperar(srv_v, pid, tid)["estado"] == "listo"
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    assert inc["verif"]["v"] == "parcial" and inc["verif"]["abierto"] is True and inc["estado"] == "propuesto"      # no se acepta en silencio
+    assert all(f["verif"]["v"] in ("sostenido", "parcial") for f in propuesta(srv_v, pid, tid)["filas"] if "verif" in f)
+    r = _guardar(srv_v, pid, tid, len(filas_) - 1)
+    assert r.status_code == 409 and r.json()["reason"] == "faltan_confirmaciones", r.text
+    assert sql(srv_v, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 0
