@@ -14,7 +14,7 @@ from agentes import mapeador_modelo as mm
 from _permisos_helper import dar_acceso, sembrar_usuario
 from test_lector_rutas import pedir, sql
 from test_mapeador_rutas import BASE, RESP, _fix, _huella, auditoria, estado, nuevo, post, srv, srv_avanzada_off  # noqa: F401
-from test_mapeador_procesos_rutas import postp, rp, sembrar_procesos, sembrar_rev, tipos_rev, w, _clase
+from test_mapeador_procesos_rutas import getp, postp, rp, sembrar_procesos, sembrar_rev, tipos_rev, w, _clase
 from test_mapeador_tramo import linea, mapa_ramas, mk
 
 CAN = "CANARIO-TRAMO-7741"
@@ -230,3 +230,14 @@ def test_auditoria_sin_texto_libre(srv):
     filas = sql(srv, "SELECT mapa_json FROM mapeador_revisiones WHERE project_id = ? AND tipo = 'tramo'", (pid,))
     retirados = json.loads(filas[0]["mapa_json"])["retirados"]
     assert CAN not in json.dumps(retirados) and len(retirados) == 3
+
+
+def test_estado_informa_el_tipo_de_la_ultima_revision(srv):
+    pid = armar(srv, linea(8))
+    assert getp(srv, pid, "PR1", "/estado").json()["ultima_revision_tipo"] == "edicion"
+    q = tramo(srv, pid, "quitar", cuerpo_q("P3", "P5", [("P2", None, "P6")]))
+    assert getp(srv, pid, "PR1", "/estado").json()["ultima_revision_tipo"] == "tramo"
+    post(srv, pid, "editar", {"rev": q.json()["rev"], "operaciones": [{"op": "modificar_paso", "paso": "P1", "campo": "quien", "valor": "Planta"}]})
+    assert getp(srv, pid, "PR1", "/estado").json()["ultima_revision_tipo"] == "edicion"
+    vacio = nuevo(srv)
+    assert getp(srv, vacio, "PR1", "/estado").json().get("ultima_revision_tipo") is None

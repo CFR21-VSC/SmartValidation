@@ -78,6 +78,10 @@ const esperarVista = (p) => p.waitForFunction(() => document.querySelector('.sv-
     ok(e.mapa.conexiones.some((x) => x.desde === 'P1' && x.hasta === 'P4'), 'P1 quedo enganchado a P4');
     const revisiones = await api.llamar('/revisiones');
     ok(revisiones.revisiones[0].tipo === 'tramo', 'el historial tiene la revision de tipo tramo');
+    // al recargar la pagina, mientras el tramo siga siendo la revision vigente, el banner de deshacer sigue
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.locator('.sv-mapa-deshacer-tramo').waitFor({ timeout: 20000 });
+    ok(true, 'tras recargar sigue disponible «Deshacer este cambio de tramo»');
     // deshacer
     await p.click('button:has-text("Deshacer este cambio de tramo")');
     await p.waitForFunction(() => document.querySelectorAll('.sv-mapa-deshacer-tramo').length === 0, null, { timeout: 20000 });

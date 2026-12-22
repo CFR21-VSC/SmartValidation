@@ -375,6 +375,7 @@ class MapeadorRutas:
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
+                    "ultima_revision_tipo": ultimo["tipo"] if ultimo else None,       # la pantalla ofrece deshacer un tramo al recargar
                     "turnos_uso": {"hoy": _usados(db, f"mapa:user:{user.get('u')}", S._budget_periods()[0]),
                                    "limite_dia": _limites_turnos(S)["usuario_dia"]},
                     "estimado_usd": costos["estimado_usd"], "techo_usd": costos["techo_usd"],

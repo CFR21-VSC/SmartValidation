@@ -76,9 +76,16 @@ export async function renderMapaProceso(ctx) {
     } catch (_) { /* se muestra lo ultimo conocido */ }
   }
 
+  // Al cargar o recargar, si el tramo quitado es la revision vigente, el banner de deshacer sigue disponible.
+  function recordarTramo() {
+    if (S.datos && S.datos.ultima_revision_tipo === 'tramo') S.deshacerTramo = S.datos.rev;
+    else if (S.deshacerTramo !== null && S.datos && S.deshacerTramo !== S.datos.rev) S.deshacerTramo = null;
+  }
+
   async function recargar() {
     S.datos = await api(baseLeer, { senal: ctx.senal });
     if (!vivo()) return;
+    recordarTramo();
     dibujarTodo();
   }
 
@@ -750,6 +757,7 @@ export async function renderMapaProceso(ctx) {
     return titulo;
   }
   if (!vivo()) return titulo;
+  recordarTramo();
   dibujarTodo();
   if (ctx.proceso) {
     // La lista de procesos activos alimenta el selector; si falla, la barra queda sin selector (no es critica).
