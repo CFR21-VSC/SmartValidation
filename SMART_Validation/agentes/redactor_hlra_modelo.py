@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.29"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.30"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -649,6 +649,6 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     return motivo
 
 
-def repetidos(items: list, previos, existentes) -> tuple:
+def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     """Una sola tanda: los duplicados ya se descartaron en verificar()."""
     return items, {}

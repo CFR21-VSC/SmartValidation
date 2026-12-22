@@ -21,8 +21,12 @@ from test_redactor_urs_almacen import con, db  # noqa: E402,F401
 PUNTO = "Las fuentes difieren sobre el motivo que exige la baja de una muestra"
 
 
-def punto(texto=PUNTO, refs=("d1:i1", "d1:i2")):
-    return {"texto": texto, "origenes": [{"tipo": "manual", "ref": r} for r in refs]}
+CITAS = {"d1:i1": "Se registra cada muestra con un código único.", "d1:i2": "Cita de Baja de muestra en el manual."}
+
+
+def punto(texto=PUNTO, refs=("d1:i1", "d1:i2"), hecho="muestra", citas=None):
+    """Una contradiccion: el hecho en disputa y, por cada fuente, la cita literal del valor."""
+    return {"texto": texto, "hecho": hecho, "origenes": [{"tipo": "manual", "ref": r, "cita": (citas or CITAS).get(r, "Cita de cualquier fuente.")} for r in refs]}
 
 
 def con_puntos(*puntos, tanda="T01"):
@@ -177,3 +181,39 @@ def test_una_contradiccion_no_declarada_nace_como_cualquier_item_y_la_persona_la
     f = {x["id"]: x for x in ba.filas_de(db, tid)}
     assert f[filas[0]["id"]]["estado"] == "aceptado" and f[filas[0]["id"]]["decidido_por"] == "ana"
     assert f[filas[1]["id"]]["estado"] == "descartado" and f[filas[1]["id"]]["decidido_por"] == "ana"
+
+
+def test_la_contradiccion_exige_cita_literal_de_cada_fuente_citas_distintas_y_un_hecho_comun():
+    assert verificar(punto())["descartados"] == {}
+    inventada = punto(citas={**CITAS, "d1:i2": "Una frase que esa fuente no dice."})
+    assert verificar(inventada)["descartados"] == {"cita_no_literal": 1}
+    assert verificar(punto(citas={**CITAS, "d1:i2": CITAS["d1:i1"]}))["descartados"] == {"cita_no_literal": 1}      # no esta en la fuente b
+    assert verificar(punto(hecho="alarma"))["descartados"] == {"sin_hecho_comun": 1}
+    assert verificar(punto(hecho="x"))["descartados"] == {"forma": 1}
+    assert {"cita_no_literal", "citas_iguales", "sin_hecho_comun", "ya_declarado_en_urs"} <= set(mod.MOTIVOS_DESCARTE)
+    esq = mod.esquema_salida()
+    assert esq["$defs"]["contradiccion"]["required"] == ["hecho", "origenes", "texto"] and "cita" in esq["$defs"]["origen_citado"]["properties"]
+
+
+def test_dos_fuentes_que_no_se_oponen_no_dan_contradiccion():
+    """Una dice algo de un hecho y la otra otra cosa: sin una palabra del hecho en las dos citas, se descarta con motivo cerrado."""
+    p = punto(hecho="baja", citas={"d1:i1": CITAS["d1:i1"], "d1:i2": "Cita de Baja de muestra en el manual."})
+    assert verificar(p)["descartados"] == {"sin_hecho_comun": 1}
+
+
+def test_una_contradiccion_que_el_urs_ya_declaro_no_se_crea_en_el_frs():
+    p = copy.deepcopy(tfd.PAQUETE) if hasattr(tfd, "PAQUETE") else None
+    paquete = copy.deepcopy(PAQUETE)
+    from agentes import redactor_perfil_frs as perf
+    fuente = perf.columna_fuente(punto()["origenes"], paquete)
+    paquete["urs"]["puntos_abiertos"] = [{"texto": "Las fuentes difieren sobre algo que el URS declaro", "fuente": fuente}]
+    v = ver(con_puntos(punto(), tanda="T01"), T01, paquete)
+    assert v["descartados"] == {"ya_declarado_en_urs": 1} and not solo_puntos(v)
+
+
+def test_el_mismo_conjunto_de_fuentes_en_otra_tanda_es_la_misma_contradiccion():
+    (c,) = solo_puntos(verificar(punto()))
+    nuevo = {**c, "texto": c["texto"] + " otra vez", "tanda": "T02"}
+    previa = {"id": "x", "tanda": "T01", "estado": "propuesto", "clase": c["clase"], "texto": c["texto"], "origenes": c["origenes"]}
+    ok, desc = mod.repetidos([nuevo], [previa["texto"]], None, previas=[previa])
+    assert ok == [] and desc == {"duplicado": 1}

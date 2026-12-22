@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.12", "R-URS-VER-0.23"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.12", "R-URS-VER-0.24"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -561,7 +561,7 @@ def _parecido(a: str, b: str) -> bool:
             and sm.ratio() >= SIMILITUD_DUPLICADO)
 
 
-def descartar_repetidos(requisitos: list, previos, existentes) -> tuple:
+def descartar_repetidos(requisitos: list, previos, existentes, previas=()) -> tuple:
     """Pasada global al unir tandas: descarta los requisitos casi iguales a uno ya aceptado en otra tanda (`previos`, textos), a
     otro de esta lista o a cualquier requisito del URS existente (`existentes`, textos). Devuelve (aceptados, {motivo: n})."""
     descartados, aceptados, vistos = {}, [], [t for t in previos if isinstance(t, str)]

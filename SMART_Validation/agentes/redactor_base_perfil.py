@@ -150,7 +150,7 @@ class Perfil:
     verificar: Callable = _ninguno         # (texto, tanda, paquete) -> {"forma_ok","items","documento","descartados"}
     redactar_tanda: Callable = _ninguno    # (tanda, paquete, proveedor, *, modelo, tope_usd, reloj) -> dict
     verificar_texto_editado: Callable = _ninguno   # (texto, item, tanda, paquete) -> motivo|None
-    repetidos: Callable = _ninguno         # (items, previos, existentes) -> (items, {motivo: n})
+    repetidos: Callable = _ninguno         # (items, previos, existentes, previas=filas de las otras tandas) -> (items, {motivo: n})
     enriquecer: Callable = _sin_cambio     # (items, paquete) -> items
     campos_de_item: Callable = _ninguno    # (item) -> dict validado para campos_json; ErrorPerfil si no vale
     fila_publica: Callable = _ninguno      # (item, paquete|None) -> dict que viaja al navegador

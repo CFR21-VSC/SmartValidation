@@ -288,7 +288,9 @@ class Trabajador:
             if ok:
                 # pasada global: contra lo ya propuesto en las otras tandas y contra lo que ya tiene el documento existente
                 previos = [f["texto"] for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
-                res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto)
+                res["items"], extra = perfil.repetidos(
+                    res["items"], previos, existentes_texto,
+                    previas=[f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"])
                 res["descartados"] = dict(res["descartados"])
                 for motivo, k in extra.items():
                     res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k

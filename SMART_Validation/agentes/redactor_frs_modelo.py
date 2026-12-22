@@ -16,14 +16,15 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.10", "R-FRS-VER-0.19"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.20"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
 URS_MAX, ORIGENES_MAX = 5, 3
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
-                    "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz")
+                    "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
+                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "ya_declarado_en_urs")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
@@ -34,7 +35,9 @@ _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "promp
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp)\b", re.IGNORECASE)
 _CLAVES = frozenset(("clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
-_CLAVES_PUNTO = frozenset(("texto", "origenes"))
+_CLAVES_PUNTO = frozenset(("texto", "hecho", "origenes"))
+_CLAVES_ORIGEN_CITADO = frozenset(("tipo", "ref", "cita"))
+LARGO_HECHO, LARGO_CITA = (3, 60), (8, 250)
 _CLAVES_CAMPOS = frozenset(("urs_origen", "protocolo", "rotulo", "notificacion"))
 _RE_ID_PROPIO = re.compile(r"\b(?:ALG-?\d|FRS-IF\b|FRS-\d)", re.IGNORECASE)
 _RE_CAMEL = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b")
@@ -86,11 +89,12 @@ def esquema_salida() -> dict:
     origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
     requisito = _obj({"clase": {"type": "string", "enum": list(CLASES)}, "texto": cad, "urs_origen": {"type": "array", "items": cad},
                       "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad})
-    punto = _obj({"texto": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}})
+    origen_citado = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad, "cita": cad})
+    punto = _obj({"texto": cad, "hecho": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen_citado"}}})
     return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}},
                                              "contradicciones": {"type": "array", "items": {"$ref": "#/$defs/contradiccion"}}},
             "required": ["requisitos", "contradicciones"], "additionalProperties": False,
-            "$defs": {"origen": origen, "requisito": requisito, "contradiccion": punto}}
+            "$defs": {"origen": origen, "origen_citado": origen_citado, "requisito": requisito, "contradiccion": punto}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -261,8 +265,43 @@ def _forma(r) -> bool:
 
 
 def _forma_punto(p) -> bool:
-    return (isinstance(p, dict) and set(p) == _CLAVES_PUNTO and isinstance(p["texto"], str) and _forma_origenes(p["origenes"])
-            and len(p["origenes"]) >= 1)
+    return (isinstance(p, dict) and set(p) == _CLAVES_PUNTO and isinstance(p["texto"], str) and isinstance(p["hecho"], str)
+            and isinstance(p["origenes"], list) and len(p["origenes"]) >= 1
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN_CITADO and isinstance(x["cita"], str) for x in p["origenes"])
+            and _forma_origenes([{"tipo": x["tipo"], "ref": x["ref"]} for x in p["origenes"]]))
+
+
+def _motivo_contradiccion(p: dict, paquete: dict):
+    """Que las dos fuentes hablen del mismo hecho y no digan lo mismo, comprobado por codigo: de cada fuente la cita literal del valor en
+    disputa (esta en el texto de esa fuente), las citas distintas entre si, y el hecho comun (una palabra del hecho figura en todas las citas)."""
+    hecho, citas = _plano(p["hecho"]), [_plano(x["cita"]) for x in p["origenes"]]
+    if ld._tiene_control(p["hecho"]) or not LARGO_HECHO[0] <= len(hecho) <= LARGO_HECHO[1] or any(ld._tiene_control(c) for c in citas):
+        return "forma"
+    if any(not LARGO_CITA[0] <= len(c) <= LARGO_CITA[1] for c in citas):
+        return "cita_no_literal"
+    for x, c in zip(p["origenes"], citas):
+        try:
+            fuente = af.norm(_texto_del_origen({"tipo": x["tipo"], "ref": x["ref"]}, paquete))
+        except Exception:      # noqa: BLE001 - un origen que no se puede leer no respalda ninguna cita (su propio motivo lo da _motivo_punto)
+            return None
+        if af.norm(c) not in fuente:
+            return "cita_no_literal"
+    if len({af.norm(c) for c in citas}) < len(citas):
+        return "citas_iguales"
+    raices = lambda t: {w[:5] for w in re.findall(r"[a-z0-9]{5,}", af.norm(t))}      # noqa: E731
+    if not raices(hecho).intersection(*[raices(c) for c in citas]):
+        return "sin_hecho_comun"
+    return None
+
+
+def _ya_en_urs(origenes: list, paquete: dict) -> bool:
+    """El conjunto de fuentes de la contradiccion es el de un punto abierto que el URS ya declaro: el FRS lo hereda, no lo crea."""
+    from . import redactor_frs_documento as dfr, redactor_perfil_frs as perfil
+    try:
+        mias = frozenset(dfr._piezas(perfil.columna_fuente(origenes, paquete)))
+    except Exception:      # noqa: BLE001
+        return False
+    return bool(mias) and any(frozenset(dfr._piezas(p.get("fuente"))) == mias for p in (paquete.get("urs") or {}).get("puntos_abiertos") or [])
 
 
 def _motivo_punto(texto, origenes: list, ctx: dict, paquete: dict):
@@ -430,7 +469,13 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
     for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
-        motivo = "forma" if not _forma_punto(p) else _motivo_punto(p["texto"], p["origenes"], ctx, paquete)
+        if not _forma_punto(p):
+            motivo = "forma"
+        else:
+            orig = [{"tipo": x["tipo"], "ref": x["ref"]} for x in p["origenes"]]
+            motivo = _motivo_punto(p["texto"], orig, ctx, paquete) or _motivo_contradiccion(p, paquete)
+            if motivo is None and _ya_en_urs(orig, paquete):
+                motivo = "ya_declarado_en_urs"
         if motivo is None and k >= af.PUNTO_MAX:
             motivo = "demasiados_puntos"
         if motivo is None and any(um._parecido(_plano(p["texto"]), t) for t in textos_puntos):
@@ -440,7 +485,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         textos_puntos.append(_plano(p["texto"]))
         items.append({"tanda": tanda["id"], "clase": af.CLASE_CONTRADICCION, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
-                      "origenes": [dict(o) for o in p["origenes"]], "campos": {}})
+                      "origenes": orig, "campos": {}})
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
 
 
@@ -469,12 +514,19 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     return None
 
 
-def repetidos(items: list, previos, existentes) -> tuple:
+def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
     lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
     vistos = [(_plano(p), None) for p in previos or [] if isinstance(p, str)]
+    conjuntos = {frozenset(af.claves_de_origen(f.get("origenes"))) for f in previas or [] if f.get("clase") in af.CLASES_DE_PUNTO}
     aceptados, n = [], 0
     for it in items:
+        if it["clase"] in af.CLASES_DE_PUNTO:          # el mismo conjunto de fuentes es la misma contradiccion, aunque cambie la redaccion o la tanda
+            clave = frozenset(af.claves_de_origen(it.get("origenes")))
+            if clave and clave in conjuntos:
+                n += 1
+                continue
+            conjuntos.add(clave)
         igual = next(((t, x) for t, x in vistos if um._parecido(it["texto"], t)), None)
         if igual is not None:
             n += 1

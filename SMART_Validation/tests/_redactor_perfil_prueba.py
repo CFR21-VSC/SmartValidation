@@ -55,7 +55,7 @@ PERFIL = Perfil(
     mensaje_usuario=lambda tanda, paquete: f"<tanda id=\"{tanda['id']}\">HLRA de prueba</tanda>",
     estimar=lambda paquete, tandas, modelo=None, saldo=None: bm.estimar_generico(PERFIL, paquete, tandas, modelo, saldo),
     verificar=_verificar, redactar_tanda=_redactar, verificar_texto_editado=lambda texto, item, tanda, paquete: None,
-    repetidos=lambda items, previos, existentes: (items, {}), campos_de_item=_campos_de_item,
+    repetidos=lambda items, previos, existentes, previas=(): (items, {}), campos_de_item=_campos_de_item,
     versiones_vigentes=_versiones)
 
 PAQUETE = {"sistema": {"nombre": "Sistema de prueba"}, "gamp": "4", "documentos": []}

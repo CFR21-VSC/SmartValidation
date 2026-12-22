@@ -32,8 +32,8 @@ def test_el_esquema_define_cada_objeto_repetido_una_sola_vez():
     acotado para que un campo nuevo no lo vuelva a pasar sin una llamada real."""
     esq = mod.esquema_salida()
     texto = json.dumps(esq, sort_keys=True)
-    assert set(esq["$defs"]) == {"origen", "requisito", "contradiccion"}
-    assert texto.count('"#/$defs/origen"') == 2 and texto.count('"#/$defs/requisito"') == 1 and texto.count('"#/$defs/contradiccion"') == 1
+    assert set(esq["$defs"]) == {"origen", "origen_citado", "requisito", "contradiccion"}
+    assert texto.count('"#/$defs/origen"') == 1 and texto.count('"#/$defs/origen_citado"') == 1 and texto.count('"#/$defs/requisito"') == 1 and texto.count('"#/$defs/contradiccion"') == 1
     refs = [x for x in texto.split('"$ref": "')[1:]]
     assert all(r.split('"')[0].removeprefix("#/$defs/") in esq["$defs"] for r in refs)
     cuerpo = json.dumps({k: v for k, v in esq.items() if k != "$defs"})
