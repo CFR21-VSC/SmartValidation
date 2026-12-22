@@ -19,7 +19,7 @@ OPS_PERSONA = OPS_MODELO + ("quitar_paso", "desconectar", "quitar_decision", "de
 CLAVES_OP = ("op", "paso", "paso_b", "campo", "valor", "accion_dato", "fuera_sistema", "despues_de", "hasta", "salidas",
              "fuente", "cita", "funcion_id", "motivo")
 MAX_PASOS, MAX_SALIDAS, MAX_SALIDAS_SIMPLES, MAX_TURNOS, MAX_OPS_TURNO = 60, 8, 3, 300, 20
-TEXTO_MAX, ETIQUETA_MAX, RESPUESTA_MAX, CITA_MIN = 200, 80, 1500, 3
+TEXTO_MAX, ETIQUETA_MAX, RESPUESTA_MAX = 200, 80, 1500
 MOTIVOS_RETIRO = ("quitado", "reemplazado", "descartado")
 MAX_ID, MAX_RETIRADOS = 999, 600           # el id mas alto que _RE_ID acepta; tope de la lista de retirados
 
@@ -266,7 +266,20 @@ def _origen_de_op(op, ctx, valor=None):
         f = ctx["funciones"].get(op.get("funcion_id"))
         if f:
             return origen("manual", None, f.get("nombre"), f.get("pagina")), False
-    return origen("propuesto", ctx["turno"], "propuesto por el agente"), fuente != "propuesto"
+    degradado = fuente != "propuesto"
+    if degradado and fuente in ("persona", "ficha") and isinstance(ctx.get("degr"), list):
+        ctx["degr"].append(_motivo_cita(op.get("cita")))
+    return origen("propuesto", ctx["turno"], "propuesto por el agente"), degradado
+
+
+def _motivo_cita(cita) -> str:
+    """Por que una fuente persona/ficha no se pudo verificar y el dato quedo «propuesto» (codigo cerrado, nunca texto)."""
+    c = norm(cita) if isinstance(cita, str) else ""
+    if not c:
+        return "cita_ausente"
+    if len(c) < CITA_MIN_VERIFICABLE or len(c.split()) < CITA_MIN_PALABRAS:
+        return "cita_corta"
+    return "cita_no_literal"
 
 
 def _poner(paso, campo, valor, o, ctx, extra=None):
@@ -802,8 +815,9 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
     nuevo = copy.deepcopy(mapa)
     ctx = {"autoridad": autoridad, "turno": turno, "respuesta": respuesta or "", "ficha": ficha or "", "rev_base": rev_base,
            "funciones": {f["id"]: f for f in (funciones or [])}}
-    res = {"aplicadas": 0, "descartadas": {}, "degradadas": 0}
+    res = {"aplicadas": 0, "descartadas": {}, "degradadas": 0, "degradadas_por": {}}
     ctx["avisos"] = []
+    ctx["degr"] = []
     ctx["previos"] = {p["id"] for p in mapa["pasos"]}
     ab = abierta if isinstance(abierta, dict) else {}
     ctx["abierta"] = (ab.get("sobre_paso"), ab.get("campo"))
@@ -832,6 +846,7 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
         except _Descarte as e:
             ctx["libera"] = False
             ctx["avisos"] = []
+            ctx["degr"] = []
             res["descartadas"][e.motivo] = res["descartadas"].get(e.motivo, 0) + 1
             continue
         nuevo = trabajo
@@ -843,6 +858,9 @@ def aplicar_operaciones(mapa, operaciones, *, autoridad="modelo", turno=None, re
         ctx["avisos"] = []
         res["aplicadas"] += 1
         res["degradadas"] += 1 if degradado else 0
+        for motivo in ctx["degr"]:
+            res["degradadas_por"][motivo] = res["degradadas_por"].get(motivo, 0) + 1
+        ctx["degr"] = []
     if autoridad != "persona":
         for i, it in enumerate(cambios_turno, 1):
             it["id"] = f"C{i}"

@@ -964,7 +964,7 @@ class MapeadorRutas:
                                          "funciones_asignadas_automaticamente": self._mp_sincronizar(db, proj_id, user, proceso, nuevo),
                                          "pregunta": salida["pregunta"], "resumen_para_confirmar": salida["resumen"],
                                          "aplicadas": salida["aplicadas"], "descartadas": salida["descartadas"],
-                                         "degradadas": salida["degradadas"], "cambios_aplicados": salida.get("cambios", []), "sugeridas": salida.get("sugeridas", 0), **base})
+                                         "degradadas": salida["degradadas"], "degradadas_por": salida.get("degradadas_por", {}), "cambios_aplicados": salida.get("cambios", []), "sugeridas": salida.get("sugeridas", 0), **base})
         except Exception as e:
             print(f"[MAPEADOR] Error en el turno: {type(e).__name__}")
             if not sin_base:

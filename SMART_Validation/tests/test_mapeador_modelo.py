@@ -880,3 +880,33 @@ def test_unir_pasos_registra_el_paso_eliminado_como_retirado_sin_texto():
     assert len(ret["huella"]) == 64 and mm.valido(n)
     assert "Paso 2" not in str(n["retirados"])                       # nunca el texto
     assert "P2" in mm.ids_usados(n) and mm.sig_id_seguro(n) >= 4     # el id no se vuelve a asignar
+
+
+# ── Una cita rechazada no baja el dato a «propuesto» en silencio ───────────────────────────────────────────────
+def _turno(cita, respuesta="Primero se recibe la muestra y despues se registra"):
+    return aplicar(mm.mapa_vacio(), [op(op="agregar_paso", paso="n1", valor="Recibe la muestra en el laboratorio", fuente="persona", cita=cita)],
+                   respuesta=respuesta)
+
+
+def test_cita_corta_deja_el_dato_propuesto_y_se_cuenta_con_codigo_cerrado():
+    n, r = _turno("recibe")
+    assert r["aplicadas"] == 1 and r["degradadas"] == 1
+    assert r["degradadas_por"] == {"cita_corta": 1}
+
+
+def test_cita_larga_que_no_esta_en_la_respuesta_se_cuenta_aparte():
+    n, r = _turno("la muestra llega por correo certificado")
+    assert r["degradadas_por"] == {"cita_no_literal": 1}
+
+
+def test_sin_cita_se_cuenta_cita_ausente_y_una_cita_valida_no_degrada():
+    assert _turno("")[1]["degradadas_por"] == {"cita_ausente": 1}
+    n, r = aplicar(mm.mapa_vacio(), [op(op="agregar_paso", paso="n1", valor="Recibe la muestra", fuente="persona",
+                                        cita="se recibe la muestra y despues")], respuesta="Primero se recibe la muestra y despues se registra")
+    assert r["degradadas"] == 0 and r["degradadas_por"] == {}
+
+
+def test_la_cita_minima_es_la_del_codigo_y_no_hay_constante_muerta():
+    assert (mm.CITA_MIN_VERIFICABLE, mm.CITA_MIN_PALABRAS) == (12, 2) and not hasattr(mm, "CITA_MIN")
+    from agentes import mapeador_conversacion as mc
+    assert "al menos 12 caracteres y 2 palabras" in mc.texto_sistema() and "al menos 3 caracteres" not in mc.texto_sistema()

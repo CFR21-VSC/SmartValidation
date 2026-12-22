@@ -11,8 +11,8 @@ from . import config, versiones
 from . import mapeador_modelo as mm
 
 AGENTE = "mapeador"
-VERSION_INSTRUCCIONES = "MAPI-INS-0.1"
-VERSION_VERIFICACION = "MAPI-VER-0.2"
+VERSION_INSTRUCCIONES = "MAPI-INS-0.2"
+VERSION_VERIFICACION = "MAPI-VER-0.3"
 NOMBRE_AGENTE = "Mapi"            # nombre provisorio: se cambia aca
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "mapeador.sistema.txt")
 CAMPOS_PREGUNTA = mm.CAMPOS + ("decision",)
@@ -219,7 +219,7 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
 
     def salida(resultado, error=None, **extra):
         return {"resultado": resultado, "mapa": mapa, "pregunta": None, "resumen": None, "aplicadas": 0, "descartadas": {},
-                "degradadas": 0, "cambios": [], "sugeridas": 0, "uso": cerrar(), "error": error, **extra}
+                "degradadas": 0, "degradadas_por": {}, "cambios": [], "sugeridas": 0, "uso": cerrar(), "error": error, **extra}
 
     msg, v = base, None
     inicio_reloj = reloj()
@@ -269,4 +269,4 @@ def turno(mapa, respuesta: str, proveedor, *, numero: int, modelo=None, funcione
         bloq = [h for h in pendientes if h["bloqueante"]]
         pregunta = mm.pregunta_de_hueco(bloq[0] if bloq else None)
     return {"resultado": "ok", "mapa": nuevo, "pregunta": pregunta, "resumen": v["resumen"], "aplicadas": res["aplicadas"],
-            "descartadas": desc, "degradadas": res["degradadas"], "cambios": res["cambios"], "sugeridas": res.get("sugeridas", 0), "uso": cerrar(), "error": None}
+            "descartadas": desc, "degradadas": res["degradadas"], "degradadas_por": res.get("degradadas_por", {}), "cambios": res["cambios"], "sugeridas": res.get("sugeridas", 0), "uso": cerrar(), "error": None}
