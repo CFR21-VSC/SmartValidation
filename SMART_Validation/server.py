@@ -4513,9 +4513,23 @@ def _categoria_de_pantalla(sys_info):
     return _ag_proyecto.categoria_de_pantalla(sys_info)
 
 
+def _entidades_por_id(lista):
+    """Contenido de una lista de entidades (sin sellos `_srev`), por id y sin importar el orden; las que no traen id van aparte."""
+    con_id, sin_id = {}, []
+    for e in (lista if isinstance(lista, list) else []):
+        e = sync_delta._strip(e)
+        i = e.get("id") if isinstance(e, dict) else None
+        if sync_delta._valid_id(i):
+            con_id[str(i)] = e
+        else:
+            sin_id.append(json.dumps(e, sort_keys=True, default=str))
+    return con_id, sorted(sin_id)
+
+
 def _cierre_del_cambio(db, proj_id, antes, despues):
     """Lo cerrado no se reabre ni se edita (la correccion va por adenda). Devuelve (codigo, claves) si el cambio de snapshot
-    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData) de un proyecto cerrado
+    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData, executor) o cualquier prueba,
+    carpeta o protocolo (cambiar, quitar, agregar) de un proyecto cerrado
     (status, snapshot finalizado o VSR sellado en Omega, en fresco; sin dato falla cerrado); si no, None. Cerrar el proyecto
     (projectData.finalized de falso a verdadero) no cuenta como cambio. Solo claves fijas: ningun texto libre."""
     claves = []
@@ -4525,6 +4539,11 @@ def _cierre_del_cambio(db, proj_id, antes, despues):
                 and (b.get("finalized") if isinstance(b, dict) else False):
             continue                                        # el registro del cierre
         if not sync_delta._same(a, b):
+            claves.append(k)
+    if not sync_delta._same(antes.get("executor") or {}, despues.get("executor") or {}):
+        claves.append("executor")
+    for k in sync_delta.KINDS:                              # pruebas, carpetas y protocolos: ni se cambian, ni se quitan, ni se agregan
+        if _entidades_por_id(antes.get(k)) != _entidades_por_id(despues.get(k)):
             claves.append(k)
     if any(t == "reabierta" for _k, _i, t in sync_delta.transitions(antes, despues)):
         claves.append("reapertura")

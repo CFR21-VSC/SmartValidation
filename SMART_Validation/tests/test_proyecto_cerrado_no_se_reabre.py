@@ -114,3 +114,80 @@ def test_una_prueba_finalizada_de_proyecto_cerrado_no_se_reabre(srv):
     _sql(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
     r = _delta(srv, pid, {"tests": {"upsert": [{"id": "t1", "finalized": False}], "remove": []}})
     assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+
+
+# ---- entidades y ejecutor de un proyecto cerrado: ni cambian, ni se quitan, ni se agregan (guardado completo y por diferencias)
+BASE_CERRADA = {"projectData": {"finalized": True, "conclusion": "ok"}, "executor": {"name": "Ana"},
+                "tests": [{"id": "t1", "finalized": True, "name": "Uno"}, {"id": "t2", "finalized": True, "name": "Dos"}],
+                "groups": [{"id": "g1", "finalized": True}], "protocols": [{"id": "p1", "finalized": True}]}
+
+
+def _cerrado_con_entidades(s):
+    pid = pid_nuevo()
+    assert guardar(s, pid, extra=BASE_CERRADA).status_code == 200
+    return pid
+
+
+def _variante(**cambios):
+    import copy
+    d = copy.deepcopy(BASE_CERRADA)
+    d.update(cambios)
+    return d
+
+
+def test_guardado_completo_de_proyecto_cerrado_no_cambia_quita_ni_agrega_entidades_ni_executor(srv):
+    pid = _cerrado_con_entidades(srv)
+    antes = _guardado(srv, pid)
+    variantes = {
+        "cambia una prueba": _variante(tests=[{"id": "t1", "finalized": True, "name": "Cambiada"}, BASE_CERRADA["tests"][1]]),
+        "quita una prueba": _variante(tests=[BASE_CERRADA["tests"][0]]),
+        "agrega una prueba": _variante(tests=BASE_CERRADA["tests"] + [{"id": "t3", "finalized": True}]),
+        "quita la carpeta": _variante(groups=[]),
+        "agrega un protocolo": _variante(protocols=BASE_CERRADA["protocols"] + [{"id": "p2", "finalized": True}]),
+        "cambia el ejecutor": _variante(executor={"name": "Otra"}),
+    }
+    for nombre, extra in variantes.items():
+        r = guardar(srv, pid, extra=extra)
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (nombre, r.text)
+    assert _guardado(srv, pid) == antes
+    assert len(_eventos(srv, pid)) == len(variantes)
+
+
+def test_guardado_completo_identico_o_solo_reordenado_de_proyecto_cerrado_sigue_andando(srv):
+    pid = _cerrado_con_entidades(srv)
+    assert guardar(srv, pid, extra=BASE_CERRADA).status_code == 200
+    assert guardar(srv, pid, extra=_variante(tests=list(reversed(BASE_CERRADA["tests"])))).status_code == 200
+    assert _eventos(srv, pid) == []
+
+
+def test_delta_de_proyecto_cerrado_no_da_alta_ni_baja_ni_cambia_entidades_ni_executor(srv):
+    pid = _cerrado_con_entidades(srv)
+    antes = _guardado(srv, pid)
+    for cambios in ({"tests": {"upsert": [{"id": "t9", "finalized": True}], "remove": []}},
+                    {"groups": {"upsert": [{"id": "g9", "finalized": False}], "remove": []}},
+                    {"meta": {"executor": {"name": "Otra"}}}):
+        r = _delta(srv, pid, cambios)
+        assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", (cambios, r.text)
+    assert _guardado(srv, pid) == antes
+    for cambios in ({"tests": {"upsert": [], "remove": ["t1"]}},                  # lo finalizado ya era inmutable: conflicto, sin cambio
+                    {"protocols": {"upsert": [{"id": "p1", "finalized": True, "x": 1}], "remove": []}}):
+        r = _delta(srv, pid, cambios)
+        assert r.status_code == 200 and r.json()["conflicts"] and _guardado(srv, pid) == antes
+
+
+def test_delta_de_proyecto_cerrado_por_estado_no_borra_una_prueba_abierta(srv):
+    pid = pid_nuevo()
+    assert guardar(srv, pid, extra={"tests": [{"id": "t1", "name": "Uno"}]}).status_code == 200
+    _sql(srv, "UPDATE projects SET status = 'closed' WHERE id = ?", (pid,))
+    antes = _guardado(srv, pid)
+    r = _delta(srv, pid, {"tests": {"upsert": [], "remove": ["t1"]}})
+    assert r.status_code == 409 and r.json()["reason"] == "proyecto_cerrado", r.text
+    assert _guardado(srv, pid) == antes
+
+
+def test_proyecto_abierto_sigue_cambiando_entidades_y_cerrando_con_ellas(srv):
+    pid = pid_nuevo()
+    assert guardar(srv, pid, extra={"tests": [{"id": "t1", "name": "Uno"}]}).status_code == 200
+    assert guardar(srv, pid, extra={"tests": [{"id": "t1", "name": "Uno bis"}, {"id": "t2"}]}).status_code == 200
+    assert _delta(srv, pid, {"tests": {"upsert": [{"id": "t3"}], "remove": ["t2"]}}).status_code == 200
+    assert guardar(srv, pid, extra={"tests": [{"id": "t1", "finalized": True}], "projectData": {"finalized": True}}).status_code == 200
