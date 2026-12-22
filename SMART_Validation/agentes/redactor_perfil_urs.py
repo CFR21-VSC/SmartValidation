@@ -26,7 +26,8 @@ def a_item(req: dict) -> dict:
             "origenes": [dict(o) for o in req["origenes"]],
             "campos": {"tipo_propuesto": req["tipo_propuesto"], "criticidad_propuesta": req["criticidad_propuesta"],
                        "criticidad_hlra": req.get("criticidad_hlra"), "tema": req.get("tema") or "ninguno",
-                       "nota_ref": req.get("nota_ref") or "", "hlra_ref": req.get("hlra_ref") or ""}}
+                       "nota_ref": req.get("nota_ref") or "", "hlra_ref": req.get("hlra_ref") or "",
+                       "carencia": bool(req.get("carencia"))}}
 
 
 def a_plano(item: dict) -> dict:
@@ -37,7 +38,7 @@ def a_plano(item: dict) -> dict:
             "origenes": item["origenes"], "tipo_propuesto": c.get("tipo_propuesto"),
             "criticidad_propuesta": c.get("criticidad_propuesta"), "criticidad_hlra": c.get("criticidad_hlra"),
             "criticidad_origen": "hlra" if c.get("criticidad_hlra") else "agente", "tema": c.get("tema") or "ninguno",
-            "nota_ref": c.get("nota_ref") or "", "estado": item["estado"], "tipo_confirmado": conf.get("tipo"),
+            "nota_ref": c.get("nota_ref") or "", "carencia": bool(c.get("carencia")), "estado": item["estado"], "tipo_confirmado": conf.get("tipo"),
             "criticidad_confirmada": conf.get("criticidad"), "decidido_por": item.get("decidido_por"),
             "decidido_en": item.get("decidido_en"), "urs_id": item.get("doc_id")}
 
@@ -74,14 +75,14 @@ def campos_de_item(item: dict) -> dict:
             or c.get("criticidad_hlra") not in (None, "CRITICO", "ALTO", "MEDIO")
             or not isinstance(c.get("tema"), str) or not isinstance(c.get("nota_ref"), str)):
         raise ErrorPerfil("campos")
-    return {k: c[k] for k in _CLAVES_CAMPOS}
+    return {**{k: c[k] for k in _CLAVES_CAMPOS}, "carencia": bool(c.get("carencia"))}
 
 
 def fila_publica(item: dict, paquete) -> dict:
     fila = a_plano(item)
     if paquete is not None:
         try:
-            fila["fuente"] = doc.columna_fuente(item["origenes"], paquete, fila["tema"])
+            fila["fuente"] = doc.columna_fuente(item["origenes"], paquete, fila["tema"], fila["carencia"])
         except Exception:
             fila["fuente"] = ""
     return fila
@@ -91,7 +92,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base, meta: dict, con
     reqs = [{"req_id": f["id"], "clase": f["clase"], "grupo": f["grupo"], "texto": f["texto"], "origenes": f["origenes"],
              "tipo": (f.get("confirmado") or {}).get("tipo"), "criticidad": (f.get("confirmado") or {}).get("criticidad"),
              "tema": (f.get("campos") or {}).get("tema") or "ninguno", "nota_ref": (f.get("campos") or {}).get("nota_ref") or "",
-             "fuera_alcance": f["estado"] == "fuera_alcance"} for f in items]
+             "carencia": bool((f.get("campos") or {}).get("carencia")), "fuera_alcance": f["estado"] == "fuera_alcance"} for f in items]
     r = doc.armar(reqs, paquete, inventario=inventario, base=base, meta=meta)
     return {"documento": r["documento"], "ids": r["ids"]}
 

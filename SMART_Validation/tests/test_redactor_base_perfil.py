@@ -91,7 +91,7 @@ def test_perfil_urs_ida_y_vuelta_de_requisitos():
     assert item["campos"]["tipo_propuesto"] == "M" and item["campos"]["criticidad_propuesta"] == "ALTO"
     assert item["clase"] == "funcional" and item["texto"] == r["texto"] and item["origenes"] == r["origenes"]
     assert pu.campos_de_item(item) == {"tipo_propuesto": "M", "criticidad_propuesta": "ALTO", "criticidad_hlra": None,
-                                       "tema": "ninguno", "nota_ref": ""}
+                                       "tema": "ninguno", "nota_ref": "", "carencia": False}
     v = pu.verificar(salida(req("Registrar cada intento de acceso fallido en el historial")), TANDA, PAQ_MOD)
     assert v["forma_ok"] and v["documento"] == {} and v["items"] == [item]
     # canonico del almacen -> plano de hoy: mismas claves y valores

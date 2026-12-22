@@ -416,3 +416,18 @@ def test_el_alcance_lista_todas_las_funciones_excluidas_sin_truncar():
     sec = next(s for s in doc["secciones"] if s.get("tipo") == "lista-incluido-excluido")
     texto = " ".join(sec["excluido"])
     assert all(f"Función no usada {n}" in texto for n in range(60)) and "Otras" not in texto and "…" not in texto
+
+
+# ── 2.3: la fuente de un requisito nacido de una carencia lo dice ──────────────────────────────────────────────
+def test_la_columna_fuente_de_una_carencia_dice_que_surge_de_una_carencia_documentada():
+    base = do.columna_fuente([{"tipo": "manual", "ref": "d1:a"}], PAQUETE)
+    marcada = do.columna_fuente([{"tipo": "manual", "ref": "d1:a"}], PAQUETE, carencia=True)
+    assert marcada == base + " | Surge de una carencia documentada"
+    r = rq("r1", texto="registrar cada alta de muestra")
+    r["carencia"] = True
+    d = do.armar([r], PAQUETE, inventario=inv(), base=None, meta=META)["documento"]
+    celdas = [str(c) for s in d["secciones"] for f in s.get("filas") or [] if isinstance(f, list) for c in f]
+    assert any("Surge de una carencia documentada" in c for c in celdas)
+    r2 = rq("r1", texto="registrar cada alta de muestra")
+    d2 = do.armar([r2], PAQUETE, inventario=inv(), base=None, meta=META)["documento"]
+    assert not any("carencia" in str(c) for s in d2["secciones"] for f in s.get("filas") or [] if isinstance(f, list) for c in f)

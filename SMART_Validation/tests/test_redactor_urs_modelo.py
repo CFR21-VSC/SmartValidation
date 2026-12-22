@@ -241,8 +241,8 @@ def test_versiones_registradas():
     v = mo.versiones_vigentes()
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
-    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.4"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.11"
+    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.5"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.12"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -532,3 +532,43 @@ def test_redactar_tanda_calificada_suma_las_instrucciones_de_varios_procesos():
 
 def test_el_esquema_no_cambia_con_varios_procesos():
     assert mo.esquema_salida() == mo.esquema_salida()
+
+
+# ── 2.3: requisito que nace de una carencia documentada ────────────────────────────────────────────────────────
+def test_el_esquema_pide_la_marca_de_carencia_como_booleano_sin_uniones():
+    esq = mo.esquema_salida()
+    item = esq["properties"]["requisitos"]["items"]
+    assert item["properties"]["carencia"] == {"type": "boolean"} and "carencia" in item["required"]
+    assert set(item["required"]) == set(item["properties"]) and _uniones(esq) == 0
+
+
+def test_la_marca_de_carencia_se_conserva_y_si_falta_es_falsa():
+    con = mo.verificar(salida(req("registrar cada acceso al sistema", carencia=True)), TANDA, PAQUETE)
+    assert con["requisitos"][0]["carencia"] is True
+    sin = mo.verificar(salida(req("registrar cada acceso al sistema")), TANDA, PAQUETE)
+    assert sin["requisitos"][0]["carencia"] is False and sin["descartados"] == {}
+    mala = mo.verificar(salida(req("registrar cada acceso al sistema", carencia="si")), TANDA, PAQUETE)
+    assert mala["requisitos"] == [] and mala["descartados"] == {"forma": 1}
+
+
+def test_las_instrucciones_piden_marcar_la_carencia():
+    t = mo.texto_sistema()
+    assert "carencia: true" in t and "carencia documentada" in t
+
+
+def test_el_perfil_lleva_la_carencia_del_requisito_hasta_la_fila_publica():
+    from agentes import redactor_perfil_urs as pu
+    item = pu.a_item({**mo.verificar(salida(req("registrar cada acceso al sistema", carencia=True)), TANDA, PAQUETE)["requisitos"][0]})
+    assert item["campos"]["carencia"] is True
+    item["id"], item["orden"], item["estado"] = "i1", 1, "aceptado"
+    item["confirmado"], item["texto_original"] = {}, item["texto"]
+    fila = pu.fila_publica(item, PAQUETE)
+    assert fila["carencia"] is True and fila["fuente"].endswith("Surge de una carencia documentada")
+    assert pu.a_item(req("registrar cada acceso al sistema"))["campos"]["carencia"] is False
+
+
+def test_la_carencia_sobrevive_al_saneo_de_campos_que_precede_a_guardar_el_item():
+    from agentes import redactor_perfil_urs as pu
+    it = pu.a_item(mo.verificar(salida(req("registrar cada acceso al sistema", carencia=True)), TANDA, PAQUETE)["requisitos"][0])
+    assert pu.campos_de_item(it)["carencia"] is True
+    assert pu.campos_de_item(pu.a_item(req("registrar cada acceso al sistema")))["carencia"] is False

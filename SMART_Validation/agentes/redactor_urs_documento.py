@@ -135,7 +135,7 @@ def _item_por_ref(paquete: dict) -> dict:
     return {i["ref"]: (d, i) for d in paquete["documentos"] for i in d["items"]}
 
 
-def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno") -> str:
+def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno", carencia: bool = False) -> str:
     """«MAN §4.2 (pág. 37)» o «MAN pág. 37» (sin seccion reconocible); «Mapa P7»; «Ficha: roles»; separados por « | ». En los no
     funcionales agrega la cita normativa que elige el codigo."""
     por_ref = _item_por_ref(paquete)
@@ -165,6 +165,8 @@ def columna_fuente(origenes: list, paquete: dict, tema: str = "ninguno") -> str:
     cita = _cita_norma(tema)
     if cita:
         partes.append(cita)
+    if carencia:
+        partes.append("Surge de una carencia documentada")
     unicos = []
     for p in partes:
         if p not in unicos:
@@ -296,7 +298,7 @@ def _fila(ident: str, fuente: str, texto: str, tipo: str, crit: str) -> list:
 
 
 def _validar(requisitos: list) -> None:
-    claves = {"req_id", "clase", "grupo", "texto", "origenes", "tipo", "criticidad", "tema", "nota_ref", "fuera_alcance"}
+    claves = {"req_id", "clase", "grupo", "texto", "origenes", "tipo", "criticidad", "tema", "nota_ref", "fuera_alcance"}      # `carencia` es opcional
     vistos = set()
     for r in requisitos:
         if (not isinstance(r, dict) or not claves <= set(r) or not isinstance(r["req_id"], str) or r["req_id"] in vistos
@@ -340,7 +342,7 @@ def _filas_con_grupos(requisitos: list, ids: dict, paquete: dict, prefijo_seccio
     for n, g in enumerate(orden, 1):
         filas.append({"subheader": f"{prefijo_seccion}.{n} {g}"})
         for r in grupos[g]:
-            filas.append(_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]),
+            filas.append(_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"], bool(r.get("carencia"))),
                                r["texto"].strip() + _nota(r, paquete), r["tipo"], r["criticidad"]))
     return filas
 
@@ -433,7 +435,7 @@ def _insertar_en_base(tabla: dict, requisitos: list, ids: dict, paquete: dict, p
     for r in _orden_estable(requisitos):
         grupos.setdefault(_grupo_de(r), []).append(r)
     for g, rs in grupos.items():
-        nuevas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete),
+        nuevas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"], bool(r.get("carencia"))), r["texto"].strip() + _nota(r, paquete),
                         r["tipo"], r["criticidad"]) for r in rs]
         inicio = next((k for k, f in enumerate(filas) if isinstance(f, dict) and "subheader" in f
                        and _norm(_RE_PREFIJO_GRUPO.sub("", str(f["subheader"]))) == _norm(g)), None)
@@ -586,7 +588,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
         _tabla_req(TITULO_NO_FUNCIONALES, _filas_con_grupos(nfs, ids, paquete, _SEC), [55, 80, 215, 30, 75])]
     if fuera:
         secs.append(_tabla_req(TITULO_FUERA, [
-            _fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete), r["tipo"],
+            _fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"], bool(r.get("carencia"))), r["texto"].strip() + _nota(r, paquete), r["tipo"],
                   r["criticidad"]) for r in _orden_estable(fuera)], [50, 80, 220, 30, 75], marca=True,
             intro=f"Los siguientes {len(fuera)} requisitos se retiran del alcance de esta validación por decisión de quien revisó el URS. "
                   "Conservan su identificador y su texto."))
@@ -655,7 +657,7 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
             doc.setdefault("secciones", []).append(tabla)
         destinos.append((tabla, rs))
     if fuera:
-        filas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"]), r["texto"].strip() + _nota(r, paquete),
+        filas = [_fila(ids[r["req_id"]], columna_fuente(r["origenes"], paquete, r["tema"], bool(r.get("carencia"))), r["texto"].strip() + _nota(r, paquete),
                        r["tipo"], r["criticidad"]) for r in _orden_estable(fuera)]
         secs = doc.setdefault("secciones", [])
         pos = next((k + 1 for k in range(len(secs) - 1, -1, -1) if isinstance(secs[k], dict) and secs[k].get("tipo") == "tabla"

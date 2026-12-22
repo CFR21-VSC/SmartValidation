@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_ta
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.4", "R-URS-VER-0.11"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.5", "R-URS-VER-0.12"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -37,8 +37,9 @@ _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "promp
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|grupos|fuente|item|cita|paso|ficha|hlra|funcion|gap|vp|limitacion|existente)\b",
                           re.IGNORECASE)
 _CLAVES_SALIDA = frozenset(("requisitos",))
-_CLAVES_REQ = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propuesto", "criticidad_propuesta", "tema", "hlra_ref",
-                         "nota_ref"))
+_CLAVES_REQ_BASE = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propuesto", "criticidad_propuesta", "tema", "hlra_ref",
+                              "nota_ref"))
+_CLAVES_REQ = _CLAVES_REQ_BASE | {"carencia"}      # `carencia`: el requisito corrige algo que la fuente documenta como faltante o mal
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _RE_CIFRA = re.compile(r"\d+(?:[.,]\d+)*")
 _RE_INFINITIVO = re.compile(r"[a-záéíóúñ]+(?:ar|er|ir|ír)\b")
@@ -99,7 +100,7 @@ def esquema_salida() -> dict:
                           "tipo_propuesto": {"type": "string", "enum": ["M", "D"]},
                           "criticidad_propuesta": {"type": "string", "enum": list(CRITICIDADES)},
                           "tema": {"type": "string", "enum": list(TEMAS)}, "hlra_ref": {"type": "string"},
-                          "nota_ref": {"type": "string"}},
+                          "nota_ref": {"type": "string"}, "carencia": {"type": "boolean"}},
            "required": sorted(_CLAVES_REQ), "additionalProperties": False}
     return {"type": "object", "properties": {"requisitos": {"type": "array", "items": req}},
             "required": ["requisitos"], "additionalProperties": False}
@@ -478,7 +479,7 @@ def _motivo_texto(texto, origenes: list, paquete: dict):
 
 
 def _forma_req(r) -> bool:
-    if not isinstance(r, dict) or set(r) != _CLAVES_REQ:
+    if not isinstance(r, dict) or set(r) not in (_CLAVES_REQ_BASE, _CLAVES_REQ) or not isinstance(r.get("carencia", False), bool):
         return False
     o = r["origenes"]
     return (all(isinstance(r[k], str) for k in ("clase", "grupo", "texto", "tipo_propuesto", "criticidad_propuesta", "tema",
@@ -586,7 +587,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             descartar("existente")
             continue
         normas.append(limpio)
-        aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"]})
+        aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"], "carencia": bool(r.get("carencia"))})
     return {"forma_ok": True, "requisitos": aceptados, "descartados": descartados}
 
 
