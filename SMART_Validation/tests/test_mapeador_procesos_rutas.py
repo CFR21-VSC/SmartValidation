@@ -513,7 +513,7 @@ def test_estados_de_la_lista_por_http(srv):
     j = lista(srv, pid).json()
     assert {p["codigo"]: p["estado_mapa"] for p in j["procesos"]} == {"PR1": "sin_mapa", "PR2": "en_conversacion", "PR3": "sin_mapa", "PR4": "sin_mapa"}
     assert next(p for p in j["procesos"] if p["codigo"] == "PR2")["rev"] == 1
-    assert {"proceso_sin_mapa_confirmado", "redactores_usan_solo_pr1"} <= {a["codigo"] for a in j["avisos"]}
+    assert "proceso_sin_mapa_confirmado" in {a["codigo"] for a in j["avisos"]} and "redactores_usan_solo_pr1" not in {a["codigo"] for a in j["avisos"]}
 
 
 def test_restaurar_y_deshacer_por_http_fusionan_retirados(srv):

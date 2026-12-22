@@ -498,7 +498,7 @@ def resolver_alias(db, project_id) -> str:
 
 
 # ── vista de la lista ─────────────────────────────────────────────────────────────────────────────────────────
-AVISOS = ("proceso_sin_mapa_confirmado", "nombre_provisorio", "redactores_usan_solo_pr1")
+AVISOS = ("proceso_sin_mapa_confirmado", "nombre_provisorio")
 
 
 def vista_lista(db, project_id, *, max_activos: int, funciones=None) -> dict:
@@ -551,8 +551,6 @@ def vista_lista(db, project_id, *, max_activos: int, funciones=None) -> dict:
     provisorios = [f["codigo"] for f in filas if f["nombre_provisorio"] and f["estado"] != "archivado"]
     if provisorios:
         avisos.append({"codigo": "nombre_provisorio", "procesos": provisorios})
-    if sum(1 for f in activos if f["estado"] == "activo") >= 2:
-        avisos.append({"codigo": "redactores_usan_solo_pr1", "procesos": [f["codigo"] for f in activos if f["estado"] == "activo" and f["codigo"] != PRIMERO]})
     avisos += asig.avisos(asignaciones, None if en_uso is None else [x["id"] for x in en_uso], activos_cod)
     return {"version": lista["version"], "funciones": lista_funciones, "funciones_sin_lectura": en_uso is None,
             "procesos": [f for f in filas if f["estado"] in ("activo", "propuesto")],

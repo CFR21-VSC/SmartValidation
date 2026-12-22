@@ -20,7 +20,7 @@ const cargar = (f) => import('data:text/javascript;base64,' + Buffer.from(fs.rea
     assert.match(L.textoAviso({ codigo: 'proceso_sin_mapa_confirmado', procesos: ['PR1'] }), /^1 proceso todavía/);
     assert.match(L.textoAviso({ codigo: 'proceso_sin_mapa_confirmado', procesos: ['PR1', 'PR2'] }), /^2 procesos todavía/);
     assert.match(L.textoAviso({ codigo: 'nombre_provisorio', procesos: ['PR1'] }), /provisorio/);
-    assert.match(L.textoAviso({ codigo: 'redactores_usan_solo_pr1', procesos: ['PR2'] }), /solo el proceso PR1/);
+    assert.strictEqual(L.textoAviso({ codigo: 'redactores_usan_solo_pr1', procesos: ['PR2'] }), 'Hay algo para revisar en la lista de procesos.');   // aviso retirado
     const raro = L.textoAviso({ codigo: '<img src=x onerror=alert(1)>', procesos: ['<b>'] });
     assert.strictEqual(raro, 'Hay algo para revisar en la lista de procesos.');           // codigo desconocido: texto generico
     assert.ok(!raro.includes('<'));

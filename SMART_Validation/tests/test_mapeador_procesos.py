@@ -453,13 +453,11 @@ def test_resumen_por_area(db):
 def test_avisos_cerrados_sin_texto(db):
     ap(db, 0, {"op": "agregar", "nombre": "Canario secreto uno"}, {"op": "agregar", "nombre": "Canario secreto dos"})
     v = mp.vista_lista(db, "p1", max_activos=60)
-    assert {a["codigo"] for a in v["avisos"]} == {"proceso_sin_mapa_confirmado", "redactores_usan_solo_pr1"}
-    assert [a for a in v["avisos"] if a["codigo"] == "redactores_usan_solo_pr1"][0]["procesos"] == ["PR2"]
+    assert {a["codigo"] for a in v["avisos"]} == {"proceso_sin_mapa_confirmado"}      # los redactores ya leen todos los procesos: sin aviso viejo
     assert "Canario" not in json.dumps(v["avisos"])
     for a in v["avisos"]:
         assert set(a) == {"codigo", "procesos"} and a["codigo"] in mp.AVISOS
-    ap(db, 1, {"op": "archivar", "codigo": "PR2"})
-    assert "redactores_usan_solo_pr1" not in {a["codigo"] for a in mp.vista_lista(db, "p1", max_activos=60)["avisos"]}
+    assert "redactores_usan_solo_pr1" not in mp.AVISOS
 
 
 def test_lista_vacia_y_con_migrados(antes):

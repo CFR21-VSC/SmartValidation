@@ -16,7 +16,6 @@ const RE_AREA = /^AR[1-9][0-9]{0,2}$/;
 const AVISOS = {
   proceso_sin_mapa_confirmado: (n) => (n === 1 ? '1 proceso todavía no tiene el mapa cerrado.' : n + ' procesos todavía no tienen el mapa cerrado.'),
   nombre_provisorio: (n) => (n === 1 ? '1 proceso tiene un nombre provisorio: renombralo.' : n + ' procesos tienen un nombre provisorio: renombralos.'),
-  redactores_usan_solo_pr1: () => 'Por ahora los documentos usan solo el proceso PR1.',
   funcion_sin_proceso: (n) => (n === 1 ? '1 función en uso no está en ningún proceso.' : n + ' funciones en uso no están en ningún proceso.'),
   proceso_sin_funciones: (n) => (n === 1 ? '1 proceso no tiene funciones asignadas (se puede mapear igual).' : n + ' procesos no tienen funciones asignadas (se pueden mapear igual).'),
   funcion_huerfana: (n) => (n === 1 ? '1 función asignada ya no figura entre las que se usan en el manual.' : n + ' funciones asignadas ya no figuran entre las que se usan en el manual.')
