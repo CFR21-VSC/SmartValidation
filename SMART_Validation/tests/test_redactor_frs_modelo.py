@@ -32,8 +32,8 @@ def test_el_esquema_define_cada_objeto_repetido_una_sola_vez():
     acotado para que un campo nuevo no lo vuelva a pasar sin una llamada real."""
     esq = mod.esquema_salida()
     texto = json.dumps(esq, sort_keys=True)
-    assert set(esq["$defs"]) == {"origen", "requisito"}
-    assert texto.count('"#/$defs/origen"') == 1 and texto.count('"#/$defs/requisito"') == 1
+    assert set(esq["$defs"]) == {"origen", "requisito", "punto_abierto"}
+    assert texto.count('"#/$defs/origen"') == 2 and texto.count('"#/$defs/requisito"') == 1 and texto.count('"#/$defs/punto_abierto"') == 1
     refs = [x for x in texto.split('"$ref": "')[1:]]
     assert all(r.split('"')[0].removeprefix("#/$defs/") in esq["$defs"] for r in refs)
     cuerpo = json.dumps({k: v for k, v in esq.items() if k != "$defs"})
@@ -43,10 +43,10 @@ def test_el_esquema_define_cada_objeto_repetido_una_sola_vez():
 
 def test_el_esquema_exige_todas_las_claves_y_no_admite_otras():
     esq = mod.esquema_salida()
-    for nombre in ("requisito", "origen"):
+    for nombre in ("requisito", "origen", "punto_abierto"):
         o = esq["$defs"][nombre]
         assert o["required"] == sorted(o["properties"]) and o["additionalProperties"] is False
-    assert esq["required"] == ["requisitos"] and esq["additionalProperties"] is False
+    assert esq["required"] == ["requisitos", "puntos_abiertos"] and esq["additionalProperties"] is False
     assert set(esq["$defs"]["requisito"]["properties"]) == {"clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"}
     assert esq["$defs"]["requisito"]["properties"]["clase"]["enum"] == list(mod.CLASES)
 

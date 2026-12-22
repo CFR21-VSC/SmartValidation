@@ -365,7 +365,7 @@ def test_la_pantalla_recibe_el_largo_de_cada_clase_del_servidor(srv):
     r = decidir(srv, pid, tid, [fun["id"]], "editar", texto=largo, confirmar={"criticidad": "CRITICO"})
     assert r.status_code == 400 and r.json()["reason"] == "largo", r.text
     from agentes import redactor_perfil_urs as pu
-    assert pu.PERFIL.largos == {"funcional": (20, 300), "no_funcional": (20, 300)}
+    assert pu.PERFIL.largos == {"funcional": (20, 300), "no_funcional": (20, 300), "punto_abierto": (35, 300)}
 
 
 def test_gamp_3_informa_todos_los_pendientes_del_documento(srv):

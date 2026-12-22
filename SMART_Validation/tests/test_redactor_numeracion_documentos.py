@@ -53,7 +53,7 @@ def test_la_regla_es_la_del_renderer():
 def _urs(reqs, gamp="4", **kw):
     p = copy.deepcopy(tu.PAQUETE)
     p["gamp"] = gamp
-    return udo.armar(reqs, p, inventario=kw.pop("inventario", tu.inv()), base=kw.pop("base", None), meta=tu.META)["documento"]
+    return udo.armar(reqs, p, inventario=kw.pop("inventario", tu.inv()), base=kw.pop("base", None), meta=tu.META, puntos=kw.pop("puntos", None))["documento"]
 
 
 FUNC = [tu.rq("r1"), tu.rq("r2", "dar de baja una muestra con su motivo", origenes=[{"tipo": "manual", "ref": "d1:b"}]),
@@ -61,12 +61,14 @@ FUNC = [tu.rq("r1"), tu.rq("r2", "dar de baja una muestra con su motivo", origen
         tu.rq("r4", "consultar una muestra por su código", grupo="Reportes", tipo="D")]
 NF = [tu.nf("n1"), tu.nf("n2", "conservar la información durante el plazo legal", tema="auditoria")]
 FUERA = [tu.rq("f1", "exportar los reportes mensuales al formato definido", grupo="Reportes", fuera=True)]
+PUNTOS = [{"texto": "Las fuentes difieren sobre el código de cada muestra recibida",
+           "origenes": [{"tipo": "manual", "ref": "d1:a"}, {"tipo": "manual", "ref": "d2:c"}]}]
 
 
 def casos_urs():
     return {"gamp3_completo": _urs(FUNC + NF + FUERA, "3"), "gamp4_completo": _urs(FUNC + NF + FUERA, "4"),
             "gamp5_completo": _urs(FUNC + NF + FUERA, "5"), "sin_no_funcionales": _urs(FUNC), "con_fuera_sin_nf": _urs(FUNC + FUERA),
-            "solo_no_funcionales": _urs(NF)}
+            "solo_no_funcionales": _urs(NF), "con_puntos_abiertos": _urs(FUNC + NF + FUERA, "4", puntos=PUNTOS)}
 
 
 @pytest.mark.parametrize("nombre", list(casos_urs()))
@@ -172,7 +174,9 @@ def casos_frs():
     p5 = tf.paquete_frs(gamp="5")
     return {"gamp4_completo": tf.armar()["documento"], "gamp5_completo": tf.armar(paquete=p5)["documento"],
             "sin_interfaces": tf.armar(items=sin_if)["documento"], "con_errores": tf.armar(items=_items_con_error())["documento"],
-            "solo_funcionales": tf.armar(items=solo_func)["documento"]}
+            "solo_funcionales": tf.armar(items=solo_func)["documento"],
+            "con_puntos_abiertos": tf.armar(puntos=[{"texto": "Las fuentes difieren sobre el motivo que exige la baja de una muestra",
+                                                    "origenes": [{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "manual", "ref": "d1:i2"}]}])["documento"]}
 
 
 @pytest.mark.parametrize("nombre", list(casos_frs()))
@@ -210,6 +214,9 @@ def test_escribe_los_json_para_la_prueba_de_javascript():
             docs = dict(docs, agregar_sobre_existente=_urs([tu.rq("a1", "registrar la baja de usuarios", grupo="Usuarios"),
                                                            tu.rq("a3", "exportar los reportes semanales", grupo="Reportes", fuera=True)],
                                                           base=base, inventario=tu.inv("URS-009")))
+            con_puntos = _urs(FUNC + NF + FUERA, "4", puntos=PUNTOS)
+            docs = dict(docs, agregar_con_puntos=_urs([tu.rq("a1", "registrar la baja de usuarios", grupo="Usuarios")], base=con_puntos, inventario=tu.inv("URS-020"),
+                                                      puntos=PUNTOS + [{"texto": "Las fuentes difieren sobre el orden de los pasos de la recepción", "origenes": PUNTOS[0]["origenes"]}]))
         ruta = os.path.join(carpeta, nombre)
         with open(ruta, "w", encoding="utf-8") as f:
             json.dump(docs, f, ensure_ascii=False)

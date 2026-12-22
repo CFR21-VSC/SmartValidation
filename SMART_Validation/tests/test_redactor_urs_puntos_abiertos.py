@@ -106,7 +106,7 @@ def test_el_perfil_guarda_el_punto_sin_campos_y_no_le_pide_tipo_ni_criticidad():
     assert pu.campos_de_item(item) == {}
     assert all(not c.se_exige_a(af.CLASE_PUNTO) for c in pu.CAMPOS_ITEM)
     assert all(c.se_exige_a("funcional") and c.se_exige_a("no_funcional") for c in pu.CAMPOS_ITEM)
-    assert pu.PERFIL.largos[af.CLASE_PUNTO] == (mo.TEXTO_MIN, mo.TEXTO_MAX)
+    assert pu.PERFIL.largos[af.CLASE_PUNTO] == (af.PUNTO_MIN, mo.TEXTO_MAX)
     with pytest.raises(pu.ErrorPerfil):
         pu.campos_de_item({**item, "campos": {"tipo_propuesto": "M"}})
 

@@ -13,19 +13,19 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_tandas as tf, redactor_frs_urs as fu_urs, versiones
-from . import redactor_urs_modelo as um
+from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.5", "R-FRS-VER-0.8"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.6", "R-FRS-VER-0.9"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
 URS_MAX, ORIGENES_MAX = 5, 3
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
-                    "contiene_id", "norma_citada", "duplicado")
+                    "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
-LARGO_POR_CLASE = {c: LARGO_TEXTO for c in CLASES}
+LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, af.CLASE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
 EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion")}
 
@@ -34,6 +34,7 @@ _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "promp
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp)\b", re.IGNORECASE)
 _CLAVES = frozenset(("clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
+_CLAVES_PUNTO = frozenset(("texto", "origenes"))
 _CLAVES_CAMPOS = frozenset(("urs_origen", "protocolo", "rotulo", "notificacion"))
 _RE_ID_PROPIO = re.compile(r"\b(?:ALG-?\d|FRS-IF\b|FRS-\d)", re.IGNORECASE)
 _RE_CAMEL = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b")
@@ -85,8 +86,11 @@ def esquema_salida() -> dict:
     origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
     requisito = _obj({"clase": {"type": "string", "enum": list(CLASES)}, "texto": cad, "urs_origen": {"type": "array", "items": cad},
                       "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad})
-    return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}}},
-            "required": ["requisitos"], "additionalProperties": False, "$defs": {"origen": origen, "requisito": requisito}}
+    punto = _obj({"texto": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}})
+    return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}},
+                                             "puntos_abiertos": {"type": "array", "items": {"$ref": "#/$defs/punto_abierto"}}},
+            "required": ["requisitos", "puntos_abiertos"], "additionalProperties": False,
+            "$defs": {"origen": origen, "requisito": requisito, "punto_abierto": punto}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -256,6 +260,34 @@ def _forma(r) -> bool:
             and _forma_origenes(r["origenes"]))
 
 
+def _forma_punto(p) -> bool:
+    return (isinstance(p, dict) and set(p) == _CLAVES_PUNTO and isinstance(p["texto"], str) and _forma_origenes(p["origenes"])
+            and len(p["origenes"]) >= 1)
+
+
+def _motivo_punto(texto, origenes: list, ctx: dict, paquete: dict):
+    """Un punto abierto describe, con las palabras neutras de siempre, algo en lo que dos fuentes de la tanda difieren: forma, largo,
+    dos fuentes distintas que existan en la tanda, neutralidad, sin ids, sin juicio, sin normas, valores tecnicos ni cifras ajenos."""
+    if not isinstance(texto, str) or ld._tiene_control(texto):
+        return "forma"
+    t = _plano(texto)
+    if not max(LARGO_TEXTO[0], af.PUNTO_MIN) <= len(t) <= LARGO_TEXTO[1]:
+        return "largo"
+    if len(af.claves_de_origen(origenes)) < 2:
+        return "punto_sin_dos_fuentes"
+    motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in origenes) if m), None)
+    if motivo:
+        return motivo
+    if not af.es_punto_neutro(t):
+        return "punto_no_neutro"
+    if af.tiene_juicio(t):
+        return "juicio_de_aptitud"
+    motivo = _sin_id_ni_norma(t, _fuente_norma([], origenes, paquete))
+    if motivo:
+        return motivo
+    return _motivo_con_origen([t], _base([], origenes, paquete))
+
+
 def _campos_de_clase_ok(r: dict) -> bool:
     vacio = lambda *claves: all(not r[k].strip() for k in claves)      # noqa: E731
     lleno = lambda *claves: all(r[k].strip() for k in claves)          # noqa: E731
@@ -371,7 +403,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
         return vacio
-    if not isinstance(crudo, dict) or set(crudo) != {"requisitos"} or not isinstance(crudo["requisitos"], list):
+    if (not isinstance(crudo, dict) or set(crudo) not in ({"requisitos", "puntos_abiertos"}, {"requisitos"})
+            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("puntos_abiertos", []), list)):
         return vacio
     descartados: dict = {}
     ctx = tf.contexto_de_tanda(tanda, paquete)
@@ -391,12 +424,29 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         items.append(_item_de(r, tanda))
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
+    # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
+    textos_puntos = []
+    for k, p in enumerate(crudo.get("puntos_abiertos", [])):
+        motivo = "forma" if not _forma_punto(p) else _motivo_punto(p["texto"], p["origenes"], ctx, paquete)
+        if motivo is None and k >= af.PUNTO_MAX:
+            motivo = "demasiados_puntos"
+        if motivo is None and any(um._parecido(_plano(p["texto"]), t) for t in textos_puntos):
+            motivo = "duplicado"
+        if motivo is not None:
+            descartados[motivo] = descartados.get(motivo, 0) + 1
+            continue
+        textos_puntos.append(_plano(p["texto"]))
+        items.append({"tanda": tanda["id"], "clase": af.CLASE_PUNTO, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
+                      "origenes": [dict(o) for o in p["origenes"]], "campos": {}})
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
 
 
 def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Largo, ausencia de ids y normas, valores tecnicos y cifras con origen (y, en un desempeño, la cifra): el motivo de descarte o
     None si el texto que edito la persona vale."""
+    if item.get("clase") == af.CLASE_PUNTO:
+        ctx = tf.contexto_de_tanda(tanda, paquete)
+        return _motivo_punto(texto, item.get("origenes") or [], ctx, paquete)
     if not isinstance(texto, str) or ld._tiene_control(texto):
         return "forma"
     t = _plano(texto)
@@ -425,7 +475,7 @@ def repetidos(items: list, previos, existentes) -> tuple:
         igual = next(((t, x) for t, x in vistos if um._parecido(it["texto"], t)), None)
         if igual is not None:
             n += 1
-            if igual[1] is not None and igual[1]["clase"] == it["clase"]:
+            if igual[1] is not None and igual[1]["clase"] == it["clase"] and it["clase"] != af.CLASE_PUNTO:
                 _fusionar_urs(igual[1], it["campos"]["urs_origen"])       # contra lo de otras tandas solo hay texto: se descarta
             continue
         vistos.append((it["texto"], it))

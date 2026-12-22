@@ -206,6 +206,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _pv.frs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, _pv.frs), completitud=(completitud,),
     menciones=((r"^Sección (\d+)$", T_IF),),
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))

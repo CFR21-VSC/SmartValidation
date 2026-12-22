@@ -1,0 +1,135 @@
+"""Puntos abiertos del FRS: lo que dos fuentes dicen distinto no se elige ni se calla. Verificacion, perfil, documento y autoverificacion.
+Proveedor SIMULADO; datos inventados."""
+import copy
+import json
+import os
+import sys
+
+import pytest
+
+os.environ.setdefault("SV_SIN_DOTENV", "1")
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(AQUI))
+sys.path.insert(0, AQUI)
+
+from agentes import redactor_afirmaciones as af, redactor_frs_documento as dfr, redactor_frs_modelo as mod, redactor_perfil_frs as pf  # noqa: E402
+import _autoverificar_helper as H  # noqa: E402
+import test_redactor_frs_documento as tfd  # noqa: E402
+from test_redactor_frs_modelo import PAQUETE, T01, T02, ver  # noqa: E402
+
+PUNTO = "Las fuentes difieren sobre el motivo que exige la baja de una muestra"
+
+
+def punto(texto=PUNTO, refs=("d1:i1", "d1:i2")):
+    return {"texto": texto, "origenes": [{"tipo": "manual", "ref": r} for r in refs]}
+
+
+def con_puntos(*puntos, tanda="T01"):
+    d = tfd.salida_frs(tanda)
+    return {**d, "puntos_abiertos": list(puntos)}
+
+
+def verificar(*puntos, tanda=T01):
+    return ver(con_puntos(*puntos, tanda=tanda["id"]), tanda)
+
+
+def solo_puntos(v):
+    return [i for i in v["items"] if i["clase"] == af.CLASE_PUNTO]
+
+
+def test_un_punto_con_dos_fuentes_y_palabras_neutras_se_acepta_sin_urs_de_origen():
+    v = verificar(punto())
+    assert v["descartados"] == {} and len(v["items"]) == 4
+    (p,) = solo_puntos(v)
+    assert p["campos"] == {} and p["grupo"] == "Registro de muestras" and p["tanda"] == "T01" and len(p["origenes"]) == 2
+
+
+def test_una_respuesta_sin_la_lista_de_puntos_sigue_valiendo():
+    v = ver(tfd.salida_frs("T01"))
+    assert v["forma_ok"] and solo_puntos(v) == []
+
+
+@pytest.mark.parametrize("p,motivo", [
+    (punto(refs=("d1:i1",)), "punto_sin_dos_fuentes"),
+    (punto(refs=("d1:i1", "d1:i1")), "punto_sin_dos_fuentes"),
+    (punto("El manual y el procedimiento dicen cosas distintas sobre la baja"), "punto_no_neutro"),
+    (punto(PUNTO + " aunque es recomendable la más estricta"), "juicio_de_aptitud"),
+    (punto(PUNTO + " según la norma GAMP 5"), "norma_citada"),
+    (punto(PUNTO + " y plantean 45 minutos"), "cifra_sin_origen"),
+    (punto(PUNTO + " como indica URS-001"), "contiene_id"),
+    (punto("Las fuentes difieren"), "largo"),
+    (punto(refs=("d1:no_existe", "d1:i1")), "ref_inexistente"),
+    (punto(refs=("d1:i3", "d1:i1")), "ref_fuera_de_tanda"),
+])
+def test_un_punto_que_no_cumple_se_descarta_con_su_motivo(p, motivo):
+    v = verificar(p)
+    assert solo_puntos(v) == [] and v["descartados"] == {motivo: 1}, v["descartados"]
+
+
+def test_forma_invalida_duplicado_y_maximo():
+    v = verificar({"texto": PUNTO}, {"texto": PUNTO, "origenes": "x"})
+    assert solo_puntos(v) == [] and v["descartados"] == {"forma": 2}
+    v = verificar(punto(), punto())
+    assert len(solo_puntos(v)) == 1 and v["descartados"] == {"duplicado": 1}
+    temas = ["los intentos", "el bloqueo", "el registro", "el alta", "la baja", "el cierre", "la apertura"]
+    v = verificar(*[punto(f"Las fuentes difieren sobre {t} de la muestra") for t in temas])
+    assert len(solo_puntos(v)) == af.PUNTO_MAX and v["descartados"] == {"demasiados_puntos": 2}
+
+
+def test_el_texto_editado_de_un_punto_se_verifica_como_punto():
+    fila = {"clase": af.CLASE_PUNTO, "origenes": punto()["origenes"], "campos": {}}
+    assert mod.verificar_texto_editado(PUNTO + " y el aviso a planta", fila, T01, PAQUETE) is None
+    assert mod.verificar_texto_editado("Registrar cada baja con su motivo en el sistema", fila, T01, PAQUETE) == "punto_no_neutro"
+
+
+def test_el_perfil_acepta_el_punto_sin_campos_y_el_documento_no_lo_cuenta_como_requisito():
+    (p,) = solo_puntos(verificar(punto()))
+    assert pf.campos_de_item(p) == {}
+    with pytest.raises(pf.ErrorPerfil):
+        pf.campos_de_item({**p, "campos": {"urs_origen": ["URS-001"], "protocolo": "", "rotulo": "", "notificacion": ""}})
+    assert pf.PERFIL.largos[af.CLASE_PUNTO] == (af.PUNTO_MIN, 300)
+    fila = pf.fila_publica({**p, "id": "i1", "orden": 1, "estado": "pendiente"}, PAQUETE)
+    assert fila["clase"] == af.CLASE_PUNTO and fila["fuente"]
+
+
+def _con_punto_en_items(items):
+    (p,) = solo_puntos(verificar(punto()))
+    return items + [{**p, "id": "fila_p", "orden": 9, "estado": "aceptado"}]
+
+
+def test_sin_puntos_el_documento_es_el_de_siempre_y_con_ellos_trae_la_seccion_antes_de_los_criterios():
+    items = tfd.items_escenario()
+    a = pf.armar(items, tfd.PAQUETE, inventario=tfd.inventario(), meta=tfd.META)
+    assert af.TITULO_PUNTOS not in [s.get("titulo") for s in a["documento"]["secciones"]]
+    b = pf.armar(_con_punto_en_items(items), tfd.PAQUETE, inventario=tfd.inventario(), meta=tfd.META)
+    assert b["ids"] == a["ids"] and set(b["ids"]) == set(a["ids"])
+    titulos = [s.get("titulo") for s in b["documento"]["secciones"]]
+    assert titulos.index(af.TITULO_PUNTOS) == titulos.index(dfr.TITULO_CRITERIOS) - 1
+    s = tfd.seccion(b["documento"], af.TITULO_PUNTOS)
+    assert s["columnas"] == ["Punto abierto", "Fuentes"] and s["intro"] == af.INTRO_PUNTOS and s["filas"][0][0] == PUNTO and s["filas"][0][1]
+    sin = dict(b["documento"], secciones=[x for x in b["documento"]["secciones"] if x.get("titulo") != af.TITULO_PUNTOS])
+    assert sin["secciones"] == a["documento"]["secciones"]
+    assert "asistencia de ia" not in json.dumps(b["documento"], ensure_ascii=False).lower()
+
+
+def _caso(refs_requisito):
+    c = H.caso_frs()
+    items = [copy.deepcopy(i) for i in c["items"]]
+    for i in items:
+        i["origenes"] = []
+    items[0]["origenes"] = [{"tipo": "manual", "ref": r} for r in refs_requisito]
+    (p,) = solo_puntos(verificar(punto()))
+    items.append({**p, "id": "fila_p", "orden": 99, "estado": "aceptado"})
+    r = pf.armar(items, c["paquete"], inventario=c["inventario"], meta=tfd.META)
+    return {**c, "documento": r["documento"], "items": items, "ids": r["ids"]}
+
+
+def _codigos(c):
+    r = H.verificar(c)
+    r = r[0] if isinstance(r, tuple) else r
+    return [(h["codigo"], h["donde"]) for h in r]
+
+
+def test_un_origen_en_un_punto_y_en_un_requisito_se_marca_y_uno_distinto_no():
+    assert any(x == af.CODIGO_ORIGEN_EN_PUNTO for x, _ in _codigos(_caso(["d1:i2"])))
+    assert not any(x == af.CODIGO_ORIGEN_EN_PUNTO for x, _ in _codigos(_caso(["d1:i3"])))

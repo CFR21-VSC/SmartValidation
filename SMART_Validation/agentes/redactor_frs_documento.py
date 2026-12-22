@@ -9,7 +9,7 @@ desempeño y de errores se omiten si no hay ninguna fila. Los errores llevan un 
 import copy
 import re
 
-from . import numeracion_secciones, redactor_frs_modelo as mod, redactor_frs_urs as fu_urs
+from . import numeracion_secciones, redactor_afirmaciones as af, redactor_frs_modelo as mod, redactor_frs_urs as fu_urs
 from .redactor_urs_documento import (AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS, _criticidad_de_celda, _lista_texto, _norm,
                                      _RE_PREFIJO_GRUPO, _txt)
 
@@ -306,12 +306,17 @@ def _numerar_subtitulos(secs: list) -> None:
                 f[2] = f[2].replace(_IF, str(n_if)) if n_if is not None else f[2].replace(f"Sección {_IF}", "Documento")
 
 
+def _filas_puntos(puntos: list, paquete: dict) -> list:
+    from . import redactor_perfil_frs as perfil          # la columna de fuentes de siempre (el perfil importa este modulo)
+    return [[" ".join(p["texto"].split()), perfil.columna_fuente(p["origenes"], paquete)] for p in puntos]
+
+
 def _documentos_citados(items: list, paquete: dict) -> list:
     refs = {o["ref"] for i in items for o in i["origenes"] if o.get("tipo") == "manual"}
     return [d for d in paquete.get("documentos") or [] if any(x["ref"] in refs for x in d["items"])]
 
 
-def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict) -> list:
+def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=()) -> list:
     urs, gamp4 = paquete["urs"], str(paquete["gamp"]) == "4"
     ficha = paquete.get("ficha") or {}
     funcionales = [i for i in ordenados if i["clase"] == "funcional"]
@@ -394,12 +399,14 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         secs.append(_tabla(TITULO_ERRORES, ["Tipo de error", "Comportamiento esperado", "Notificación"], [140, 200, 115],
                            [[e["campos"]["rotulo"], e["texto"], e["campos"]["notificacion"]] for e in errores],
                            intro="Comportamiento esperado del sistema ante condiciones de error."))
+    if puntos:
+        secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"])))
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("hlra") or {}).get("existe"):
         referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
     referencias += [[d["codigo"] + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
-                    for d in _documentos_citados(items, paquete)]
+                    for d in _documentos_citados(list(items) + list(puntos), paquete)]
     referencias += [["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"],
                     ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],
                     ["ICH Q9(R1)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
@@ -409,12 +416,14 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     return secs
 
 
-def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict, confirmaciones=None) -> dict:
+def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict, confirmaciones=None, puntos=None) -> dict:
     """{"documento", "ids": {item_id: id}}. `items`: los requisitos aceptados o editados (canonicos, con id de fila). Sin `base`: esta
-    version no agrega a un FRS existente. No muta ninguna entrada."""
+    version no agrega a un FRS existente. `puntos`: [{texto, origenes}] que las fuentes dejan abiertos (tabla «PUNTOS ABIERTOS» antes de los
+    criterios de aceptacion). No muta ninguna entrada."""
     if base is not None:
         raise ErrorDocumento("modo_no_soportado")
     items = copy.deepcopy(items)
+    puntos = copy.deepcopy(list(puntos or []))
     for i in items:
         if isinstance(i, dict) and isinstance(i.get("campos"), dict):
             i["campos"] = mod.campos_vigentes(i)         # lo que la persona corrigio en protocolo, rotulo o notificacion
@@ -450,7 +459,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""} for r in roles],
         "trazabilidad": {"recibeDe": ["URS"], "alimentaA": ["DS", "POQ", "MTR"]},
-        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob)}
+        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos)}
     return {"documento": doc, "ids": ids}
 
 

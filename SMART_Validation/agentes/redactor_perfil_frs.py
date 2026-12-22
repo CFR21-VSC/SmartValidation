@@ -6,7 +6,7 @@ base ni la red.
 Item canonico: clase funcional|interfaz|desempeno|error; campos exactos {"urs_origen": [URS-...], "protocolo", "rotulo", "notificacion"}.
 """
 from . import redactor_frs_documento as dfr, redactor_frs_fuentes as ff, redactor_frs_modelo as mod, redactor_frs_tandas as tn
-from . import redactor_base_modelo as bm
+from . import redactor_afirmaciones as af, redactor_base_modelo as bm
 from . import redactor_frs_autoverificar as autov, redactor_urs_documento as udoc
 from .redactor_base_perfil import ErrorPerfil, Perfil, aplica_por_categoria
 
@@ -17,6 +17,10 @@ MENSAJES = {"frs_existente": "El proyecto ya tiene un FRS: en esta versión no s
 
 def campos_de_item(item: dict) -> dict:
     c = item.get("campos") if isinstance(item, dict) else None
+    if isinstance(item, dict) and item.get("clase") == af.CLASE_PUNTO:      # un punto abierto no traza a un URS ni lleva protocolo, rotulo ni notificacion
+        if c not in (None, {}):
+            raise ErrorPerfil("campos")
+        return {}
     if not mod.campos_ok(c):
         raise ErrorPerfil("campos")
     return dict(c)
@@ -94,7 +98,9 @@ def cobertura(items: list, paquete: dict) -> dict:
 
 
 def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None) -> dict:
-    return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones)
+    puntos = [{"texto": i["texto"], "origenes": i["origenes"]} for i in items if i.get("clase") == af.CLASE_PUNTO]
+    items = [i for i in items if i.get("clase") != af.CLASE_PUNTO]
+    return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, puntos=puntos)
 
 
 PERFIL = Perfil(
@@ -102,7 +108,7 @@ PERFIL = Perfil(
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=("URS", "HLRA"), frenan_al_guardar=("URS",), documentos_vecinos=(),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
-    largos={c: (20, 300) for c in mod.CLASES}, texto_max=300, mensajes=MENSAJES,
+    largos={**{c: (20, 300) for c in mod.CLASES}, af.CLASE_PUNTO: (af.PUNTO_MIN, 300)}, texto_max=300, mensajes=MENSAJES,
     campos_item=(), campos_documento=lambda paquete=None: (),
     campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
