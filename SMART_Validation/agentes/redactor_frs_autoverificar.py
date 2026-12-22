@@ -14,7 +14,7 @@ COLS_ORIGEN = ("urs origen", "justificacion / origen")
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion"))
 CAMPOS_NO_TEXTO = frozenset(("urs_origen",))
-CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "puntos_abiertos", "clase", "texto", "origenes", "tipo", "ref"))
+CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
                                       "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
 

@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.9", "R-FRS-VER-0.16"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.10", "R-FRS-VER-0.17"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -25,7 +25,7 @@ MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexisten
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
-LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, af.CLASE_PUNTO)}
+LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
 EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion")}
 
@@ -88,9 +88,9 @@ def esquema_salida() -> dict:
                       "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad})
     punto = _obj({"texto": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}})
     return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}},
-                                             "puntos_abiertos": {"type": "array", "items": {"$ref": "#/$defs/punto_abierto"}}},
-            "required": ["requisitos", "puntos_abiertos"], "additionalProperties": False,
-            "$defs": {"origen": origen, "requisito": requisito, "punto_abierto": punto}}
+                                             "contradicciones": {"type": "array", "items": {"$ref": "#/$defs/contradiccion"}}},
+            "required": ["requisitos", "contradicciones"], "additionalProperties": False,
+            "$defs": {"origen": origen, "requisito": requisito, "contradiccion": punto}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -403,8 +403,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
         return vacio
-    if (not isinstance(crudo, dict) or set(crudo) not in ({"requisitos", "puntos_abiertos"}, {"requisitos"})
-            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("puntos_abiertos", []), list)):
+    if (not isinstance(crudo, dict) or set(crudo) not in ({"requisitos", "contradicciones"}, {"requisitos"}, {"requisitos", "puntos_abiertos"})
+            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("contradicciones", []), list)):
         return vacio
     descartados: dict = {}
     ctx = tf.contexto_de_tanda(tanda, paquete)
@@ -426,7 +426,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
-    for k, p in enumerate(crudo.get("puntos_abiertos", [])):
+    for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
         motivo = "forma" if not _forma_punto(p) else _motivo_punto(p["texto"], p["origenes"], ctx, paquete)
         if motivo is None and k >= af.PUNTO_MAX:
             motivo = "demasiados_puntos"
@@ -436,7 +436,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             descartados[motivo] = descartados.get(motivo, 0) + 1
             continue
         textos_puntos.append(_plano(p["texto"]))
-        items.append({"tanda": tanda["id"], "clase": af.CLASE_PUNTO, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
+        items.append({"tanda": tanda["id"], "clase": af.CLASE_CONTRADICCION, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
                       "origenes": [dict(o) for o in p["origenes"]], "campos": {}})
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
 
@@ -444,7 +444,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
 def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Largo, ausencia de ids y normas, valores tecnicos y cifras con origen (y, en un desempeño, la cifra): el motivo de descarte o
     None si el texto que edito la persona vale."""
-    if item.get("clase") == af.CLASE_PUNTO:
+    if item.get("clase") in af.CLASES_DE_PUNTO:
         ctx = tf.contexto_de_tanda(tanda, paquete)
         return _motivo_punto(texto, item.get("origenes") or [], ctx, paquete)
     if not isinstance(texto, str) or ld._tiene_control(texto):
@@ -475,7 +475,7 @@ def repetidos(items: list, previos, existentes) -> tuple:
         igual = next(((t, x) for t, x in vistos if um._parecido(it["texto"], t)), None)
         if igual is not None:
             n += 1
-            if igual[1] is not None and igual[1]["clase"] == it["clase"] and it["clase"] != af.CLASE_PUNTO:
+            if igual[1] is not None and igual[1]["clase"] == it["clase"] and it["clase"] not in af.CLASES_DE_PUNTO:
                 _fusionar_urs(igual[1], it["campos"]["urs_origen"])       # contra lo de otras tandas solo hay texto: se descarta
             continue
         vistos.append((it["texto"], it))

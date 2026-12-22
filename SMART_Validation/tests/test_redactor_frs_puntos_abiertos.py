@@ -26,7 +26,7 @@ def punto(texto=PUNTO, refs=("d1:i1", "d1:i2")):
 
 def con_puntos(*puntos, tanda="T01"):
     d = tfd.salida_frs(tanda)
-    return {**d, "puntos_abiertos": list(puntos)}
+    return {**d, "contradicciones": list(puntos)}
 
 
 def verificar(*puntos, tanda=T01):
@@ -34,7 +34,21 @@ def verificar(*puntos, tanda=T01):
 
 
 def solo_puntos(v):
-    return [i for i in v["items"] if i["clase"] == af.CLASE_PUNTO]
+    """Lo que el modelo del FRS devuelve ya no es un punto abierto sino una contradiccion que el URS no declaro."""
+    return [i for i in v["items"] if i["clase"] == af.CLASE_CONTRADICCION]
+
+
+def como_punto(i):
+    """El mismo item como un punto abierto del URS que el FRS hereda (lo unico que el FRS publica como punto)."""
+    return {**i, "clase": af.CLASE_PUNTO}
+
+
+def test_el_frs_no_crea_puntos_abiertos_solo_contradicciones_no_declaradas():
+    esq = mod.esquema_salida()
+    assert "puntos_abiertos" not in esq["properties"] and "contradicciones" in esq["properties"] and esq["required"] == ["requisitos", "contradicciones"]
+    v = ver({**tfd.salida_frs("T01"), "puntos_abiertos": [punto()]}, T01)       # una respuesta con la clave vieja: no crea ningun punto
+    assert not any(i["clase"] in (af.CLASE_PUNTO, af.CLASE_CONTRADICCION) for i in v["items"]) or v["forma_ok"] is False
+    assert af.CLASE_CONTRADICCION == "contradiccion_no_declarada" and af.CLASE_CONTRADICCION in pf.PERFIL.largos
 
 
 def test_un_punto_con_dos_fuentes_y_palabras_neutras_se_acepta_sin_urs_de_origen():
@@ -77,24 +91,24 @@ def test_forma_invalida_duplicado_y_maximo():
 
 
 def test_el_texto_editado_de_un_punto_se_verifica_como_punto():
-    fila = {"clase": af.CLASE_PUNTO, "origenes": punto()["origenes"], "campos": {}}
+    fila = {"clase": af.CLASE_CONTRADICCION, "origenes": punto()["origenes"], "campos": {}}
     assert mod.verificar_texto_editado(PUNTO + " y el aviso a planta", fila, T01, PAQUETE) is None
     assert mod.verificar_texto_editado("Registrar cada baja con su motivo en el sistema", fila, T01, PAQUETE) == "punto_no_neutro"
 
 
 def test_el_perfil_acepta_el_punto_sin_campos_y_el_documento_no_lo_cuenta_como_requisito():
     (p,) = solo_puntos(verificar(punto()))
-    assert pf.campos_de_item(p) == {}
+    assert pf.campos_de_item(p) == {} and pf.campos_de_item(como_punto(p)) == {}
     with pytest.raises(pf.ErrorPerfil):
         pf.campos_de_item({**p, "campos": {"urs_origen": ["URS-001"], "protocolo": "", "rotulo": "", "notificacion": ""}})
     assert pf.PERFIL.largos[af.CLASE_PUNTO] == (af.PUNTO_MIN, 300)
     fila = pf.fila_publica({**p, "id": "i1", "orden": 1, "estado": "pendiente"}, PAQUETE)
-    assert fila["clase"] == af.CLASE_PUNTO and fila["fuente"]
+    assert fila["clase"] == af.CLASE_CONTRADICCION and fila["fuente"]
 
 
 def _con_punto_en_items(items):
     (p,) = solo_puntos(verificar(punto()))
-    return items + [{**p, "id": "fila_p", "orden": 9, "estado": "aceptado"}]
+    return items + [{**como_punto(p), "id": "fila_p", "orden": 9, "estado": "aceptado"}]
 
 
 def test_sin_puntos_el_documento_es_el_de_siempre_y_con_ellos_trae_la_seccion_antes_de_los_criterios():
@@ -119,7 +133,7 @@ def _caso(refs_requisito):
         i["origenes"] = []
     items[0]["origenes"] = [{"tipo": "manual", "ref": r} for r in refs_requisito]
     (p,) = solo_puntos(verificar(punto()))
-    items.append({**p, "id": "fila_p", "orden": 99, "estado": "aceptado"})
+    items.append({**como_punto(p), "id": "fila_p", "orden": 99, "estado": "aceptado"})
     r = pf.armar(items, c["paquete"], inventario=c["inventario"], meta=tfd.META)
     return {**c, "documento": r["documento"], "items": items, "ids": r["ids"]}
 
@@ -133,3 +147,14 @@ def _codigos(c):
 def test_un_origen_en_un_punto_y_en_un_requisito_se_marca_y_uno_distinto_no():
     assert any(x == af.CODIGO_ORIGEN_EN_PUNTO for x, _ in _codigos(_caso(["d1:i2"])))
     assert not any(x == af.CODIGO_ORIGEN_EN_PUNTO for x, _ in _codigos(_caso(["d1:i3"])))
+
+
+def test_una_contradiccion_no_declarada_no_entra_al_documento_cuenta_como_tratado_y_como_aviso():
+    items = tfd.items_escenario()
+    (c,) = solo_puntos(verificar(punto()))
+    con = items + [{**c, "id": "fila_c", "orden": 9, "estado": "aceptado"}]
+    a = pf.armar(items, tfd.PAQUETE, inventario=tfd.inventario(), meta=tfd.META)
+    b = pf.armar(con, tfd.PAQUETE, inventario=tfd.inventario(), meta=tfd.META)
+    assert b["documento"]["secciones"] == a["documento"]["secciones"]            # no se publica: el URS no la declaro
+    cob = pf.cobertura(con, tfd.PAQUETE)
+    assert cob["contradicciones_no_declaradas"] == 1 and pf.cobertura(items, tfd.PAQUETE)["contradicciones_no_declaradas"] == 0

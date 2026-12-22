@@ -240,7 +240,7 @@ export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
   funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha',
-  alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto'
+  alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
 
@@ -609,6 +609,7 @@ export function filasCobertura(c) {
         { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }]
         .concat(enPunto.length ? [{ titulo: 'Tratados como punto abierto (' + enPunto.length + ')', items: enPunto.map(etiqueta) }] : []),
       notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
+        .concat(Number.isInteger(c.contradicciones_no_declaradas) && c.contradicciones_no_declaradas > 0 ? [c.contradicciones_no_declaradas + ' contradicción(es) entre fuentes que el URS no declaró: la persona decide; no se publican en el FRS.'] : [])
         .concat(Number.isInteger(c.frs_sin_origen_documental) ? ['Requisitos sin respaldo en un manual: ' + c.frs_sin_origen_documental + '.'] : []) };
   }
   const sinFuncion = Array.isArray(c.items_usa_sin_funcion_critica) ? c.items_usa_sin_funcion_critica.length : 0;

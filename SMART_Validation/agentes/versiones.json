@@ -68,7 +68,8 @@
     "R-URS-VER-0.17": "3eed3811c5ec",
     "R-URS-VER-0.18": "47c4d2a72b69",
     "R-URS-VER-0.19": "4d82b231daa9",
-    "R-URS-VER-0.20": "b93dcedff841"
+    "R-URS-VER-0.20": "b93dcedff841",
+    "R-URS-VER-0.21": "54dc6de099b6"
   },
   "redactor_hlra.instrucciones": {
     "R-HLRA-INS-0.1": "02ef28a85dbb",
@@ -106,7 +107,8 @@
     "R-HLRA-VER-0.22": "12aded9699bd",
     "R-HLRA-VER-0.23": "1bfcf0513609",
     "R-HLRA-VER-0.24": "8f8f3aafb56a",
-    "R-HLRA-VER-0.25": "af6d729de18c"
+    "R-HLRA-VER-0.25": "af6d729de18c",
+    "R-HLRA-VER-0.26": "f5b9e11bf7df"
   },
   "redactor_frs.instrucciones": {
     "R-FRS-INS-0.1": "dd4f2e46f32a",
@@ -117,7 +119,8 @@
     "R-FRS-INS-0.6": "2e478c4ee67f",
     "R-FRS-INS-0.7": "15391d8a4cb7",
     "R-FRS-INS-0.8": "3ccbae13587e",
-    "R-FRS-INS-0.9": "8fc1b9477aba"
+    "R-FRS-INS-0.9": "8fc1b9477aba",
+    "R-FRS-INS-0.10": "52ce7da11dd3"
   },
   "redactor_frs.verificacion": {
     "R-FRS-VER-0.1": "37325d99b117",
@@ -135,7 +138,8 @@
     "R-FRS-VER-0.13": "2c54a447be68",
     "R-FRS-VER-0.14": "7216e50adc6c",
     "R-FRS-VER-0.15": "23c4c26e2d5e",
-    "R-FRS-VER-0.16": "568864328025"
+    "R-FRS-VER-0.16": "568864328025",
+    "R-FRS-VER-0.17": "fd396b538958"
   },
   "mapeador.instrucciones": {
     "MAPI-INS-0.1": "d5181fb4f4c8",

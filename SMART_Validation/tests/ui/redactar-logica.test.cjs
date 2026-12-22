@@ -318,6 +318,12 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(d.listas[2].items, ['Sistema de planta']); assert.match(d.notas[0], /2/);
     assert.match(L.filasCobertura({ ...c, urs_sin_frs: [], interfaces_sin_frs: [] }).resumen, /0 de 5/);
   });
+  caso('FRS: una contradiccion que el URS no declaro es un aviso y tiene su rotulo', () => {
+    assert.strictEqual(L.rotuloClase('contradiccion_no_declarada'), 'Contradicción no declarada en el URS');
+    const d = L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 3, contradicciones_no_declaradas: 2, interfaces_sin_frs: [] });
+    assert.ok(d.notas.some((n) => /2 contradicción/.test(n)));
+    assert.ok(!L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 3, contradicciones_no_declaradas: 0, interfaces_sin_frs: [] }).notas.some((n) => /contradicci/.test(n)));
+  });
   caso('FRS: un URS cuyo tema es un punto abierto se muestra aparte y no como URS sin FRS', () => {
     const c = { urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, urs_en_punto_abierto: [{ id: 'URS-004', tipo: 'M', criticidad: 'ALTO' }, { id: '<x>' }], total_en_punto_abierto: 2,
       interfaces_sin_frs: [] };

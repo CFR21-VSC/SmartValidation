@@ -220,7 +220,7 @@ def hallazgos_de_tema_de_puntos(ctx, base_de) -> list:
     """[(punto_sin_tema_comun, donde)] por cada punto abierto cuyas fuentes no comparten el tema; la salida es guardarlo igual."""
     out, n = [], 0
     for it in ctx["items"] or []:
-        if not isinstance(it, dict) or it.get("clase") != CLASE_PUNTO or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+        if not isinstance(it, dict) or it.get("clase") not in CLASES_DE_PUNTO or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
             continue
         n += 1
         try:
@@ -254,6 +254,9 @@ def hallazgos_de_carencias(ctx, base_de, ya_marcada) -> list:
 
 # ── Puntos abiertos: lo que las fuentes dicen distinto no lo resuelve el agente ni se calla ──────────────────────────────────────
 CLASE_PUNTO = "punto_abierto"
+# El FRS no crea puntos abiertos (solo hereda los del URS): lo que ve incompatible y el URS no declaro es un aviso para la persona.
+CLASE_CONTRADICCION = "contradiccion_no_declarada"
+CLASES_DE_PUNTO = (CLASE_PUNTO, CLASE_CONTRADICCION)
 PUNTO_PREFIJO = "Las fuentes difieren"
 PUNTO_MIN = 35                      # «Las fuentes difieren sobre» y el tema: sin el tema no es un punto
 PUNTO_MAX = 5                       # por tanda: mas que eso es un indicio de que el agente no esta leyendo, no de que las fuentes chocan
@@ -290,10 +293,10 @@ def hallazgos_de_puntos(ctx) -> list:
     items = [i for i in ctx["items"] or [] if isinstance(i, dict) and i.get("estado") != "descartado"]
     en_punto = set()
     for i in items:
-        if i.get("clase") == CLASE_PUNTO:
+        if i.get("clase") in CLASES_DE_PUNTO:
             en_punto |= claves_de_origen(i.get("origenes"))
     out = []
     for i in items:
-        if i.get("clase") != CLASE_PUNTO and claves_de_origen(i.get("origenes")) & en_punto:
+        if i.get("clase") not in CLASES_DE_PUNTO and claves_de_origen(i.get("origenes")) & en_punto:
             out.append((CODIGO_ORIGEN_EN_PUNTO, str((ctx["ids"] or {}).get(i.get("id")) or f"{i.get('clase') or 'item'}:{i.get('orden', 0)}")))
     return out

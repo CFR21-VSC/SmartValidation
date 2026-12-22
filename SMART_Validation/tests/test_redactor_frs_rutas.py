@@ -125,7 +125,7 @@ def test_recorrido_completo_frs(srv):
     p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
     assert p["listo"] is True and p["faltantes"] == [] and p["tipo"] == "FRS" and p["modos"] == ["nuevo"]
     assert p["campos_item"] == [] and p["campos_documento"] == []
-    assert p["largos"] == {**{c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}, "punto_abierto": [35, 300]}
+    assert p["largos"] == {**{c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}, "punto_abierto": [35, 300], "contradiccion_no_declarada": [35, 300]}
     e = estimar(srv, pid).json()
     assert e["tandas"] == 4
     tid = crear(srv, pid)

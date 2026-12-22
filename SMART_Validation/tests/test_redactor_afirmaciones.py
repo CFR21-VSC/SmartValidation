@@ -97,7 +97,7 @@ def test_las_instrucciones_tratan_una_contradiccion_entre_fuentes_como_punto_abi
     from agentes import redactor_frs_modelo, redactor_hlra_modelo, redactor_urs_modelo
     for m in (redactor_urs_modelo, redactor_frs_modelo, redactor_hlra_modelo):
         t = m.texto_sistema()
-        assert "se contradicen en un hecho" in t and "punto abierto que resuelve la persona" in t
+        assert "se contradicen en un hecho" in t and ("punto abierto que resuelve la persona" in t or "Los puntos abiertos los declara el URS" in t)
     assert "brecha con contradiccion true" in redactor_hlra_modelo.texto_sistema()
 
 

@@ -156,7 +156,7 @@ def _urs_en_punto_abierto(sin: list, items: list, paquete: dict) -> list:
     for p in (paquete.get("urs") or {}).get("puntos_abiertos") or []:
         piezas |= _piezas_de_manual(p.get("fuente"))
     for i in items:
-        if isinstance(i, dict) and i.get("clase") == af.CLASE_PUNTO and i.get("estado") != "descartado":
+        if isinstance(i, dict) and i.get("clase") in af.CLASES_DE_PUNTO and i.get("estado") != "descartado":
             try:
                 piezas |= _piezas_de_manual(perfil.columna_fuente(i.get("origenes") or [], paquete))
             except Exception:      # noqa: BLE001
@@ -178,6 +178,8 @@ def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> 
     return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in (sin if tope is None else sin[:tope])],
             "urs_en_punto_abierto": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in en_punto if aparte_puntos][:200],
             "total_en_punto_abierto": len(en_punto) if aparte_puntos else 0,
+            "contradicciones_no_declaradas": sum(1 for i in items if isinstance(i, dict) and i.get("clase") == af.CLASE_CONTRADICCION
+                                                 and i.get("estado") not in ("descartado", "fuera_alcance")),
             "total_sin_frs": len(sin), "total_urs": len(urs.get("requisitos") or []),
             "urs_obligatorios_sin_frs": sum(1 for r in sin if r["tipo"] == "M"),
             "urs_nf_sin_frs": sum(1 for r in sin if r["clase"] == "no_funcional"),

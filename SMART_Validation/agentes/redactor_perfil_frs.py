@@ -17,7 +17,7 @@ MENSAJES = {"frs_existente": "El proyecto ya tiene un FRS: en esta versión no s
 
 def campos_de_item(item: dict) -> dict:
     c = item.get("campos") if isinstance(item, dict) else None
-    if isinstance(item, dict) and item.get("clase") == af.CLASE_PUNTO:      # un punto abierto no traza a un URS ni lleva protocolo, rotulo ni notificacion
+    if isinstance(item, dict) and item.get("clase") in af.CLASES_DE_PUNTO:      # un punto abierto o una contradiccion no traza a un URS ni lleva protocolo, rotulo ni notificacion
         if c not in (None, {}):
             raise ErrorPerfil("campos")
         return {}
@@ -99,7 +99,7 @@ def cobertura(items: list, paquete: dict) -> dict:
 
 def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, confirmaciones=None) -> dict:
     puntos = af.deduplicar_puntos([{"texto": i["texto"], "origenes": i["origenes"]} for i in items if i.get("clase") == af.CLASE_PUNTO])
-    items = [i for i in items if i.get("clase") != af.CLASE_PUNTO]
+    items = [i for i in items if i.get("clase") not in af.CLASES_DE_PUNTO]       # la contradiccion no declarada no se publica: es un aviso
     return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, puntos=puntos)
 
 
@@ -108,7 +108,7 @@ PERFIL = Perfil(
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=("URS", "HLRA"), frenan_al_guardar=("URS",), documentos_vecinos=(),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
-    largos={**{c: (20, 300) for c in mod.CLASES}, af.CLASE_PUNTO: (af.PUNTO_MIN, 300)}, texto_max=300, mensajes=MENSAJES,
+    largos={**{c: (20, 300) for c in mod.CLASES}, **{c: (af.PUNTO_MIN, 300) for c in af.CLASES_DE_PUNTO}}, texto_max=300, mensajes=MENSAJES,
     campos_item=(), campos_documento=lambda paquete=None: (),
     campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
