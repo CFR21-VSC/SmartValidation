@@ -236,3 +236,23 @@ def test_decision_de_verificacion_una_sola_vez_en_carrera_postgres(base):
     [h.join(30) for h in hilos]
     assert len(salidas) == 2 and sum(isinstance(s, dict) for s in salidas) == 1 and "ya_decidido" in salidas
     c.close()
+
+
+def test_una_pasada_que_solo_verifica_vuelve_a_listo_en_postgres(base):
+    """Reinicio, colgado y cancelar en cola de una pasada sin tandas por redactar: `listo` (la misma sentencia que SQLite); una redaccion a medias, parcial."""
+    c = Pg(base)
+    solo = ba.crear(c, "P1", tipo="HLRA", **{**KW, "versiones": {"verificador": {"instrucciones": "x"}}})
+    c.execute("UPDATE redactor_trabajos SET estado = 'listo', tandas_hechas = 1 WHERE id = %s".replace("%s", "?"), (solo,))
+    assert ba.reencolar(c, "P1", solo, "adm", 2.0, desde=("listo",))
+    assert ba.pedir_cancelacion(c, "P1", solo) == "detenido" and ba.obtener(c, "P1", solo)["estado"] == "listo"
+    assert ba.reencolar(c, "P1", solo, "adm", 2.0, desde=("listo",))
+    assert ba.recuperar_al_arrancar(c) == [(solo, "P1")]
+    t = ba.obtener(c, "P1", solo)
+    assert t["estado"] == "listo" and t["error_codigo"] is None
+    assert ba.reencolar(c, "P1", solo, "adm", 2.0, desde=("listo",))
+    assert ba.tomar_siguiente(c, "d")["id"] == solo
+    assert ba.vencer_colgados(c, 10 ** 10) == [(solo, "P1")] and ba.obtener(c, "P1", solo)["estado"] == "listo"
+    otro = ba.crear(c, "P1", tipo="URS", **{**KW, "clave": "otra"})           # sin segunda lectura: sigue como siempre
+    assert ba.tomar_siguiente(c, "d")["id"] == otro
+    assert ba.recuperar_al_arrancar(c) == [(otro, "P1")] and ba.obtener(c, "P1", otro)["estado"] == "parcial"
+    c.close()
