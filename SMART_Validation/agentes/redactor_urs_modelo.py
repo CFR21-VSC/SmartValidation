@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.7", "R-URS-VER-0.13"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.7", "R-URS-VER-0.14"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -84,7 +84,7 @@ def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([TEXTO_MIN, TEXTO_MAX, ORIGENES_MIN, ORIGENES_MAX, SIMILITUD_DUPLICADO, sorted(PALABRAS_VACIAS), ta.TANDA_MAX_CAR])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read() + af.texto_de_verificacion("urs"))
 
 
 def versiones_vigentes() -> dict:

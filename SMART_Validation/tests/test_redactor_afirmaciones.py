@@ -60,7 +60,7 @@ def test_hallazgos_de_terminos_por_item_con_el_id_del_documento_y_sin_texto():
         {"id": "i1", "clase": "funcional", "orden": 1, "texto": "Importar en formato CSV", "estado": "aceptado"},
         {"id": "i2", "clase": "funcional", "orden": 2, "texto": "Importar en bloques", "estado": "aceptado"},
         {"id": "i3", "clase": "funcional", "orden": 3, "texto": "Importar en formato XML", "estado": "descartado"}]}
-    assert af.hallazgos_de_terminos(ctx, lambda it, p: BASE) == [("termino_sin_fuente", "URS-007")]
+    assert af.hallazgos_de_terminos(ctx, lambda it, p: BASE, campos_texto=frozenset()) == [("termino_sin_fuente", "URS-007")]
 
 
 def test_las_instrucciones_de_los_tres_redactores_traen_la_regla_de_terminos_con_fuente():

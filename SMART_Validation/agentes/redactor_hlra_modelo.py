@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.6", "R-HLRA-VER-0.13"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.6", "R-HLRA-VER-0.14"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -93,7 +93,7 @@ def huella_verificacion() -> str:
         parametros = json.dumps([LARGO_NOMBRE, LARGO_TITULO, LARGO_TEXTO, ORIGENES_MIN, ORIGENES_MAX, sorted(TOPES.items()),
                                  um.SIMILITUD_DUPLICADO])
         return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + json.dumps(esquema_salida(True), sort_keys=True)
-                                      + parametros + texto_sistema_calificado() + f.read())
+                                      + parametros + texto_sistema_calificado() + f.read() + af.texto_de_verificacion("hlra"))
 
 
 def versiones_vigentes() -> dict:

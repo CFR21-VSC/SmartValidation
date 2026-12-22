@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.6", "R-FRS-VER-0.9"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.6", "R-FRS-VER-0.10"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -66,7 +66,7 @@ def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO, URS_MAX, ORIGENES_MAX, um.SIMILITUD_DUPLICADO])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read() + af.texto_de_verificacion("frs"))
 
 
 def versiones_vigentes() -> dict:

@@ -4,6 +4,18 @@ import re
 import unicodedata
 
 
+def texto_de_verificacion(tipo: str) -> str:
+    """El codigo de las reglas de autoverificacion de un tipo (`urs`, `frs`, `hlra`) y de las reglas compartidas: lo cubre la huella de
+    verificacion, asi que cambiar una regla cambia la version que queda anotada en cada corrida."""
+    import os
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    partes = []
+    for nombre in (os.path.basename(__file__), f"redactor_{tipo}_autoverificar.py"):
+        with open(os.path.join(aqui, nombre), encoding="utf-8") as f:
+            partes.append(f.read())
+    return "\n".join(partes)
+
+
 def norm(t) -> str:
     """Minusculas sin acentos ni espacios repetidos: la comparacion de todo este modulo."""
     s = unicodedata.normalize("NFD", str(t or "").lower())
@@ -91,18 +103,19 @@ def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
     return faltan
 
 
-CAMPOS_DE_LISTA_CERRADA = frozenset(("criticidad_propuesta", "criticidad", "verif_oq", "severidad", "tema", "contradiccion", "tipo_propuesto", "nota_ref", "hlra_ref"))
 
 
-def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: ()) -> list:
+def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, campos_texto) -> list:
     """[(termino_sin_fuente, donde)] de los items del documento (texto y campos de texto) con algun termino ausente de las fuentes que citan.
-    `base_de(item, paquete)` da el texto de esas fuentes (cada tipo de documento sabe leer las suyas). `donde` es el id del documento si lo tiene."""
+    `base_de(item, paquete)` da el texto de esas fuentes (cada tipo de documento sabe leer las suyas). `donde` es el id del documento si lo tiene.
+    `campos_texto`: los campos de `campos` que ESCRIBE el modelo (cada tipo declara los suyos); lo que calcula el codigo o es una lista
+    cerrada no se mira."""
     out = []
     paquete = ctx["paquete"]
     for it in ctx["items"] or []:
         if not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
             continue
-        piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k not in CAMPOS_DE_LISTA_CERRADA]
+        piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k in campos_texto]
         try:
             base = base_de(it, paquete)
         except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item (otra comprobacion lo senala)

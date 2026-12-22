@@ -6,6 +6,11 @@ from .redactor_base_autoverificar import Afirmacion, Declaracion, generico
 from . import redactor_afirmaciones as _af, redactor_procesos_verificar as _pv
 from . import redactor_procesos_verificar as _pv
 
+# Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
+# cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
+CAMPOS_TEXTO = frozenset()
+CAMPOS_NO_TEXTO = frozenset(("tipo_propuesto", "criticidad_propuesta", "criticidad_hlra", "tema", "hlra_ref", "nota_ref", "carencia"))
+CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "puntos_abiertos", "clase", "grupo", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_NF, T_EXCL = "REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS NO FUNCIONALES", "EXCLUSIONES EXPLÍCITAS"
 _RE_ID = re.compile(r"URS(?:-NF)?-\d{3,4}")
 _CRIT = {"critico": "CRITICO", "critica": "CRITICO", "alto": "ALTO", "alta": "ALTO", "medio": "MEDIO", "media": "MEDIO"}
@@ -90,7 +95,7 @@ def _base_de_item(it, paquete):
 
 
 def terminos(ctx):
-    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")])
+    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
             + _af.hallazgos_de_controles(ctx, _base_de_item))
 
 
