@@ -42,7 +42,13 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
   gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',
   triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
-  gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse'
+  gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse',
+  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control del sistema (impedir, bloquear o restringir) que la fuente no dice',
+  conclusion_con_juicio: 'una conclusión que afirma viabilidad o aptitud o recomienda algo', estrategia_con_juicio: 'una estrategia que afirma viabilidad o aptitud o recomienda algo',
+  ref_mapa_ambigua: 'una cita del mapa sin proceso cuando hay varios procesos', ref_mapa_inexistente: 'una cita a un paso del mapa que no existe',
+  proceso_no_incluido_citado: 'una cita a un proceso que no está incluido en este documento', transversal_sin_paso_de_proceso: 'una función de varios procesos que no cita un paso de cada uno',
+  paso_de_otro_proceso: 'una cita a un paso de un proceso que no usa esa función', proceso_sin_requisitos: 'un proceso incluido sin ningún requisito',
+  proceso_no_reflejado: 'un proceso incluido que no aparece en el documento'
 });
 export function textoHallazgoAutoverificacion(h) {
   if (!h || typeof h !== 'object' || typeof h.codigo !== 'string') return '';
@@ -610,7 +616,7 @@ const MOTIVOS = {
   ref_inexistente: 'fuente inexistente', ref_fuera_de_tanda: 'fuente de otra tanda', forma: 'forma incorrecta', largo: 'largo fuera de rango',
   contiene_id: 'llevaba identificadores', norma_citada: 'citaba normas', cifra_sin_origen: 'cifra sin origen', duplicado: 'repetido',
   existente: 'ya estaba en el URS', hlra_ref: 'referencia al HLRA inexistente', nota_ref: 'nota inexistente',
-  documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente',
+  juicio_de_aptitud: 'afirmaba viabilidad o aptitud, o recomendaba', documento_no_aplica: 'nombraba un documento que no aplica', estrategia_corta: 'estrategia con menos de tres puntos', fuente_ref: 'fuente inexistente',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
   desempeno_sin_cifra: 'desempeño sin cifra'
@@ -700,6 +706,7 @@ const ERRORES_TEXTO = (largo) => ({
   desempeno_sin_cifra: 'El objetivo de desempeño tiene que llevar una cifra.',
   ref_inexistente: 'La fuente del elemento ya no existe.',
   ref_fuera_de_tanda: 'La fuente del elemento ya no corresponde.',
+  juicio_de_aptitud: 'El texto afirma viabilidad o aptitud, o recomienda: eso lo decide la persona.',
   documento_no_aplica: 'El texto nombra un documento que no aplica a este proyecto según su categoría GAMP.'
 });
 const POR_ESTADO = { 401: 'Tu sesión venció. Ingresá de nuevo.', 403: 'Tu cuenta no tiene permiso para esta acción.', 404: 'No se encontró lo pedido.',
