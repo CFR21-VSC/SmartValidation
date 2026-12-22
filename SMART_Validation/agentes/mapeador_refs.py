@@ -31,6 +31,19 @@ def a_ref_interna(canonica_ref: str, calificado: bool) -> str:
     return canonica_ref if calificado else partes(canonica_ref)[1]
 
 
+def motivo_de_ref(ref, calificado: bool):
+    """None si la ref es valida para el modo; si no, un motivo cerrado: ref_invalida, ref_ambigua (sin prefijo con 2+ procesos activos) o
+    ref_calificada_sin_modo (con prefijo cuando hay un solo proceso: el modelo no debe usarlo)."""
+    if canonica(ref) is None:
+        return "ref_invalida"
+    con_prefijo = ref.strip().startswith("PR")
+    if calificado and not con_prefijo:
+        return "ref_ambigua"
+    if not calificado and con_prefijo:
+        return "ref_calificada_sin_modo"
+    return None
+
+
 def canonicas_de_texto(texto) -> list:
     """Referencias canonicas citadas en un texto («Mapa P3», «Mapa PR2 P3»), sin repetir, en orden de aparicion."""
     if not isinstance(texto, str):

@@ -61,3 +61,14 @@ def test_no_muta_el_documento():
     antes = copy.deepcopy(d)
     fu.urs_de_documento(d)
     assert d == antes
+
+
+def test_frs_urs_lee_mapa_PR2_P7():
+    doc = urs_doc(extra_funcionales=[_fila_urs("URS-004", "Mapa PR2 P7 | Mapa P1 | Mapa PR1 P2", "registrar el despacho", "M", "ALTO")])
+    r = fu.por_id(fu.urs_de_documento(doc))["URS-004"]
+    assert r["mapa"] == ["PR2.P7", "P1", "P2"]
+
+
+def test_frs_urs_texto_existente_no_cambia():
+    r = fu.por_id(fu.urs_de_documento(urs_doc()))
+    assert r["URS-001"]["mapa"] == ["P1"] and r["URS-002"]["mapa"] == []

@@ -68,3 +68,9 @@ def test_firmado_se_informa_y_none_si_no_se_pudo_saber():
     assert mc.citas_de_pasos(db, "p1", "PR1", ["P1"], firmado=lambda t: True)["documentos"] == [{"tipo": "URS", "firmado": True}]
     assert mc.citas_de_pasos(db, "p1", "PR1", ["P1"], firmado=lambda t: None)["documentos"] == [{"tipo": "URS", "firmado": None}]
     assert mc.citas_de_pasos(db, "p1", "PR1", ["P2"], firmado=lambda t: True)["documentos"] == []     # no cita: no aparece
+
+
+def test_citas_de_pasos_cuenta_calificada_y_sin_prefijo_en_pr1():
+    db = db_con(("p1", "URS", urs(("URS-001", "Mapa P3"), ("URS-002", "Mapa PR1 P3"), ("URS-003", "Mapa PR2 P3 | Mapa P3"))))
+    assert mc.citas_de_pasos(db, "p1", "PR1", ["P3"])["por_paso"] == {"P3": ["URS-001", "URS-002", "URS-003"]}
+    assert mc.citas_de_pasos(db, "p1", "PR2", ["P3"])["por_paso"] == {"P3": ["URS-003"]}

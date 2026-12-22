@@ -6,11 +6,21 @@ inventa un valor que el FRS despues heredaria. Un id repetido se queda con el pr
 """
 import re
 
-from . import redactor_urs_documento as udo
+from . import mapeador_refs as refs, redactor_urs_documento as udo
 
 RE_ID_URS = re.compile(r"URS(?:-NF)?-\d{3,4}", re.ASCII)
-RE_PASO_MAPA = re.compile(r"\bMapa\s+(P\d{1,3})\b", re.ASCII)
+RE_PASO_MAPA = re.compile(r"\bMapa\s+(P\d{1,3})\b", re.ASCII)   # legado: solo pasos sin prefijo
 _RE_GAMP = re.compile(r"GAMP\s*([345])\b", re.IGNORECASE)
+
+
+def _pasos_citados(fuente: str) -> list:
+    """Pasos que cita la columna «Fuente»: los del PR1 con su id sin prefijo («P7», como siempre) y los de otro proceso calificados
+    («PR2.P7»). Una cita «Mapa PR1 P7» es lo mismo que «Mapa P7»."""
+    salida = []
+    for canonica in refs.canonicas_de_texto(fuente):
+        proceso, paso = refs.partes(canonica)
+        salida.append(paso if proceso == "PR1" else canonica)
+    return salida
 
 
 def _vacio() -> dict:
@@ -49,7 +59,7 @@ def urs_de_documento(doc) -> dict:
             salida["requisitos"].append({
                 "id": ident, "clase": "no_funcional" if ident.startswith("URS-NF-") else "funcional",
                 "grupo": udo._RE_PREFIJO_GRUPO.sub("", grupo).strip() if grupo else "", "texto": texto, "fuente": fuente,
-                "tipo": tipo, "criticidad": crit, "mapa": list(dict.fromkeys(RE_PASO_MAPA.findall(fuente)))})
+                "tipo": tipo, "criticidad": crit, "mapa": _pasos_citados(fuente)})
     except Exception:
         return _vacio()
     return salida

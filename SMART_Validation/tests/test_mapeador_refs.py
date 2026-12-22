@@ -47,3 +47,10 @@ def test_idempotente():
 def test_regex_de_cita_encuentra_las_dos_formas():
     assert r.RE_CITA_MAPA.findall("MAN §4 | Mapa P3; Mapa PR2 P7") == [("", "P3"), ("PR2", "P7")]
     assert r.canonicas_de_texto("Mapa P3, Mapa PR2 P3, Mapa P3") == ["PR1.P3", "PR2.P3"]
+
+
+def test_ref_sin_prefijo_en_modo_calificado_es_ambigua():
+    assert r.motivo_de_ref("P7", True) == "ref_ambigua"
+    assert r.motivo_de_ref("PR2.P7", True) is None and r.motivo_de_ref("PR2.P7", False) == "ref_calificada_sin_modo"
+    assert r.motivo_de_ref("P7", False) is None
+    assert r.motivo_de_ref("basura", False) == "ref_invalida" and r.motivo_de_ref(None, True) == "ref_invalida"

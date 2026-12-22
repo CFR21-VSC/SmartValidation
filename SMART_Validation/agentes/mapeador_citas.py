@@ -5,10 +5,10 @@ lo leido solo devuelve ids de item validados (nunca texto del documento)."""
 import json
 import re
 
-from . import redactor_frs_urs as urs_mod
+from . import mapeador_refs as refs, redactor_frs_urs as urs_mod
 
 TIPOS_QUE_CITAN = ("URS",)         # lista cerrada; E4/E5 suman los demas
-_RE_CITA = re.compile(r"\bMapa\s+(?:(PR[1-9][0-9]{0,2})\s+)?(P[1-9][0-9]{0,2})\b", re.ASCII)
+_RE_CITA = refs.RE_CITA_MAPA
 _RE_ITEM = re.compile(r"^URS(?:-NF)?-\d{3,4}$", re.ASCII)
 
 
