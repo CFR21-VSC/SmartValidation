@@ -684,3 +684,28 @@ def test_book_package_personal_vacio_cuando_no_hay_involucrados(drp_with_pin, cl
     _seal_document(drp_with_pin, cliente)
     p = drp_with_pin.get("/projects/proj-1/book-package").json()["personal"]
     assert p["involucrados"] == [] and len(p["firmantes"]) == 2
+
+
+def test_el_servidor_rechaza_editar_un_documento_firmado_o_sellado_aunque_la_pantalla_deje_reabrir_la_seccion(drp_with_pin, cliente):
+    """«Reabrir seccion» del editor es estado de trabajo en el JSON; guardar ese JSON lo decide el servidor."""
+    cli, _uid = cliente
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    drp_with_pin.post(f"/users/{_uid}/grants", json={"project_id": "proj-1", "doc_type": "HLRA"})
+    fp = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    editado = {**SAMPLE_JSON, "secciones": [{"titulo": "Propósito", "contenido": "otro", "approved": False}]}
+    assert drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": editado}).status_code == 200   # sin firmas: se edita
+    fp = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    r = cli.post("/projects/proj-1/documents/HLRA/review-signatures", json={"pin": "1234", "content_fingerprint": fp})
+    assert r.status_code == 200, r.text
+    r = drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert r.status_code == 409 and "firmas" in r.text, r.text                       # con firmas: 409 en el servidor
+    antes = drp_with_pin.get("/projects/proj-1/documents/HLRA").json()["content_fingerprint"]
+    assert antes == fp
+
+
+def test_la_pantalla_no_ofrece_reabrir_un_cerrado_solo_desarchivar_y_avisa_que_cerrar_no_tiene_vuelta():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "static" / "dashboard.html").read_text(encoding="utf-8")
+    assert ">Reabrir<" not in html and ">Desarchivar<" in html
+    assert "pstatus === 'archived'" in html and "NO tiene vuelta atrás" in html
+    assert "podés reabrirlo" not in html and "hasta que lo reabras" not in html

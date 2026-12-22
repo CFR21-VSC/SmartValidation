@@ -916,8 +916,9 @@ function renderMain() {
         if (pstatus === 'active') {
             html += `<button class="rf-btn-secondary" id="btn-close-project">Cerrar proyecto</button>`;
             html += `<button class="rf-btn-secondary" id="btn-archive-project">Archivar</button>`;
-        } else {
-            html += `<button class="rf-btn-secondary" id="btn-reopen-project">Reabrir</button>`;
+        } else if (pstatus === 'archived') {
+            // Desarchivar es solo visibilidad: un archivado que se habia cerrado vuelve a cerrado. Lo cerrado no se reabre.
+            html += `<button class="rf-btn-secondary" id="btn-reopen-project">Desarchivar</button>`;
         }
         html += `<button class="rf-btn-secondary" id="btn-book1">📖 Generar Libro 1</button>`;
         html += `<button class="rf-btn-secondary" id="btn-libro-firmas">✍️ Vista previa — Libro de Firmas</button>`;
@@ -982,7 +983,7 @@ function renderMain() {
 
         const closeBtn = document.getElementById('btn-close-project');
         if (closeBtn) closeBtn.addEventListener('click', () => askConfirm(
-            'Cerrar proyecto', `"${selectedProject}" quedará de solo lectura — nadie va a poder cargar, corregir ni firmar nada nuevo hasta que lo reabras.`,
+            'Cerrar proyecto', `"${selectedProject}" quedará cerrado y de solo lectura: nadie va a poder cargar, corregir ni firmar nada nuevo, y NO tiene vuelta atrás (no se reabre; una corrección se documenta por adenda, fuera del proyecto).`,
             async () => {
                 const r = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/close`, { method: 'PATCH' });
                 if (r.status === 200) { await loadProjects(); await loadDocuments(); }
@@ -991,7 +992,7 @@ function renderMain() {
         ));
         const archiveBtn = document.getElementById('btn-archive-project');
         if (archiveBtn) archiveBtn.addEventListener('click', () => askConfirm(
-            'Archivar proyecto', `"${selectedProject}" se oculta de la lista por default (los datos no se borran, y podés reabrirlo cuando quieras).`,
+            'Archivar proyecto', `"${selectedProject}" se oculta de la lista por default (los datos no se borran, y podés desarchivarlo cuando quieras).`,
             async () => {
                 const r = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/archive`, { method: 'PATCH' });
                 if (r.status === 200) { await loadProjects(); await loadDocuments(); }
@@ -1001,8 +1002,8 @@ function renderMain() {
         const reopenBtn = document.getElementById('btn-reopen-project');
         if (reopenBtn) reopenBtn.addEventListener('click', async () => {
             const r = await apiFetch(`/projects/${encodeURIComponent(selectedProject)}/reopen`, { method: 'PATCH' });
-            if (r.status === 200 && r.data.ok) { showToast('Proyecto reabierto'); await loadProjects(); await loadDocuments(); }
-            else showToast(r.data.error || 'No se pudo reabrir', true);
+            if (r.status === 200 && r.data.ok) { showToast('Proyecto desarchivado'); await loadProjects(); await loadDocuments(); }
+            else showToast(r.data.error || 'No se pudo desarchivar', true);
         });
         const deleteProjectBtn = document.getElementById('btn-delete-project');
         if (deleteProjectBtn) deleteProjectBtn.addEventListener('click', () => askConfirm(
