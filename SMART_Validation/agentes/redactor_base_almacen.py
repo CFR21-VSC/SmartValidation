@@ -421,10 +421,20 @@ def desencolar(db, project_id, trabajo_id) -> bool:
                       "WHERE id = ? AND project_id = ? AND estado = 'en_cola'", (t, t, trabajo_id, project_id)).rowcount == 1
 
 
+# Una pasada «solo de verificacion»: el trabajo hizo la segunda lectura y no le queda ninguna tanda por redactar. Si se corta (cancelar,
+# reinicio, colgado), el trabajo sigue `listo` con lo que ya tenia: nunca se degrada ni se destruye lo ya redactado y decidido.
+_SOLO_VERIFICAR = ("(tandas_total > 0 AND tandas_hechas >= tandas_total AND "
+                   "replace(versiones_json, '\"verificador\"', '') <> versiones_json)")      # sin `%` ni `?`: lo toma igual SQLite y PostgreSQL
+
+
 def pedir_cancelacion(db, project_id, trabajo_id):
     """en_cola -> cancelado de una vez; en_curso -> marca para que el trabajador pare al terminar la tanda. Devuelve
-    'cancelado', 'cancelando' o None si no estaba activo."""
+    'cancelado', 'cancelando' o None si no estaba activo. Una pasada que solo verifica (sin tandas por redactar) nunca se cancela: en
+    cola vuelve a `listo` ('detenido') y en curso termina `listo` con lo ya verificado."""
     t = _ahora()
+    if db.execute(f"UPDATE redactor_trabajos SET estado = 'listo', terminado_en = ?, actualizado_en = ? "
+                  f"WHERE id = ? AND project_id = ? AND estado = 'en_cola' AND {_SOLO_VERIFICAR}", (t, t, trabajo_id, project_id)).rowcount == 1:
+        return "detenido"
     if db.execute("UPDATE redactor_trabajos SET estado = 'cancelado', terminado_en = ?, actualizado_en = ? "
                   "WHERE id = ? AND project_id = ? AND estado = 'en_cola'", (t, t, trabajo_id, project_id)).rowcount == 1:
         return "cancelado"
@@ -438,7 +448,8 @@ def vencer_colgados(db, ahora_t=None) -> list:
     """Un en_curso cuyo ultimo latido es de hace mas de VENCE_EN_CURSO_S se da por colgado: pasa a parcial ('colgado') y la
     cola sigue. Devuelve [(id, project_id)]."""
     t = _ahora() if ahora_t is None else ahora_t
-    filas = db.execute("UPDATE redactor_trabajos SET estado = 'parcial', error_codigo = 'colgado', cancelar = 0, duenio = NULL, "
+    filas = db.execute(f"UPDATE redactor_trabajos SET estado = CASE WHEN {_SOLO_VERIFICAR} THEN 'listo' ELSE 'parcial' END, "
+                       f"error_codigo = CASE WHEN {_SOLO_VERIFICAR} THEN NULL ELSE 'colgado' END, cancelar = 0, duenio = NULL, "
                        "terminado_en = ?, actualizado_en = ? WHERE estado = 'en_curso' AND actualizado_en < ? "
                        "RETURNING id, project_id", (t, t, t - VENCE_EN_CURSO_S)).fetchall()
     return [(f["id"], f["project_id"]) for f in filas]
@@ -516,8 +527,8 @@ def recuperar_al_arrancar(db) -> list:
     Devuelve [(id, project_id)] de lo tocado."""
     t = _ahora()
     tocados = db.execute(
-        "UPDATE redactor_trabajos SET estado = CASE WHEN cancelar = 1 THEN 'cancelado' ELSE 'parcial' END, "
-        "error_codigo = CASE WHEN cancelar = 1 THEN NULL ELSE 'reinicio' END, cancelar = 0, duenio = NULL, terminado_en = ?, "
+        f"UPDATE redactor_trabajos SET estado = CASE WHEN {_SOLO_VERIFICAR} THEN 'listo' WHEN cancelar = 1 THEN 'cancelado' ELSE 'parcial' END, "
+        f"error_codigo = CASE WHEN {_SOLO_VERIFICAR} OR cancelar = 1 THEN NULL ELSE 'reinicio' END, cancelar = 0, duenio = NULL, terminado_en = ?, "
         "actualizado_en = ? WHERE estado IN ('en_curso', 'en_cola') RETURNING id, project_id", (t, t)).fetchall()
     db.execute("UPDATE redactor_reservas SET estado = 'fallida', costo_usd = reserva_usd, terminado_en = ? WHERE estado = 'en_curso'", (t,))
     return [(f["id"], f["project_id"]) for f in tocados]

@@ -484,3 +484,35 @@ def test_i1_la_api_no_acepta_lo_descartado_por_respuesta_arrastre_o_segunda_lect
     assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 409
     assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200
     assert decidir(srv_v, pid, tid, [br["id"]], confirmar={"severidad": "mayor"}).status_code == 200
+
+
+def _con_decisiones(s):
+    """Un trabajo listo con la segunda lectura hecha y las decisiones de la persona ya tomadas (todo aceptado)."""
+    pid, tid = hecho(s)
+    br = por_clase(s, pid, tid, "brecha")[0]
+    assert decidir_v(s, pid, tid, br["id"], "responder_no").status_code == 200
+    aceptar_todo(s, pid, tid)
+    return pid, tid
+
+
+def _estados(s, pid, tid):
+    return {f["id"]: (f["estado"], f["confirmado"].get("criticidad") or f["confirmado"].get("severidad")) for f in propuesta(s, pid, tid)["filas"]}
+
+
+def test_i2_detener_la_verificacion_en_cola_o_con_error_del_proveedor_no_degrada_el_trabajo_listo(srv_v):
+    pid, tid = _con_decisiones(srv_v)
+    antes = _estados(srv_v, pid, tid)
+    sql_w(srv_v, "UPDATE redactor_items SET confirmado_json = REPLACE(confirmado_json, '\"v\": \"sostenido\"', '\"v\": \"sin_verificar\", \"c\": \"tope\"') "
+                 "WHERE trabajo_id = ?", (tid,))          # lo no verificado queda a la vista y se puede pedir de nuevo
+    # «Verificar lo pendiente» y el proveedor falla: sigue listo
+    srv_v.ruta_guion.write_text(json.dumps([{"_error": "limite", "tokens_entrada": 10, "tokens_salida": 1}]), encoding="utf-8")
+    maximo = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={}).json()["maximo_usd"]
+    assert pedir(srv_v, "adm_a", "POST", vr(pid, tid, "pendientes"), json={"confirmo_maximo_usd": maximo}).status_code == 202
+    t = esperar(srv_v, pid, tid)
+    assert t["estado"] == "listo" and t["error"] is None and _estados(srv_v, pid, tid) == antes
+    # la pasada queda en cola y la persona la detiene: el trabajo sigue listo con sus decisiones
+    sql_w(srv_v, "UPDATE redactor_trabajos SET estado = 'en_cola' WHERE id = ?", (tid,))
+    r = pedir(srv_v, "adm_a", "POST", rh(pid, f"trabajos/{tid}/cancelar"))
+    assert r.status_code == 200 and r.json()["resultado"] == "detenido" and r.json()["trabajo"]["estado"] == "listo", r.text
+    assert _estados(srv_v, pid, tid) == antes
+    assert any(a["action"] == "redactor_hlra_cancelar" for a in auditoria(srv_v, pid))

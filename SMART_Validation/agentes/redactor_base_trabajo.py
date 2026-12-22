@@ -210,8 +210,13 @@ class Trabajador:
         for rid, monto in alm.reservas_abiertas(db, pid, tid):
             self._cerrar_libro(trabajo, None, db, rid, False, monto, monto)
         actual = alm.obtener(db, pid, tid)
+        gastado = actual["gastado_usd"] if actual else trabajo["gastado_usd"]
+        hechas = {p["tanda"] for p in (actual or trabajo)["progreso"] if p.get("resultado") == "redactado"}
+        if self._solo_verifica(actual or trabajo, hechas):       # una pasada que solo verificaba no degrada el trabajo
+            alm.finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=gastado, duenio=self._duenio)
+            return
         alm.finalizar(db, tid, estado="parcial" if (actual and actual["tandas_hechas"]) else "error", error_codigo="interno",
-                      gastado_usd=actual["gastado_usd"] if actual else trabajo["gastado_usd"], duenio=self._duenio)
+                      gastado_usd=gastado, duenio=self._duenio)
 
     def ejecutar(self, trabajo: dict) -> str:
         """Corre un trabajo ya en_curso hasta un estado final y lo devuelve. Nunca lanza. Si no puede cerrarlo, la fila queda con
@@ -234,12 +239,18 @@ class Trabajador:
         descartados = dict(trabajo["descartados"])
         hechas = {p["tanda"] for p in progreso if p.get("resultado") == "redactado"}
         gastado, techo = trabajo["gastado_usd"], trabajo["techo_usd"]
+        solo_verifica = self._solo_verifica(trabajo, hechas)     # nada por redactar: lo que pase, el trabajo sigue listo
         try:
             perfil = self._perfiles_de(tipo)
         except KeyError:
+            if solo_verifica:
+                return self._cerrar_listo(tid, gastado)
             alm.finalizar(self._get_db(), tid, estado="error", error_codigo="interno", gastado_usd=gastado, duenio=self._duenio)
             return "error"
         if not self._tipo_habilitado(tipo):
+            if solo_verifica:
+                self._aud(trabajo, perfil, "fin", f"Trabajo {tid}: listo (la segunda lectura no se hizo: tipo apagado).")
+                return self._cerrar_listo(tid, gastado)
             final = "parcial" if hechas else "error"
             alm.finalizar(self._get_db(), tid, estado=final, error_codigo="apagado", gastado_usd=gastado, duenio=self._duenio)
             self._aud(trabajo, perfil, "fin", f"Trabajo {tid}: {final} (motivo: apagado). Tandas {len(hechas)}/{trabajo['tandas_total']}.")
@@ -250,6 +261,9 @@ class Trabajador:
         try:
             prov = self._crear_proveedor()
         except Exception:
+            if solo_verifica:
+                self._aud(trabajo, perfil, "fin", f"Trabajo {tid}: listo (la segunda lectura no se hizo: sin proveedor).")
+                return self._cerrar_listo(tid, gastado)
             alm.finalizar(self._get_db(), tid, estado="parcial" if hechas else "error", error_codigo="sin_proveedor",
                           gastado_usd=gastado, duenio=self._duenio)
             return "parcial" if hechas else "error"
@@ -387,14 +401,14 @@ class Trabajador:
             gastado, info = self._verificar(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
             if info["perdido"]:
                 return "perdido"
-            if info["cancelado"]:
+            if info["cancelado"] and not solo_verifica:      # detener solo la verificacion nunca destruye lo ya hecho y decidido
                 final = "cancelado"
         db = self._get_db()
         sit = alm.situacion(db, tid, self._duenio)
         if sit == "perdido":
             return "perdido"
         if final is None:
-            final = "cancelado" if sit == "cancelar" else "listo"
+            final = "cancelado" if sit == "cancelar" and not solo_verifica else "listo"
         elif final != "cancelado" and sit == "cancelar":
             final, error = "cancelado", None
         if not alm.finalizar(db, tid, estado=final, error_codigo=error, gastado_usd=gastado, duenio=self._duenio):
@@ -405,6 +419,18 @@ class Trabajador:
         return final
 
     # ── segunda lectura ───────────────────────────────────────────────────
+    @staticmethod
+    def _solo_verifica(trabajo, hechas) -> bool:
+        """Una pasada sin tandas por redactar de un trabajo que hace la segunda lectura (p. ej. «verificar lo pendiente»)."""
+        return bool((trabajo.get("versiones") or {}).get("verificador")) and bool(trabajo["plan"]) \
+            and all(t["id"] in hechas for t in trabajo["plan"])
+
+    def _cerrar_listo(self, tid, gastado) -> str:
+        """Cierra una pasada de solo verificacion como `listo` (sin error): lo no verificado queda sin veredicto y se puede reintentar."""
+        if not alm.finalizar(self._get_db(), tid, estado="listo", error_codigo=None, gastado_usd=gastado, duenio=self._duenio):
+            return "perdido"
+        return "listo"
+
     @staticmethod
     def _marcas_de(perfil, item, paquete) -> dict:
         """La marca de pregunta (brecha inferida) de un item recien redactado. Ante un fallo del perfil, una brecha se pregunta."""

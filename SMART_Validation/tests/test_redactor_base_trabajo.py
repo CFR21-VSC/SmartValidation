@@ -2,6 +2,7 @@
 import os
 import sqlite3
 import sys
+import time
 
 import pytest
 
@@ -427,3 +428,99 @@ def test_un_fallo_de_es_inferida_pregunta_por_las_brechas(tmp):
                                  {"clase": "brecha"}, {}) == {"_pregunta": {"inf": True}}
     assert Trabajador._marcas_de(dataclasses.replace(PERFIL_VERIF, verificacion=dataclasses.replace(PERFIL_VERIF.verificacion, es_inferida=roto)),
                                  {"clase": "funcion"}, {}) == {}
+
+
+# ── Una pasada que solo verifica nunca degrada un trabajo listo (cancelar, error, apagado, reinicio) ───────────────────────────────
+
+def _listo_con_decision(tmp, guion=None, **kw):
+    """Un trabajo listo con la redaccion hecha, sin segunda lectura (no alcanzo el maximo) y con una decision de la persona ya tomada."""
+    m = mundo_v(tmp, guion if guion is not None else [salida(DOS)], **kw)
+    tid = m.crear(verifica=True, techo=_reserva_de_la_tanda())
+    assert m.t.ejecutar(ba.tomar_siguiente(m.db, m.t._duenio)) == "listo"
+    fila = ba.filas_de(m.db, tid)[0]
+    assert ba.decidir(m.db, PERFIL_VERIF, "P1", tid, [fila["id"]], {"decision": "aceptar", "confirmar": {"S": 3}}, "adm") == 1
+    return m, tid, fila["id"]
+
+
+def _reencolar_y_correr(m, tid):
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
+    return m.t.procesar_cola()
+
+
+def _sigue_listo_con_su_decision(m, tid, fila_id):
+    t = ba.obtener(m.db, "P1", tid)
+    assert t["estado"] == "listo" and t["tandas_hechas"] == 1 and t["guardado_en"] is None
+    f = next(x for x in ba.filas_de(m.db, tid) if x["id"] == fila_id)
+    assert f["estado"] == "aceptado" and f["confirmado"]["S"] == 3 and f["decidido_por"] == "adm"
+    assert len(ba.filas_de(m.db, tid)) == 2
+
+
+def test_i2_cancelar_una_pasada_de_solo_verificar_deja_el_trabajo_listo(tmp):
+    m, tid, fid = _listo_con_decision(tmp, [salida(DOS), sostenido("i01", "i02")])
+    original = m.t._verificar_lote
+
+    def cancelando(lote, prov, **kw):
+        r = original(lote, prov, **kw)
+        ba.pedir_cancelacion(m.db, "P1", tid)
+        return r
+    m.t._verificar_lote = cancelando
+    assert _reencolar_y_correr(m, tid) == 1
+    _sigue_listo_con_su_decision(m, tid, fid)
+    assert ba.reservas_abiertas(m.db, "P1", tid) == []
+
+
+def test_i2_cancelar_antes_del_primer_lote_tambien_queda_listo(tmp):
+    m, tid, fid = _listo_con_decision(tmp)
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
+    t = ba.tomar_siguiente(m.db, m.t._duenio)
+    assert ba.pedir_cancelacion(m.db, "P1", tid) == "cancelando"
+    assert m.t.ejecutar(t) == "listo"
+    _sigue_listo_con_su_decision(m, tid, fid)
+
+
+def test_i2_tipo_apagado_sin_proveedor_o_error_interno_dejan_el_trabajo_listo(tmp):
+    for k, falla in enumerate(("tipo", "proveedor", "interno")):
+        m, tid, fid = _listo_con_decision(f"{tmp}{k}")
+        if falla == "tipo":
+            m.t._tipo_habilitado = lambda tipo: False
+        elif falla == "proveedor":
+            def sin_proveedor():
+                raise RuntimeError("sin clave")
+            m.t._crear_proveedor = sin_proveedor
+        else:
+            def roto(*a, **kw):
+                raise RuntimeError("falla del perfil")
+            m.t._armar_lote = roto
+        assert _reencolar_y_correr(m, tid) == 1, falla
+        _sigue_listo_con_su_decision(m, tid, fid)
+        assert ba.obtener(m.db, "P1", tid)["error_codigo"] is None
+
+
+def test_i2_el_interruptor_apagado_a_mitad_deja_listo_y_lo_no_verificado_reintentable(tmp):
+    m, tid, fid = _listo_con_decision(tmp, habilitada=lambda tipo: False)
+    assert _reencolar_y_correr(m, tid) == 1
+    _sigue_listo_con_su_decision(m, tid, fid)
+    assert {x["c"] for x in verifs(m).values()} == {"apagado"}
+
+
+def test_i2_reinicio_o_colgado_de_una_pasada_de_solo_verificar_vuelven_a_listo_y_de_una_redaccion_a_parcial(tmp):
+    m, tid, fid = _listo_con_decision(tmp)
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",)) and ba.tomar_siguiente(m.db, m.t._duenio) is not None
+    assert ba.recuperar_al_arrancar(m.db) == [(tid, "P1")]
+    _sigue_listo_con_su_decision(m, tid, fid)
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",)) and ba.tomar_siguiente(m.db, m.t._duenio) is not None
+    assert ba.vencer_colgados(m.db, time.time() + ba.VENCE_EN_CURSO_S + 5) == [(tid, "P1")]
+    _sigue_listo_con_su_decision(m, tid, fid)
+    # una redaccion a medias sigue siendo parcial (se puede continuar)
+    m2 = mundo_v(f"{tmp}b", [salida(DOS)])
+    t2 = m2.crear(verifica=True, plan=PLAN + [{**PLAN[0], "id": "T02"}])
+    assert ba.tomar_siguiente(m2.db, m2.t._duenio)["id"] == t2
+    ba.recuperar_al_arrancar(m2.db)
+    assert ba.obtener(m2.db, "P1", t2)["estado"] == "parcial"
+
+
+def test_i2_detener_la_verificacion_en_cola_deja_el_trabajo_listo(tmp):
+    m, tid, fid = _listo_con_decision(tmp)
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
+    assert ba.pedir_cancelacion(m.db, "P1", tid) == "detenido"
+    _sigue_listo_con_su_decision(m, tid, fid)

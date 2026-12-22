@@ -632,8 +632,11 @@ export async function renderRedactar(ctx) {
     if (!t) return null;
     const v = estadoVisible(t);
     const activo = intervaloDeConsulta(t) !== null;
+    // una pasada que solo verifica (nada por redactar) no se cancela: se detiene y el trabajo sigue listo con todo lo ya hecho y decidido
+    const soloVerifica = !!f.verificando || (t.tandas_total > 0 && t.tandas_hechas >= t.tandas_total && !!(f.prop && f.prop.verificacion && f.prop.verificacion.activa));
     const hijos = [el('h2', { class: 'sv-redactor__subtitulo', id: 'sv-rur-avance' }, 'Avance'),
-      el('p', null, el('span', { class: 'sv-pildora sv-pildora--' + v.tono }, v.rotulo), t.cancelando ? ' Cancelando: termina la tanda en curso.' : null,
+      el('p', null, el('span', { class: 'sv-pildora sv-pildora--' + v.tono }, v.rotulo),
+        t.cancelando ? (soloVerifica ? ' Deteniendo: termina el lote en curso. El trabajo sigue como estaba.' : ' Cancelando: termina la tanda en curso.') : null,
         ' ', t.modo === 'agregar' ? 'Modo agregar.' : 'Modo nuevo.'),
       el('p', null, el('progress', { class: 'sv-redactor-barra', max: Math.max(1, t.tandas_total), value: Math.min(t.tandas_hechas, Math.max(1, t.tandas_total)), 'aria-label': 'Tandas hechas' }),
         ' ', t.tandas_hechas + ' de ' + t.tandas_total + ' tandas'),
@@ -641,7 +644,7 @@ export async function renderRedactar(ctx) {
     if (Array.isArray(t.progreso) && t.progreso.length) hijos.push(el('ul', { class: 'sv-redactor-lista' }, t.progreso.map((p) => el('li', null, resumenTanda(p)))));
     if (t.error) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, t.error.mensaje || mensajeDeError(t.error.codigo, null, S.tipo)));
     const acc = [];
-    if (v.puede.cancelar) acc.push(el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'cancelar' }, disabled: S.ocupado || t.cancelando, on: { click: cancelar } }, 'Cancelar'));
+    if (v.puede.cancelar) acc.push(el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'cancelar' }, disabled: S.ocupado || t.cancelando, on: { click: cancelar } }, soloVerifica ? 'Detener la verificación' : 'Cancelar'));
     if (v.puede.continuar && !f.reanudar) acc.push(el('button', { type: 'button', class: 'sv-btn sv-btn--primario', dataset: { foco: 'continuar' }, disabled: S.ocupado, on: { click: () => continuar() } }, 'Continuar'));
     if (acc.length) hijos.push(el('div', { class: 'sv-redactor-acciones' }, acc));
     if (f.reanudar) hijos.push(el('div', { class: 'sv-aviso sv-aviso--atencion' },
