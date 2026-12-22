@@ -41,16 +41,17 @@ def _vsr_posible(db, pid) -> bool:
                           (pid,)).fetchone() is not None)
 
 
-def del_proyecto(S, db, pid, fresh=False, solo_con_vsr=False):
+def del_proyecto(S, db, pid, fresh=False, solo_con_vsr=False, finalizado=None):
     """None si el proyecto esta abierto; si no, el codigo del bloqueo. `solo_con_vsr`: la consulta a Omega por el VSR sellado se hace solo
-    si el proyecto tiene o envio un VSR (para el camino de escritura de documentos, que no debe llamar a Omega de mas)."""
+    si el proyecto tiene o envio un VSR (para el camino de escritura de documentos, que no debe llamar a Omega de mas).
+    `finalizado`: si quien llama ya tiene leido el snapshot guardado, pasa su projectData.finalized y no se vuelve a leer ni parsear."""
     try:
         fila = db.execute("SELECT status FROM projects WHERE id = ?", (pid,)).fetchone()
         if fila is None:
             return ESTADO_SIN_DATO
         if str(fila["status"] or "").strip().lower() in CERRADOS:
             return PROYECTO_CERRADO
-        if S._estado_finalizado(db, pid)["proyecto"]:
+        if (S._estado_finalizado(db, pid)["proyecto"] if finalizado is None else finalizado is True):
             return PROYECTO_CERRADO
         if solo_con_vsr and not _vsr_posible(db, pid):
             return None

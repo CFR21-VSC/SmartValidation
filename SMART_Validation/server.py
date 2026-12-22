@@ -4549,7 +4549,9 @@ def _cierre_del_cambio(db, proj_id, antes, despues):
         claves.append("reapertura")
     if not claves:
         return None
-    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+    pd = antes.get("projectData") if isinstance(antes, dict) else None
+    ya_finalizado = bool(pd.get("finalized")) if isinstance(pd, dict) else False      # `antes` es el snapshot guardado: no se relee
+    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True, finalizado=ya_finalizado)
     return (codigo, claves) if codigo is not None else None
 
 
