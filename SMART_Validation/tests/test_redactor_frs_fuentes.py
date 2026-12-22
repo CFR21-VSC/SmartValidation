@@ -174,3 +174,47 @@ def test_nombre_del_sistema_sale_de_la_ficha_si_el_proyecto_no_lo_trae():
     datos.setdefault("areas", {}).setdefault("identificacion", {})["nombre_sistema"] = {"valor": "LIMS Ficha", "origen": {"tipo": "declarado"}}
     fa.guardar(m.db, P, actual["rev"], datos, motivo=None, autor="adm", campos_cambiados=[])
     assert reunir(m)["paquete"]["sistema"]["nombre"] == "LIMS Ficha"
+
+
+# ── varios procesos (E4 / P4) ────────────────────────────────────────────────────────────────────
+
+def _con_procesos(cita):
+    from _procesos_helper import agregar_proceso, preparar
+    m = mundo_frs_ok()
+    preparar(m)
+    agregar_proceso(m, "PR2", "Despacho", [("P1", "Despachar", [], False), ("P2", "Cerrar", [], False)])
+    agregar_proceso(m, "PR3", "Compras", [("P1", "Comprar", [], False)])
+    docs = {"URS": urs_doc(extra_funcionales=[_fila_urs("URS-005", cita, "despachar cada muestra con su remito", "M", "ALTO")])}
+    return m, docs
+
+
+def test_frs_hereda_procesos_de_los_urs():
+    m, docs = _con_procesos("MAN §4.2 (pág. 3) | Mapa PR2 P1")
+    r = reunir(m, docs)
+    assert r["ok"], r
+    p = r["paquete"]
+    assert p["calificado"] is True and [x["codigo"] for x in p["procesos"]] == ["PR1", "PR2"]          # PR1 por URS-001 (sin prefijo), PR2 por URS-005
+    assert [x["id"] for x in p["mapa"]["pasos"]] == ["PR1.P1", "PR1.P2", "PR2.P1", "PR2.P2"]
+    assert p["procesos_no_incluidos"] == [{"codigo": "PR3", "nombre": "Compras", "motivo": "proceso_no_elegido"}]
+    assert "proceso_citado_no_incluible" not in r["avisos"]
+
+
+def test_frs_urs_cita_proceso_archivado_avisa():
+    m, docs = _con_procesos("MAN §4.2 (pág. 3) | Mapa PR9 P1")
+    r = reunir(m, docs)
+    assert r["ok"] and "proceso_citado_no_incluible" in r["avisos"] and set(r["avisos"]) <= set(ff.AVISOS)
+    assert [x["codigo"] for x in r["paquete"]["procesos"]] == ["PR1"]
+
+
+def test_frs_alcance_pedido_se_cruza_con_lo_citado():
+    m, docs = _con_procesos("MAN §4.2 (pág. 3) | Mapa PR2 P1")
+    r = ff.reunir(m.db, P, docs, {"procesos": ["PR2"]})
+    assert [x["codigo"] for x in r["paquete"]["procesos"]] == ["PR2"]
+
+
+def test_frs_un_solo_proceso_paquete_identico():
+    m = mundo_frs_ok()
+    antes = reunir(m)
+    from _procesos_helper import preparar
+    preparar(m)
+    assert reunir(m) == antes and "procesos" not in antes["paquete"]

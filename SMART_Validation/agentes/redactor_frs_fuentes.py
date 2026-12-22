@@ -7,13 +7,14 @@ fuentes. De la ficha solo viajan roles e interfaces, sin nombres de personas.
 """
 import re
 
-from . import mapeador_almacen, mapeador_contrato, proyecto
+from . import mapeador_almacen, mapeador_contrato, mapeador_refs as refs, proyecto, redactor_fuentes_procesos as fprocesos
 from . import redactor_frs_urs as fu_urs, redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin_decidir", "categoria_fuera_de_matriz",
              "frs_no_aplica_gamp", "hlra_no_aplica", "frs_existente", "urs_sin_dato", "gamp_distinto_del_urs")      # bloquean
 AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir",
-          "urs_repetidos", "item_clave_repetida")                                         # solo informan
+          "urs_repetidos", "item_clave_repetida", "proceso_sin_mapa", "proceso_mapa_sin_cerrar", "proceso_mapa_ilegible",
+          "proceso_citado_no_incluible", "funcion_del_mapa_sin_item")                                         # solo informan
 MAX_IDS_DETALLE = 20
 GAMP_CON_FRS = ("4", "5")
 _RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
@@ -49,6 +50,25 @@ def _mapa(db, project_id: str):
         return None
     contrato = mapeador_contrato.para_agentes(actual["mapa"], actual["rev"], None)
     return {"pasos": [{k: p.get(k) for k in _COLS_PASO} for p in contrato["pasos"]]}
+
+
+def _procesos_citados(db, project_id, urs, documentos, alcance, avisos):
+    """Con 2 o mas procesos activos: los procesos que el FRS considera son los que citan sus URS (y estan con mapa cerrado), cruzados con
+    el alcance pedido; no «todos». Un proceso citado que ya no se puede incluir deja el aviso `proceso_citado_no_incluible` y no bloquea.
+    None con un solo proceso (el paquete de siempre)."""
+    if urs is None or len(fprocesos.procesos_activos(db, project_id)) < 2:
+        return None
+    por_clave = fu._por_clave(documentos)
+    citados = {refs.partes(c)[0] for r in urs["requisitos"] for c in (refs.canonica(x) for x in r.get("mapa") or []) if c}
+    todos = fprocesos.reunir_procesos(db, project_id, None, por_clave)
+    incluibles = [p["codigo"] for p in todos["procesos"]]
+    if any(c not in incluibles for c in citados):
+        avisos.append("proceso_citado_no_incluible")
+    pedidos = alcance.get("procesos") if isinstance(alcance, dict) and "procesos" in alcance else None
+    efectivos = [c for c in incluibles if c in citados and (pedidos is None or c in pedidos)]
+    multi = fprocesos.reunir_procesos(db, project_id, {"procesos": efectivos}, por_clave)
+    avisos += [a for a in multi["avisos"] if a not in avisos]
+    return multi
 
 
 def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
@@ -102,7 +122,12 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     sin_decidir = sum(1 for d in crudos for i in d["items"] if i["decision"] == "sin_decidir")
     if sin_decidir:
         avisos.append("items_sin_decidir")
-    mapa = _mapa(db, project_id)
+    multi = _procesos_citados(db, project_id, urs, documentos, alcance, avisos)
+    if multi is not None:
+        mapa = ({"pasos": [{**{k: p.get(k) for k in _COLS_PASO}, "id": p["id"], "proceso_codigo": p["proceso_codigo"]} for p in multi["pasos"]]}
+                if multi["pasos"] else None)
+    else:
+        mapa = _mapa(db, project_id)
     if mapa is None:
         avisos.append("mapa_faltante")
     from ficha import almacen as ficha_almacen   # import local: ficha importa de agentes (evita ciclo al cargar)
@@ -119,6 +144,9 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
                "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"), "codigo": codigo_de(urs["codigo"], project_id)}
     paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "documentos": documentos, "mapa": mapa or {"pasos": []}, "ficha": ficha,
                "hlra": {"existe": hlra is not None, "funciones": fu.hlra_de_documento(hlra)["funciones"] if hlra else []}, "sin_decidir": sin_decidir}
+    if multi is not None:
+        paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})
+        paquete["mapa"]["rev"] = multi["rev"]
     return {"ok": True, "faltantes": [], "avisos": avisos, "detalle": detalle, "paquete": paquete}
 
 

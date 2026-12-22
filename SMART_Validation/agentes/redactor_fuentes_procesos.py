@@ -75,7 +75,7 @@ def reunir_procesos(db, project_id, alcance=None, por_clave=None) -> dict:
     activos = procesos_activos(db, project_id)
     if len(activos) < 2:
         return salida
-    elegidos = None if not alcance or not alcance.get("procesos") else set(alcance["procesos"])
+    elegidos = None if not alcance or "procesos" not in alcance else set(alcance["procesos"])
     ilegibles = []
     actuales = alm.leer_actuales(db, project_id, ilegibles)
     areas = _areas(db, project_id)
