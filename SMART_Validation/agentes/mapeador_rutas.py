@@ -103,6 +103,24 @@ def _funciones_o_none(db, proj_id):
     return _funciones(db, proj_id) if isinstance(lista, list) else None
 
 
+def _funciones_de(db, proj_id, proceso, para) -> list:
+    """Funciones con las que se trabaja en un proceso. `turno` (conversa con el modelo): con DOS O MAS procesos activos, solo las
+    asignadas a ese proceso (el modelo no puede ofrecer ni vincular otras); con uno solo, todas las en uso, como siempre.
+    `edicion` (a mano, aceptar una sugerencia): todas; vincular una la asigna al guardar."""
+    todas = _funciones(db, proj_id)
+    if para != "turno" or not todas:
+        return todas
+    try:
+        if sum(1 for p in mp.leer_lista(db, proj_id)["procesos"] if p["estado"] == "activo") < 2:
+            return todas
+        asignadas = set(asig.activas_de(db, proj_id, proceso)) if asig.tabla_disponible() else set()
+    except Exception as e:
+        _S._db_rollback_quiet(db)
+        print(f"[MAPEADOR] No se pudieron leer las funciones del proceso: {type(e).__name__}")
+        return []              # ante la duda, el modelo no ve ninguna (nunca todas por error)
+    return [f for f in todas if f["id"] in asignadas]
+
+
 def _hojas(obj, salida, nivel=0):
     if len(salida) >= 200 or nivel > 8:
         return
@@ -369,6 +387,7 @@ class MapeadorRutas:
                 return self._send_json(200, {"ok": True, "revisiones": alm.listar(db, proj_id, proceso=codigo)})
             rev, mapa = self._mp_cargar(db, proj_id, codigo)
             funciones = _funciones(db, proj_id)
+            de_turno = _funciones_de(db, proj_id, codigo, "turno")
             if accion == "contrato":
                 return self._send_json(200, {"ok": True, "contrato": mct.para_agentes(mapa, rev, funciones or None)})
             if accion == "contrato.csv":
@@ -376,14 +395,14 @@ class MapeadorRutas:
             if accion == "tabla.csv":
                 return self._mp_csv(mct.csv_cinco_columnas(mapa), f"mapa-proceso{sufijo}-r{rev}.csv")
             motor = self._mp_motor(db, proj_id)
-            largo = len(conv.mensaje_usuario(mapa, mm.huecos(mapa), "x" * 400, mapa["turnos"] + 1, funciones, "")) + 800
+            largo = len(conv.mensaje_usuario(mapa, mm.huecos(mapa), "x" * 400, mapa["turnos"] + 1, de_turno, "")) + 800
             costos = alm.costos(motor["modelo"], largo)
             ultimo = alm.leer_actual(db, proj_id, proceso=codigo) if rev else None
             bloqueo = bq.del_proyecto(S, db, proj_id)         # solo un codigo: la pantalla deshabilita las acciones y dice el motivo
             resp = {"ok": True, "rev": rev, "mapa": mapa, "huecos": mm.huecos(mapa), "motor": motor, "bloqueo": bloqueo,
                     "puede_editar": S.autorizado(db, user, "editar_ficha", proj_id) and S.autorizado(db, user, "usar_ia"),
                     "turno_en_curso": alm.en_curso(db, proj_id), "turno_en_curso_proceso": alm.en_curso(db, proj_id, proceso=codigo),
-                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones),
+                    "proceso": self._mp_ficha_proceso(db, proj_id, codigo), "funciones_conocidas": len(funciones), "funciones_asignadas": len(de_turno),
                     "consentimiento": {"vigente": bool(S._ag_proyecto.estado_consentimiento(db, proj_id)["vigente"]),
                                        "puede_darlo": S.autorizado(db, user, "editar_datos_proyecto", proj_id)},
                     "puede_deshacer": bool(ultimo and ultimo["tipo"] == "turno"),
@@ -803,7 +822,7 @@ class MapeadorRutas:
         except prov_mod.ErrorProveedor:
             return self._send_json(503, {"ok": False, "reason": "sin_proveedor", "error": "Servicio de IA no disponible."})
         numero = mapa["turnos"] + 1
-        funciones, ficha = _funciones(db, proj_id), _ficha_texto(db, proj_id)
+        funciones, ficha = _funciones_de(db, proj_id, proceso, "turno"), _ficha_texto(db, proj_id)
         mensaje = conv.mensaje_usuario(mapa, mm.huecos(mapa), respuesta, numero, funciones, ficha)
         modelo = config.modelo_de(conv.AGENTE)
         reserva = alm.costos(modelo, len(mensaje))["techo_usd"]
