@@ -44,7 +44,7 @@ ESCENARIOS = {
 }
 SELLOS = {'FRS': {'paquete': 'e6e182e876b0affd', 'huella': '16321e001df15413bf25bfcd9c3eab3cdf31c9bd99dce8d9890cd21af6d59476', 'tandas': '55df1df4fcbf8222', 'esquema': 'bcc5aa82690331e0', 'sistema': '00ad6582fff7cc81', 'mensajes': 'fe0ccae868407102', 'n_tandas': 4},
           'HLRA': {'paquete': '210064476d57b28e', 'huella': '248fb2bb9f00caf390895b613de029c5dc1fa95178e84e132a660d2ed7504cb0', 'tandas': '650f0a4383c0e082', 'esquema': '8081d7e50a0574b4', 'sistema': '4c00a3af236ece9d', 'mensajes': '518e3c7ab273a07d', 'n_tandas': 1},
-          'URS': {'paquete': 'bda5613758ac7628', 'huella': '983dd21a5c8b892bfb3f3ff4d9c4cce7a28cbdf9d568460fda071305b89e156c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': '9743d0fe1da6a7ea', 'mensajes': '3bcb3f5bba7506e6', 'n_tandas': 3}}
+          'URS': {'paquete': 'bda5613758ac7628', 'huella': '983dd21a5c8b892bfb3f3ff4d9c4cce7a28cbdf9d568460fda071305b89e156c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': '9d39fbb5d436b309', 'mensajes': '3bcb3f5bba7506e6', 'n_tandas': 3}}
 
 
 @pytest.mark.parametrize("tipo", sorted(ESCENARIOS))

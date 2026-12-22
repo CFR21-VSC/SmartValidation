@@ -133,11 +133,18 @@ _RE_CONTROL = re.compile(r"\b(?:impid\w*|imped\w*|bloque(?!s?\b)\w*|restring\w*|
 _RE_NEGACION_POSIBLE = re.compile(r"\bno\s+(?:se\s+)?(?:puede|pueden|permite|permiten|admite|admiten)\b|\bno\s+es\s+posible\b|\bsolo\b[^.;]{0,60}\bpuede\w*|\binaccesib\w*|\bimposible\b")
 
 
+# «Permisos diferenciados», «acceso restringido por rol»…: un control de acceso que una simple lista de roles no dice.
+_RE_PERMISOS_POR_ROL = re.compile(r"\b(?:permisos?|accesos?|perfiles?|privilegios?|autorizaci\w+)\s+(?:\w+\s+){0,2}?(?:diferenciad\w+|segregad\w+|restringid\w+|distint\w+|por\s+rol\w*|"
+                                  r"segun\s+(?:el\s+)?rol\w*)|\b(?:diferenciar|segregar)\s+(?:los\s+)?(?:permisos|accesos)\b")
+
+
 def control_sin_fuente(texto, base) -> bool:
     """¿El texto dice que el sistema impide, bloquea, restringe o prohibe algo y ninguna de esas ideas figura en la fuente? (Si la fuente
     solo dice que una persona «no debe» hacerlo, convertirlo en un control del sistema es agregar algo que la fuente no trae)."""
-    b = norm(base)
-    return bool(_RE_CONTROL.search(norm(texto))) and not _RE_CONTROL.search(b) and not _RE_NEGACION_POSIBLE.search(b)
+    b, t = norm(base), norm(texto)
+    if _RE_PERMISOS_POR_ROL.search(t) and not _RE_PERMISOS_POR_ROL.search(b):       # la fuente solo enumera roles y el texto les inventa permisos
+        return True
+    return bool(_RE_CONTROL.search(t)) and not _RE_CONTROL.search(b) and not _RE_NEGACION_POSIBLE.search(b)
 
 
 def hallazgos_de_controles(ctx, base_de) -> list:

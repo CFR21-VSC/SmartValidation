@@ -149,3 +149,17 @@ def test_sin_ausencia_documentada_sobre_lo_mismo_no_es_hallazgo(texto, fuente):
 ])
 def test_punto_sin_tema_comun(texto, bases, esperado):
     assert af.punto_sin_tema_comun(texto, bases) is esperado
+
+
+# ── una lista de roles no es «permisos diferenciados» ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("texto,fuente,esperado", [
+    ("El sistema debe asignar permisos diferenciados a cada rol de usuario", "Roles de usuario: encargado, operario y auditor.", True),
+    ("Restringir el acceso por rol a las funciones del sistema", "Roles de usuario: encargado, operario y auditor.", True),
+    ("El sistema debe contar con acceso diferenciado para encargado y operario", "Roles: encargado y operario.", True),
+    ("Los perfiles segregados por rol para operario y encargado", "Roles: encargado y operario.", True),
+    ("El sistema debe contar con los roles encargado y operario", "Roles: encargado y operario.", False),
+    ("El sistema debe asignar permisos diferenciados a cada rol de usuario", "Cada rol tiene permisos diferenciados según su función.", False),
+    ("Registrar el acceso de cada usuario al sistema", "Roles: encargado y operario.", False),
+])
+def test_control_sin_fuente_en_permisos_diferenciados_por_rol(texto, fuente, esperado):
+    assert af.control_sin_fuente(texto, fuente) is esperado
