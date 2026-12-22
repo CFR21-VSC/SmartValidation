@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.7", "R-FRS-VER-0.11"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.7", "R-FRS-VER-0.12"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)

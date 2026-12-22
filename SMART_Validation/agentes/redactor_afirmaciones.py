@@ -154,6 +154,66 @@ def hallazgos_de_controles(ctx, base_de) -> list:
     return out
 
 
+# ── Carencia sin marcar: el requisito pide lo contrario de algo que la fuente documenta como ausente ──────────────────────────────
+CODIGO_CARENCIA = "carencia_sin_marcar"
+FRASE_CARENCIA = "Surge de una carencia documentada"
+_RE_AUSENCIA = re.compile(r"\b(?:no\s+(?:tiene|tienen|posee|poseen|hay|existe|existen|cuenta\s+con|se\s+(?:conserva|conservan|cifra|cifran|registra|registran|"
+                          r"guarda|guardan|almacena|almacenan))|sin|carece\w*\s+de|falta\w*\s+de|ausencia\s+de)\b")
+_RE_NEGATIVO = re.compile(r"\b(?:no|sin|nunca|evitar|impedir|prohibir)\b|impid\w*|imped\w*|prohib\w*|restring\w*|bloque(?!s?\b)\w*")
+
+
+_COMUNES_CARENCIA = {"sistema", "debe", "deben", "poder", "puede", "mediante", "cuando", "desde", "hacia", "entre", "sobre", "datos", "forma", "todos",
+                     "todas", "cada", "otros", "otras", "tiene", "tienen"}
+
+
+def tokens(t: str) -> list:
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def _contenido(w: str) -> bool:
+    return len(w) >= 5 and not w.isdigit() and w not in _COMUNES_CARENCIA
+
+
+def _troncos(toks) -> set:
+    return {t[:5] for t in toks if _contenido(t)}
+
+
+def carencia_sin_marcar(texto, base) -> bool:
+    """¿La fuente documenta una ausencia («sin conservar…», «no tiene…», «carece de…») y el requisito, afirmativo, pide justo eso? El concepto
+    de la ausencia son las palabras de contenido que siguen a la negacion (hasta el signo de puntuacion o seis palabras); coincide si el
+    requisito comparte al menos dos de ellas (por su raiz de cinco letras)."""
+    t = norm(texto)
+    if _RE_NEGATIVO.search(t):
+        return False
+    propios = _troncos(tokens(t))
+    for seg in re.split(r"[.;:,()\n]", norm(base)):
+        for m in _RE_AUSENCIA.finditer(seg):
+            concepto = _troncos(tokens(seg[m.end():])[:6])
+            if len(concepto) >= 2 and len(concepto & propios) >= 2:
+                return True
+    return False
+
+
+def hallazgos_de_carencias(ctx, base_de, ya_marcada) -> list:
+    """Requisitos funcionales o no funcionales cuya fuente documenta una ausencia y que piden lo contrario sin la marca de carencia.
+    `ya_marcada(ctx, id_del_documento)` dice si la fila del documento ya lleva la marca (la correccion se aplica sobre el documento)."""
+    out = []
+    for it in ctx["items"] or []:
+        if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in ("funcional", "no_funcional")
+                or not isinstance(it.get("texto"), str) or (it.get("campos") or {}).get("carencia")):
+            continue
+        ident = (ctx["ids"] or {}).get(it.get("id"))
+        if not ident or ya_marcada(ctx, ident):
+            continue
+        try:
+            base = base_de(it, ctx["paquete"])
+        except Exception:          # noqa: BLE001
+            continue
+        if carencia_sin_marcar(it["texto"], base):
+            out.append((CODIGO_CARENCIA, str(ident)))
+    return out
+
+
 # ── Puntos abiertos: lo que las fuentes dicen distinto no lo resuelve el agente ni se calla ──────────────────────────────────────
 CLASE_PUNTO = "punto_abierto"
 PUNTO_PREFIJO = "Las fuentes difieren"

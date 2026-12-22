@@ -700,3 +700,42 @@ def test_control_sin_fuente_en_un_item_del_hlra_es_hallazgo_cerrado():
     it.update(texto="El sistema impide que el analista edite resultados firmados", origenes=[{"tipo": "descripcion", "ref": "D"}])
     hs = [h for h in H.verificar(H.caso_hlra(th.items_base(1) + [it])) if h["codigo"] == "control_sin_fuente"]
     assert len(hs) == 1 and re.fullmatch(r"FC-\d{2}", hs[0]["donde"])
+
+
+# ── carencia_sin_marcar (URS) ──────────────────────────────────────────────────────────────────────────────────────
+def _urs_con_carencia(marcado, texto="registrar cada alta de muestra con su código"):
+    import test_redactor_urs_documento as tu
+    from agentes import redactor_urs_documento as udo
+    pq = copy.deepcopy(tu.PAQUETE)
+    reqs = [tu.rq("r1", texto, origenes=[{"tipo": "manual", "ref": "d1:a"}])]
+    reqs[0]["carencia"] = marcado
+    r = udo.armar(reqs, pq, inventario=tu.inv(), base=None, meta=tu.META)
+    items = [{"id": "r1", "clase": "funcional", "estado": "aceptado", "orden": 1, "texto": texto, "origenes": reqs[0]["origenes"],
+              "campos": {"carencia": marcado}}]
+    return {"tipo": "URS", "documento": r["documento"], "paquete": pq, "inventario": tu.inv(), "base": None, "items": items, "ids": r["ids"],
+            "documentos": {"HLRA": H._hlra_guardado()}, "confirmaciones": {}}
+
+
+def test_carencia_sin_marcar_es_hallazgo_con_correccion_que_marca_solo_esa_fila(monkeypatch):
+    from agentes import redactor_urs_modelo as um
+    monkeypatch.setattr(um, "_texto_del_origen", lambda o, p: "El alta de muestra se hace sin registro de código de muestra.")
+    c = _urs_con_carencia(False)
+    hs, fx = av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"],
+                          ids=c["ids"], documentos=c["documentos"], confirmaciones={})
+    assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "carencia_sin_marcar"] == [("carencia_sin_marcar", "URS-001")]
+    f = fx[("carencia_sin_marcar", "URS-001")]
+    assert f["a"] == "marcar como carencia"
+    corregido = av.aplicar_correcciones(c["documento"], [f])
+    assert "Surge de una carencia documentada" in json.dumps(corregido, ensure_ascii=False)
+    hs2, _ = av.verificar(H.PERFILES["URS"], corregido, paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"],
+                          ids=c["ids"], documentos=c["documentos"], confirmaciones={})
+    assert "carencia_sin_marcar" not in {h["codigo"] for h in hs2}
+
+
+def test_carencia_ya_marcada_no_es_hallazgo(monkeypatch):
+    from agentes import redactor_urs_modelo as um
+    monkeypatch.setattr(um, "_texto_del_origen", lambda o, p: "El alta de muestra se hace sin registro de código de muestra.")
+    c = _urs_con_carencia(True)
+    hs, _ = av.verificar(H.PERFILES["URS"], c["documento"], paquete=c["paquete"], inventario=c["inventario"], base=None, items=c["items"],
+                         ids=c["ids"], documentos=c["documentos"], confirmaciones={})
+    assert "carencia_sin_marcar" not in {h["codigo"] for h in hs}

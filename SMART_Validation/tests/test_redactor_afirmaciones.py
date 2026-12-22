@@ -117,3 +117,24 @@ def test_sin_negacion_de_posibilidad_el_control_sigue_siendo_hallazgo(fuente):
 def test_bloques_como_sustantivo_no_es_un_control():
     assert not af.control_sin_fuente("Importar los resultados en bloques de diez muestras", "Los resultados se importan por lotes.")
     assert af.control_sin_fuente("Bloquear la edición de resultados", "Los resultados se importan en bloques.")
+
+
+# ── carencia sin marcar: el requisito pide lo contrario de una ausencia que la fuente documenta ──────────────────────────────────
+@pytest.mark.parametrize("texto,fuente", [
+    ("Conservar la versión anterior de un resultado corregido", "El resultado se corrige sin conservar la versión anterior."),
+    ("Conservar la versión anterior de cada resultado", "Al corregir un resultado no se conserva la versión anterior."),
+    ("Cifrar en reposo la base de datos del sistema", "La base de datos funciona sin cifrado en reposo."),
+    ("Registrar la dirección de origen real de cada acceso", "El sistema no tiene registro de la dirección de origen real."),
+    ("Realizar copias de respaldo automáticas de los datos", "El proveedor carece de copias de respaldo automáticas.")])
+def test_el_requisito_que_pide_lo_contrario_de_una_ausencia_documentada_es_hallazgo(texto, fuente):
+    assert af.carencia_sin_marcar(texto, fuente)
+
+
+@pytest.mark.parametrize("texto,fuente", [
+    ("Registrar errores de importación", "Importa los archivos sin errores."),                       # un solo concepto en común
+    ("Conservar la versión anterior de un resultado", "Cada resultado guarda la versión anterior con su fecha."),   # la fuente no niega
+    ("No conservar la versión anterior de un resultado", "Se corrige sin conservar la versión anterior."),          # el requisito tambien niega
+    ("Impedir la corrección de la versión anterior", "Se corrige sin conservar la versión anterior."),              # restringe, no pide lo contrario
+    ("Exportar los resultados en una planilla", "El sistema funciona sin conexión a internet.")])
+def test_sin_ausencia_documentada_sobre_lo_mismo_no_es_hallazgo(texto, fuente):
+    assert not af.carencia_sin_marcar(texto, fuente)

@@ -46,6 +46,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control del sistema (impedir, bloquear o restringir) que la fuente no dice',
   conclusion_con_juicio: 'una conclusión que afirma viabilidad o aptitud o recomienda algo', estrategia_con_juicio: 'una estrategia que afirma viabilidad o aptitud o recomienda algo',
   ref_mapa_ambigua: 'una cita del mapa sin proceso cuando hay varios procesos', ref_mapa_inexistente: 'una cita a un paso del mapa que no existe',
+  carencia_sin_marcar: 'un requisito que pide lo que la fuente dice que falta, sin la marca de carencia documentada',
   origen_en_punto_abierto: 'una fuente que un punto abierto da por contradictoria y que además respalda un requisito',
   proceso_no_incluido_citado: 'una cita a un proceso que no está incluido en este documento', transversal_sin_paso_de_proceso: 'una función de varios procesos que no cita un paso de cada uno',
   paso_de_otro_proceso: 'una cita a un paso de un proceso que no usa esa función', proceso_sin_requisitos: 'un proceso incluido sin ningún requisito',

@@ -119,10 +119,12 @@ def verificar(perfil, documento, *, paquete=None, inventario=None, base=None, it
 
 def aplicar_correcciones(documento: dict, correcciones: list) -> dict:
     """Copia del documento con los pasos aplicados. Paso ("texto", viejo, nuevo): toda cadena igual a `viejo` pasa a `nuevo`;
-    ("campo", tipo_de_seccion, clave, nuevo): esa clave de las secciones de ese tipo."""
+    ("campo", tipo_de_seccion, clave, nuevo): esa clave de las secciones de ese tipo; ("fila", id, columna, nuevo): la celda de esa
+    columna de la fila cuyo primer texto es ese id (solo esa fila)."""
     doc = copy.deepcopy(documento)
     textos = {p[1]: p[2] for c in correcciones for p in c["aplicar"] if p[0] == "texto"}
     campos = [p for c in correcciones for p in c["aplicar"] if p[0] == "campo"]
+    filas = {p[1]: p for c in correcciones for p in c["aplicar"] if p[0] == "fila"}      # ("fila", id de la fila, columna, texto nuevo de esa celda)
 
     def rec(x, prof=0):
         if prof > 12:
@@ -137,6 +139,12 @@ def aplicar_correcciones(documento: dict, correcciones: list) -> dict:
                     x[clave] = nuevo
             return x
         if isinstance(x, list):
+            if filas and x and isinstance(x[0], (str, dict)):
+                p = filas.get(str(x[0].get("text") if isinstance(x[0], dict) else x[0]).strip().upper())
+                if p and len(x) > p[2]:
+                    x = list(x)
+                    x[p[2]] = ({**x[p[2]], "text": p[3]} if isinstance(x[p[2]], dict) else p[3])
+                    return [v if i == p[2] else rec(v, prof + 1) for i, v in enumerate(x)]
             return [rec(v, prof + 1) for v in x]
         return x
     return rec(doc)

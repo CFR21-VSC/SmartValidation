@@ -99,6 +99,22 @@ def terminos(ctx):
             + _af.hallazgos_de_controles(ctx, _base_de_item))
 
 
+def _ya_marcada(ctx, ident):
+    g = generico()
+    return any(i == ident and len(f) > 1 and _af.FRASE_CARENCIA in g._texto_celda(f[1]) for i, f, _fu, _s in filas_req(ctx))
+
+
+def carencias(ctx):
+    out = _af.hallazgos_de_carencias(ctx, _base_de_item, _ya_marcada)
+    for codigo, ident in out:
+        for i, f, _fu, _s in filas_req(ctx):
+            if i == ident:
+                actual = generico()._texto_celda(f[1])
+                ctx["fixes"][(codigo, ident)] = {"a": "marcar como carencia", "aplicar": [("fila", ident, 1, f"{actual} | {_af.FRASE_CARENCIA}")]}
+                break
+    return out
+
+
 def _gaps_guardados(ctx):
     h = (ctx["documentos"] or {}).get("HLRA")
     return [s["id"] for s in (h.get("secciones") if isinstance(h, dict) else None) or []
@@ -145,6 +161,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, _pv.urs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, _pv.urs), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),),
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))
