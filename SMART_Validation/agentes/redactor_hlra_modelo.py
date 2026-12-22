@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.8"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.2", "R-HLRA-VER-0.9"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 FACTORES_CONTEXTO = ("Proceso", "Dato GxP", "Impacto", "Proveedor", "Servicio")      # «GAMP» lo fija el codigo
@@ -205,15 +205,44 @@ def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
     return bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
 
 
+PROCESOS_POR_TANDA = 12
+
+
 def tandas(paquete: dict, existentes=None) -> list:
-    """Una sola tanda con todos los items del paquete, en el orden de los documentos."""
-    return [{"id": "T01", "clase": "hlra", "grupo": "HLRA", "items": [i["ref"] for d in paquete["documentos"] for i in d["items"]],
-             "pasos": [], "existentes": []}]
+    """Una sola tanda con todos los items del paquete, en el orden de los documentos. Con varios procesos (paquete calificado) se
+    suman tandas de procesos: hasta 12 por tanda, una por area (los procesos sin area juntos), cada una con las funciones de sus procesos."""
+    todas = [{"id": "T01", "clase": "hlra", "grupo": "HLRA", "items": [i["ref"] for d in paquete["documentos"] for i in d["items"]],
+              "pasos": [], "existentes": []}]
+    if not paquete.get("calificado"):
+        return todas
+    existen = {r for t in todas for r in t["items"]}
+    por_area, orden = {}, []
+    for p in paquete.get("procesos") or []:
+        area = p.get("area")
+        if area not in por_area:
+            por_area[area] = []
+            orden.append(area)
+        por_area[area].append(p)
+    for area in orden:
+        for k in range(0, len(por_area[area]), PROCESOS_POR_TANDA):
+            trozo = por_area[area][k:k + PROCESOS_POR_TANDA]
+            refs = list(dict.fromkeys(r for p in trozo for r in p.get("funciones") or [] if r in existen))
+            todas.append({"id": f"T{len(todas) + 1:02d}", "clase": "procesos", "grupo": area or "Procesos", "items": refs, "pasos": [],
+                          "existentes": [], "procesos": [p["codigo"] for p in trozo]})
+    return todas
 
 
 def verificar_particion(tandas_: list, paquete: dict) -> None:
     refs = [i["ref"] for d in paquete["documentos"] for i in d["items"]]
-    if len(tandas_) != 1 or sorted(tandas_[0].get("items") or []) != sorted(refs) or len(set(refs)) != len(refs):
+    if not paquete.get("calificado"):
+        if len(tandas_) != 1 or sorted(tandas_[0].get("items") or []) != sorted(refs) or len(set(refs)) != len(refs):
+            raise ValueError("particion invalida")
+        return
+    if not tandas_ or sorted(tandas_[0].get("items") or []) != sorted(refs) or len(set(refs)) != len(refs):
+        raise ValueError("particion invalida")
+    cubiertos = [c for t in tandas_[1:] for c in t.get("procesos") or []]
+    if sorted(cubiertos) != sorted(p["codigo"] for p in paquete.get("procesos") or []) or len(set(cubiertos)) != len(cubiertos) \
+            or any(t.get("clase") != "procesos" for t in tandas_[1:]):
         raise ValueError("particion invalida")
 
 

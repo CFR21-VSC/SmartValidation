@@ -8,11 +8,12 @@ fuentes. Del arbol solo viajan el texto de cada pregunta y de la opcion elegida:
 import re
 
 from . import arbol_gamp, bitacora, clasificador_gamp, config, proyecto
-from . import redactor_urs_fuentes as fu
+from . import redactor_fuentes_procesos as fprocesos, redactor_urs_fuentes as fu
 
 FALTANTES = ("descripcion_faltante", "categoria_sin_decidir", "categoria_fuera_de_matriz", "sin_levantamiento_listo",
              "gampi_sin_corrida_aceptada", "gampi_sin_decidir", "gampi_categoria_cambio", "hlra_existente")      # bloquean
-AVISOS = ("items_sin_decidir", "ficha_vacia", "item_clave_repetida")      # solo informan
+AVISOS = ("items_sin_decidir", "ficha_vacia", "item_clave_repetida", "proceso_sin_mapa", "proceso_mapa_sin_cerrar",
+          "proceso_mapa_ilegible", "funcion_del_mapa_sin_item")      # solo informan
 GAMP_CON_MATRIZ = ("3", "4", "5")
 DECISIONES_EN_USO = ("usa", "sin_decidir")
 CORRIDAS_A_MIRAR = 50
@@ -217,6 +218,10 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
                "codigo": codigo_de(project_id), "dueno_proceso": _ficha_valor(datos_ficha, "responsables", "dueno_proceso")}
     paquete = {"sistema": sistema, "descripcion": " ".join(descripcion.split()), "gamp": gamp, "arbol": arbol, "ficha": ficha,
                "documentos": documentos, "sin_decidir": sin_decidir}
+    multi = fprocesos.reunir_procesos(db, project_id, alcance, fu._por_clave(documentos))
+    if multi["calificado"]:         # con 2 o mas procesos activos; el HLRA no exige que tengan mapa
+        paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})
+        avisos += [a for a in multi["avisos"] if a not in avisos]
     return {"ok": True, "faltantes": [], "avisos": avisos, "paquete": paquete}
 
 

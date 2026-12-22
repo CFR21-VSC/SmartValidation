@@ -444,3 +444,57 @@ def test_documentos_que_no_aplican_se_detectan_tambien_por_su_nombre_completo():
     p5["gamp"] = "5"
     assert mod.verificar_texto_editado("Se redacta la especificación de diseño del sistema", item, TANDA, p5) is None
     assert mod.siglas_nombradas("el FRS y el protocolo de calificación de desempeño") == ["FRS", "PQ"]
+
+
+# ── varios procesos (E4 / T2) ────────────────────────────────────────────────────────────────────
+
+def _calificado(n=2, areas=None):
+    p = paquete()
+    p["calificado"] = True
+    p["procesos"] = [{"codigo": f"PR{k}", "nombre": f"Proceso {k}", "area": (areas or {}).get(k), "orden": k, "rev": k,
+                      "funciones": [R1] if k == 1 else ([R2] if k == 2 else [])} for k in range(1, n + 1)]
+    p["procesos_no_incluidos"] = []
+    return p
+
+
+def test_hlra_un_proceso_una_sola_tanda():
+    p = paquete()
+    assert len(mod.tandas(p)) == 1 and mod.tandas({**p, "procesos": []}) == mod.tandas(p)
+    assert len(mod.tandas(_calificado(0))) == 1                      # sin ningun proceso con mapa: solo la de alcance
+
+
+def test_hlra_13_procesos_dos_tandas_mas_alcance():
+    p = _calificado(13)
+    t = mod.tandas(p)
+    mod.verificar_particion(t, p)
+    assert [x["clase"] for x in t] == ["hlra", "procesos", "procesos"] and [len(x["procesos"]) for x in t[1:]] == [12, 1]
+    assert len(t[0]["items"]) == 4 and t[1]["items"] == [R1, R2]       # la tanda de procesos lleva las funciones de sus procesos
+    assert [x["id"] for x in t] == ["T01", "T02", "T03"]
+
+
+def test_hlra_tandas_por_area():
+    p = _calificado(4, areas={1: "Calidad", 2: "Planta", 3: "Calidad", 4: "Planta"})
+    t = mod.tandas(p)
+    assert [x["procesos"] for x in t[1:]] == [["PR1", "PR3"], ["PR2", "PR4"]] and [x["grupo"] for x in t[1:]] == ["Calidad", "Planta"]
+
+
+def test_hlra_verificar_particion_calificada_no_pierde_procesos():
+    p = _calificado(3)
+    t = mod.tandas(p)
+    with pytest.raises(ValueError):
+        mod.verificar_particion([t[0], {**t[1], "procesos": ["PR1"]}], p)
+    with pytest.raises(ValueError):
+        mod.verificar_particion([t[0], t[1], {**t[1], "id": "T03"}], p)
+
+
+def test_hlra_sin_mapa_sigue_sin_exigirlo():
+    from test_redactor_hlra_fuentes import reunir
+    from _hlra_helper import mundo_hlra_ok
+    from _procesos_helper import agregar_proceso, preparar
+    m = mundo_hlra_ok()
+    assert reunir(m)["ok"]
+    preparar(m)
+    agregar_proceso(m, "PR2", "Otro", con_mapa=False)         # dos procesos activos y ninguno con mapa: el HLRA igual sale
+    r = reunir(m)
+    assert r["ok"] and r["paquete"]["calificado"] is True and r["paquete"]["procesos"] == []
+    assert {n["codigo"] for n in r["paquete"]["procesos_no_incluidos"]} == {"PR1", "PR2"}

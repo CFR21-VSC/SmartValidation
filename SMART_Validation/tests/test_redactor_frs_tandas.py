@@ -147,3 +147,31 @@ def test_la_particion_es_determinista_y_no_muta():
 def test_urs_de_tanda_en_orden():
     p = _p()
     assert [r["id"] for r in ta.urs_de_tanda(ta.particionar(p)[0], p)] == ["URS-001", "URS-002"]
+
+
+# ── varios procesos (E4 / T2) ────────────────────────────────────────────────────────────────────
+
+def _calificado():
+    p = _p()
+    p["calificado"] = True
+    p["procesos"] = [{"codigo": "PR1", "nombre": "Recepcion", "area": None, "orden": 1, "rev": 1, "funciones": []},
+                     {"codigo": "PR2", "nombre": "Despacho", "area": None, "orden": 2, "rev": 2, "funciones": []}]
+    p["procesos_no_incluidos"] = []
+    base = p["mapa"]["pasos"]
+    p["mapa"]["pasos"] = [{**base[0], "id": "PR1.P1", "proceso_codigo": "PR1"}, {**base[0], "id": "PR2.P1", "proceso_codigo": "PR2"},
+                          {**base[1], "id": "PR2.P2", "proceso_codigo": "PR2"}]
+    return p
+
+
+def test_frs_tandas_un_proceso_identicas():
+    p = _p()
+    assert ta.particionar(p) == ta.particionar({**p, "procesos": []})
+    assert [ta.contexto_de_tanda(x, p)["pasos"] for x in ta.particionar(p)] == [["P1"], [], [], []]
+
+
+def test_frs_filtra_pasos_citados_por_proceso():
+    p = _calificado()
+    p["urs"]["requisitos"][0]["mapa"] = ["P1", "PR2.P1", "PR2.P2", "PR3.P9"]      # PR1 sin prefijo, PR2 calificado, PR3 no incluido
+    t = ta.particionar(p)
+    assert ta.contexto_de_tanda(t[0], p)["pasos"] == ["PR1.P1", "PR2.P1"]       # PR2.P2 es fuera del sistema; PR3.P9 no esta en el paquete
+    assert ta.contexto_de_tanda(t[1], p)["pasos"] == []

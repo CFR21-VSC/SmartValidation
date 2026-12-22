@@ -8,7 +8,7 @@ de un requisito es siempre un URS de su tanda.
 """
 import re
 
-from . import redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_tandas as ta
+from . import mapeador_refs as refs, redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_tandas as ta
 
 CONTEXTO_MAX_CAR = 12000
 TIPOS_NF = ("requisitos_sistema", "respaldo_restauracion", "accesos_roles")      # items del levantamiento que alimentan las tandas no funcionales
@@ -115,6 +115,8 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
         suma += n
     en_mapa = {p["id"] for p in (paquete.get("mapa") or {}).get("pasos") or [] if not p.get("fuera_sistema")}
     citados = [p for r in reqs for p in r.get("mapa") or []]
+    if paquete.get("calificado"):         # los pasos del paquete llevan el proceso («PR2.P7»); el URS cita el PR1 sin prefijo
+        citados = [c for c in (refs.canonica(p) for p in citados) if c]
     pasos = [p for p in dict.fromkeys(citados) if p in en_mapa]
     reparto = _reparto_interfaces(paquete, particionar(paquete))
     interfaces = [i["ref"] for i in (paquete.get("ficha") or {}).get("interfaces") or [] if reparto.get(i["ref"]) == tanda.get("id")]
