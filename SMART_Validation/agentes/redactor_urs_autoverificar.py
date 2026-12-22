@@ -111,7 +111,7 @@ def completitud(ctx):
             if isinstance(s, dict) and g._norm(s.get("titulo")) == g._norm(T_EXCL):
                 citados = {m for t in g._cadenas(s.get("filas")) for m in re.findall(r"GAP-\d{3,4}", t)}
                 out += [("gap_sin_exclusion", gid) for gid in _gaps_guardados(ctx) if gid not in citados]
-    fuera_items = sum(1 for i in ctx["items"] if i.get("estado") == "fuera_alcance")
+    fuera_items = sum(1 for i in ctx["items"] if i.get("estado") == "fuera_alcance" and i.get("clase") != _af.CLASE_PUNTO)
     if ctx["base"] is None and fuera_items != recuento(ctx)["fuera"]:
         out.append(("conteo_distinto", "fuera_alcance"))
     return out
@@ -140,6 +140,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _pv.urs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, _pv.urs), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),),
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

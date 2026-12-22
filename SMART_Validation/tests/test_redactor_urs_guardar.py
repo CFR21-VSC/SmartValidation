@@ -74,13 +74,13 @@ def fk():
     return Fakes()
 
 
-def trabajo(db, n=3, *, modo="nuevo", base_rev=None, descartados=0, decidir=True, estado="listo", proyecto="P1"):
+def trabajo(db, n=3, *, modo="nuevo", base_rev=None, descartados=0, decidir=True, estado="listo", proyecto="P1", puntos=()):
     """Un trabajo detenido con n propuestas (mas `descartados` descartadas); por defecto todas aceptadas con tipo y criticidad."""
     kw = {**KW, "modo": modo, "base_rev": base_rev, "huella_fuentes": fu.huella_paquete(PAQUETE)}
     tid = al.crear(db, proyecto, **kw)
     assert al.tomar_siguiente(db, "dueño")["id"] == tid
     refs = ("d1:a", "d1:b", "d2:c")
-    reqs = [{**REQ, "texto": f"{TEXTO} número {i} del lote", "origenes": [{"tipo": "manual", "ref": refs[i % 3]}]} for i in range(n + descartados)]
+    reqs = [{**REQ, "texto": f"{TEXTO} número {i} del lote", "origenes": [{"tipo": "manual", "ref": refs[i % 3]}]} for i in range(n + descartados)] + list(puntos)
     assert al.agregar_propuestas(db, tid, proyecto, "T01", reqs, "dueño")
     if estado != "en_curso":
         assert al.finalizar(db, tid, estado=estado, error_codigo=None, gastado_usd=0.1, duenio="dueño")
@@ -421,3 +421,32 @@ def test_expected_rev_real_urs_creado_entre_la_lectura_y_la_escritura(tmp_path):
     assert p.returncode == 0, p.stdout[-1500:] + p.stderr[-1500:]
     out = json.loads(p.stdout.strip().splitlines()[-1])
     assert out == {"reason": "urs_cambio", "status": 409, "rev": 1, "code": "URS-AJENO"}
+
+
+def _punto(*refs):
+    from agentes import redactor_afirmaciones as af
+    return {"tanda": "T01", "clase": af.CLASE_PUNTO, "grupo": "Muestras", "texto": "Las fuentes difieren sobre el alta de cada muestra recibida",
+            "origenes": [{"tipo": "manual", "ref": r} for r in refs]}
+
+
+def test_un_punto_abierto_aceptado_se_guarda_en_su_seccion_sin_pedir_tipo_ni_criticidad(db, fk):
+    from agentes import redactor_afirmaciones as af
+    tid, ids = trabajo(db, 1, puntos=[_punto("d1:b", "d2:c")])          # el requisito cita d1:a
+    pid = [f["id"] for f in al.filas_de(db, tid) if f["clase"] == af.CLASE_PUNTO]
+    al.decidir(db, "P1", tid, pid, {"decision": "aceptar"}, "adm")
+    r = guardar(db, tid, fk, total=2)
+    assert r["ok"] and r["agregados"] == 2 and r["ids"] == ["URS-001"], r
+    secs = fk.escribir.ultima["args"][3]["secciones"]
+    (s,) = [x for x in secs if x.get("titulo") == af.TITULO_PUNTOS]
+    assert s["filas"][0][0] == _punto()["texto"]
+    assert al.filas_de(db, tid)[-1]["urs_id"] is None
+
+
+def test_un_requisito_que_cita_una_fuente_de_un_punto_abierto_frena_el_guardado_con_su_id(db, fk):
+    from agentes import redactor_afirmaciones as af
+    tid, ids = trabajo(db, 1, puntos=[_punto("d1:a", "d2:c")])          # el requisito cita d1:a, que el punto da por contradictoria
+    pid = [f["id"] for f in al.filas_de(db, tid) if f["clase"] == af.CLASE_PUNTO]
+    al.decidir(db, "P1", tid, pid, {"decision": "aceptar"}, "adm")
+    r = guardar(db, tid, fk, total=2)
+    assert r["status"] == 422 and r["reason"] == "autoverificacion" and fk.escribir.llamadas == 0
+    assert r["hallazgos"] == [{"codigo": af.CODIGO_ORIGEN_EN_PUNTO, "donde": "URS-001"}]

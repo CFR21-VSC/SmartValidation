@@ -15,7 +15,7 @@ import sys
 import threading
 import unicodedata
 
-from . import mapeador_refs as refs_mapa, numeracion_secciones
+from . import mapeador_refs as refs_mapa, numeracion_secciones, redactor_afirmaciones as af
 
 CRITICIDAD_COLOR = {"CRITICO": "#C0392B", "ALTO": "#E67E22", "MEDIO": "#717D8A"}
 CRITICIDAD_ROTULO = {"CRITICO": "CRÍTICO", "ALTO": "ALTO", "MEDIO": "MEDIO"}
@@ -350,6 +350,34 @@ def _filas_con_grupos(requisitos: list, ids: dict, paquete: dict, prefijo_seccio
     return filas
 
 
+def _filas_puntos(puntos: list, paquete: dict) -> list:
+    return [[" ".join(p["texto"].split()), columna_fuente(p["origenes"], paquete)] for p in puntos]
+
+
+def _tabla_puntos(filas: list) -> dict:
+    """Los puntos abiertos: lo que las fuentes dicen distinto y el documento no resuelve. Una tabla comun (sin tipos de seccion nuevos)."""
+    return {"tipo": "tabla", "titulo": af.TITULO_PUNTOS, "intro": af.INTRO_PUNTOS, "columnas": ["Punto abierto", "Fuentes"],
+            "widths": [330, 125], "filas": filas}
+
+
+def _agregar_puntos_a_base(doc: dict, puntos: list, paquete: dict) -> None:
+    """Suma los puntos que la tabla aun no tiene (mismo texto normalizado = el mismo punto) y la crea si no existe."""
+    filas = _filas_puntos(puntos, paquete)
+    secs = doc.setdefault("secciones", [])
+    tabla = next((s for s in secs if isinstance(s, dict) and s.get("tipo") == "tabla" and _norm(s.get("titulo")) == _norm(af.TITULO_PUNTOS)), None)
+    if tabla is not None:
+        tabla.setdefault("filas", [])
+        ya = {_norm(_txt(f[0])) for f in tabla["filas"] if isinstance(f, list) and f}
+        for f in filas:
+            if _norm(f[0]) not in ya:
+                ya.add(_norm(f[0]))
+                tabla["filas"].append(f)
+        return
+    pos = next((k + 1 for k in range(len(secs) - 1, -1, -1) if isinstance(secs[k], dict) and secs[k].get("tipo") == "tabla"
+                and (_es_fuera(secs[k]) or _norm(secs[k].get("titulo")) == _norm(TITULO_NO_FUNCIONALES))), len(secs))
+    secs.insert(pos, _tabla_puntos(filas))
+
+
 def _tabla_req(titulo: str, filas: list, widths: list, intro: str = None, marca: bool = False) -> dict:
     t = {"tipo": "tabla", "titulo": titulo}
     if marca:
@@ -499,7 +527,7 @@ def _reemplazar(x, marca: str, valor: str):
     return x
 
 
-def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, nombre: str) -> list:
+def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, nombre: str, puntos=()) -> list:
     en_alcance = [r for r in requisitos if not r["fuera_alcance"]]
     fuera = [r for r in requisitos if r["fuera_alcance"]]
     funcionales = [r for r in en_alcance if r["clase"] == "funcional"]
@@ -595,6 +623,8 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
                   r["criticidad"]) for r in _orden_estable(fuera)], [50, 80, 220, 30, 75], marca=True,
             intro=f"Los siguientes {len(fuera)} requisitos se retiran del alcance de esta validación por decisión de quien revisó el URS. "
                   "Conservan su identificador y su texto."))
+    if puntos:
+        secs.append(_tabla_puntos(_filas_puntos(puntos, paquete)))
     secs += [
         {"tipo": "tabla", "titulo": "EXCLUSIONES EXPLÍCITAS", "intro": "Los siguientes elementos NO son requerimientos del sistema en la versión bajo validación:",
          "columnas": ["Funcionalidad excluida", "Justificación", "Referencia"], "widths": [165, 200, 90], "filas": exclusiones},
@@ -629,11 +659,13 @@ def _documento_nuevo(paquete: dict, meta: dict, nombre: str) -> dict:
         "trazabilidad": {"recibeDe": ["HLRA", "VP"], "alimentaA": ["RRM", "MTR", "POQ"]}}
 
 
-def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict) -> dict:
+def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict, puntos=None) -> dict:
     """{"documento", "ids": {req_id: id}, "resumen"}. `requisitos`: {req_id, clase, grupo, texto, origenes, tipo M|D, criticidad,
-    tema, nota_ref, fuera_alcance}, ya confirmados. `meta`: {codigo, version, fecha, autor, proceso_owner} (y `package` opcional).
+    tema, nota_ref, fuera_alcance}, ya confirmados. `puntos`: [{texto, origenes}] que las fuentes dejan abiertos (tabla «PUNTOS ABIERTOS»;
+    en un URS existente se suman a la que ya tenga, sin repetir). `meta`: {codigo, version, fecha, autor, proceso_owner} (y `package` opcional).
     No muta ninguna entrada."""
     requisitos = copy.deepcopy(requisitos)
+    puntos = copy.deepcopy(list(puntos or []))
     _validar(requisitos)
     ocupados = ids_del_documento(base) if base is not None else set()
     for prefijo in ("URS", "URS-NF"):
@@ -642,8 +674,8 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
     nombre = ((meta.get("package") or {}).get("systemName") or "el sistema")
     if base is None:
         doc = _documento_nuevo(paquete, meta, nombre)
-        doc["secciones"] = _secciones_nuevas(requisitos, paquete, ids, meta, nombre)
-        return _cierre(doc, paquete, ids, requisitos)
+        doc["secciones"] = _secciones_nuevas(requisitos, paquete, ids, meta, nombre, puntos)
+        return _cierre(doc, paquete, ids, requisitos, puntos)
     doc = copy.deepcopy(base)
     en_alcance = [r for r in requisitos if not r["fuera_alcance"]]
     fuera = [r for r in requisitos if r["fuera_alcance"]]
@@ -668,11 +700,13 @@ def armar(requisitos: list, paquete: dict, *, inventario: dict, base, meta: dict
         secs.insert(pos, _tabla_req(TITULO_FUERA_AGREGADOS, filas, [50, 80, 220, 30, 75], marca=True,
                                     intro=f"Los siguientes {len(fuera)} requisitos se agregan fuera del alcance de esta versión. "
                                           "Conservan su identificador y su texto."))
+    if puntos:
+        _agregar_puntos_a_base(doc, puntos, paquete)
     for tabla, rs in destinos:
         _insertar_en_base(tabla, rs, ids, paquete, _prefijo_seccion(doc, tabla))
-    return _cierre(doc, paquete, ids, requisitos)
+    return _cierre(doc, paquete, ids, requisitos, puntos)
 
 
-def _cierre(doc: dict, paquete: dict, ids: dict, requisitos: list) -> dict:
-    _refrescar(doc, paquete, _codigos_usados(requisitos, paquete))
+def _cierre(doc: dict, paquete: dict, ids: dict, requisitos: list, puntos=()) -> dict:
+    _refrescar(doc, paquete, _codigos_usados(list(requisitos) + [{"origenes": p["origenes"]} for p in puntos], paquete))
     return {"documento": doc, "ids": ids, "resumen": doc["requirementsSummary"]}

@@ -12,18 +12,19 @@ import re
 import time
 import unicodedata
 
-from . import config, lector_descripcion as ld, lector_lecturas, redactor_urs_tandas as ta, versiones
+from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirmaciones as af, redactor_urs_tandas as ta, versiones
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.5", "R-URS-VER-0.12"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.6", "R-URS-VER-0.13"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 CRITICIDADES = ("CRITICO", "ALTO", "MEDIO")
 MOTIVOS_DESCARTE = ("forma", "clase", "grupo", "ref_inexistente", "ref_fuera_de_tanda", "cifra_sin_origen", "largo",
-                    "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id", "norma_citada")
+                    "duplicado", "existente", "tema", "hlra_ref", "nota_ref", "contiene_id", "norma_citada", "punto_sin_dos_fuentes",
+                    "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos")
 TEXTO_MIN, TEXTO_MAX = 20, 300
 ORIGENES_MIN, ORIGENES_MAX = 1, 3
 SIMILITUD_DUPLICADO = 0.97
@@ -36,7 +37,8 @@ _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts
 _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_urs.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|grupos|fuente|item|cita|paso|ficha|hlra|funcion|gap|vp|limitacion|existente)\b",
                           re.IGNORECASE)
-_CLAVES_SALIDA = frozenset(("requisitos",))
+_CLAVES_SALIDA = frozenset(("requisitos", "puntos_abiertos"))
+_CLAVES_PUNTO = frozenset(("texto", "origenes"))
 _CLAVES_REQ_BASE = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propuesto", "criticidad_propuesta", "tema", "hlra_ref",
                               "nota_ref"))
 _CLAVES_REQ = _CLAVES_REQ_BASE | {"carencia"}      # `carencia`: el requisito corrige algo que la fuente documenta como faltante o mal
@@ -94,16 +96,20 @@ def esquema_salida() -> dict:
     """Sin uniones: «ninguno» (tema) y la cadena vacia (hlra_ref, nota_ref) reemplazan al nulo."""
     origen = {"type": "object", "properties": {"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": {"type": "string"}},
               "required": ["tipo", "ref"], "additionalProperties": False}
+    origenes = {"type": "array", "items": {"$ref": "#/$defs/origen"}}
     req = {"type": "object",
            "properties": {"clase": {"type": "string", "enum": list(CLASES)}, "grupo": {"type": "string"},
-                          "texto": {"type": "string"}, "origenes": {"type": "array", "items": origen},
+                          "texto": {"type": "string"}, "origenes": origenes,
                           "tipo_propuesto": {"type": "string", "enum": ["M", "D"]},
                           "criticidad_propuesta": {"type": "string", "enum": list(CRITICIDADES)},
                           "tema": {"type": "string", "enum": list(TEMAS)}, "hlra_ref": {"type": "string"},
                           "nota_ref": {"type": "string"}, "carencia": {"type": "boolean"}},
            "required": sorted(_CLAVES_REQ), "additionalProperties": False}
-    return {"type": "object", "properties": {"requisitos": {"type": "array", "items": req}},
-            "required": ["requisitos"], "additionalProperties": False}
+    punto = {"type": "object", "properties": {"texto": {"type": "string"}, "origenes": origenes},
+             "required": ["texto", "origenes"], "additionalProperties": False}
+    return {"type": "object", "properties": {"requisitos": {"type": "array", "items": req},
+                                             "puntos_abiertos": {"type": "array", "items": punto}},
+            "required": ["requisitos", "puntos_abiertos"], "additionalProperties": False, "$defs": {"origen": origen}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -478,6 +484,37 @@ def _motivo_texto(texto, origenes: list, paquete: dict):
     return None
 
 
+def _motivo_punto(texto, origenes: list, paquete: dict):
+    """Un punto abierto describe, con las palabras neutras de siempre, algo en lo que dos fuentes difieren: forma, largo, neutralidad,
+    sin ids, sin juicio, sin normas ni cifras que las fuentes citadas no traigan y al menos dos fuentes distintas."""
+    if not isinstance(texto, str) or ld._tiene_control(texto):
+        return "forma"
+    t = " ".join(texto.split())
+    if not max(TEXTO_MIN, af.PUNTO_MIN) <= len(t) <= TEXTO_MAX:
+        return "largo"
+    if len(af.claves_de_origen(origenes)) < 2:
+        return "punto_sin_dos_fuentes"
+    if not af.es_punto_neutro(t):
+        return "punto_no_neutro"
+    if _RE_ID.search(t):
+        return "contiene_id"
+    if af.tiene_juicio(t):
+        return "juicio_de_aptitud"
+    if norma_sin_fuente(t, fuente_norma(origenes, paquete)):
+        return "norma_citada"
+    if not _cifras_ok(t, origenes, paquete):
+        return "cifra_sin_origen"
+    return None
+
+
+def _forma_punto(p) -> bool:
+    o = p.get("origenes") if isinstance(p, dict) else None
+    return (isinstance(p, dict) and set(p) == _CLAVES_PUNTO and isinstance(p["texto"], str)
+            and isinstance(o, list) and ORIGENES_MIN <= len(o) <= ORIGENES_MAX
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and x["tipo"] in TIPOS_ORIGEN and isinstance(x["ref"], str)
+                    and x["ref"] for x in o))
+
+
 def _forma_req(r) -> bool:
     if not isinstance(r, dict) or set(r) not in (_CLAVES_REQ_BASE, _CLAVES_REQ) or not isinstance(r.get("carencia", False), bool):
         return False
@@ -545,7 +582,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
         return vacio
-    if not isinstance(crudo, dict) or set(crudo) != _CLAVES_SALIDA or not isinstance(crudo["requisitos"], list):
+    if (not isinstance(crudo, dict) or set(crudo) not in (_CLAVES_SALIDA, _CLAVES_SALIDA - {"puntos_abiertos"})
+            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("puntos_abiertos", []), list)):
         return vacio
     descartados: dict = {}
     aceptados, normas = [], []
@@ -588,11 +626,30 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         normas.append(limpio)
         aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"], "carencia": bool(r.get("carencia"))})
+    # Puntos abiertos: lo que las fuentes dicen distinto. Con la misma verificacion de fuentes que un requisito, sin tipo ni criticidad.
+    for k, p in enumerate(crudo.get("puntos_abiertos", [])):
+        if not _forma_punto(p):
+            descartar("forma")
+            continue
+        motivo = next((m for m in (_motivo_ref(o, tanda, paquete) for o in p["origenes"]) if m), None) or _motivo_punto(p["texto"], p["origenes"], paquete)
+        if motivo is None and k >= af.PUNTO_MAX:
+            motivo = "demasiados_puntos"
+        limpio = " ".join(p["texto"].split()) if motivo is None else ""
+        if motivo is None and any(_parecido(limpio, x) for x in normas):
+            motivo = "duplicado"
+        if motivo is not None:
+            descartar(motivo)
+            continue
+        normas.append(limpio)
+        aceptados.append({"clase": af.CLASE_PUNTO, "grupo": tanda["grupo"], "texto": limpio, "origenes": [dict(o) for o in p["origenes"]],
+                          "tanda": tanda["id"]})
     return {"forma_ok": True, "requisitos": aceptados, "descartados": descartados}
 
 
 def verificar_texto_editado(texto, req: dict, tanda: dict, paquete: dict):
     """Misma forma, largo, cifras y ausencia de ids que verificar(): el motivo de descarte o None si el texto vale."""
+    if req.get("clase") == af.CLASE_PUNTO:
+        return _motivo_punto(texto, req["origenes"], paquete)
     return _motivo_texto(texto, req["origenes"], paquete)
 
 

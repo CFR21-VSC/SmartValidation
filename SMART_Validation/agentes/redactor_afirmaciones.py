@@ -136,3 +136,38 @@ def hallazgos_de_controles(ctx, base_de) -> list:
         if control_sin_fuente(it["texto"], base):
             out.append((CODIGO_CONTROL, str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}")))
     return out
+
+
+# ── Puntos abiertos: lo que las fuentes dicen distinto no lo resuelve el agente ni se calla ──────────────────────────────────────
+CLASE_PUNTO = "punto_abierto"
+PUNTO_PREFIJO = "Las fuentes difieren"
+PUNTO_MIN = 35                      # «Las fuentes difieren sobre» y el tema: sin el tema no es un punto
+PUNTO_MAX = 5                       # por tanda: mas que eso es un indicio de que el agente no esta leyendo, no de que las fuentes chocan
+TITULO_PUNTOS = "PUNTOS ABIERTOS"
+INTRO_PUNTOS = ("Las fuentes del sistema difieren sobre los puntos que siguen. El documento no elige entre ellas: "
+                "queda a decisión del responsable del proceso.")
+CODIGO_ORIGEN_EN_PUNTO = "origen_en_punto_abierto"
+
+
+def es_punto_neutro(texto) -> bool:
+    """El punto abierto describe la diferencia («Las fuentes difieren sobre…») sin elegir una de las partes."""
+    return isinstance(texto, str) and norm(texto).startswith(norm(PUNTO_PREFIJO))
+
+
+def claves_de_origen(origenes) -> set:
+    return {(o.get("tipo"), o.get("ref")) for o in origenes or [] if isinstance(o, dict)}
+
+
+def hallazgos_de_puntos(ctx) -> list:
+    """[(origen_en_punto_abierto, donde)]: un item que no es punto abierto y cita un origen que un punto abierto da por contradictorio
+    toma partido por una de las fuentes; el punto ya dice que no hay una sola respuesta."""
+    items = [i for i in ctx["items"] or [] if isinstance(i, dict) and i.get("estado") != "descartado"]
+    en_punto = set()
+    for i in items:
+        if i.get("clase") == CLASE_PUNTO:
+            en_punto |= claves_de_origen(i.get("origenes"))
+    out = []
+    for i in items:
+        if i.get("clase") != CLASE_PUNTO and claves_de_origen(i.get("origenes")) & en_punto:
+            out.append((CODIGO_ORIGEN_EN_PUNTO, str((ctx["ids"] or {}).get(i.get("id")) or f"{i.get('clase') or 'item'}:{i.get('orden', 0)}")))
+    return out

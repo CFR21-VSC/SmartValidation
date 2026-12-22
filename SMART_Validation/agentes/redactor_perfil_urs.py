@@ -4,12 +4,14 @@ Adapta los requisitos planos de hoy a items canonicos (`campos`: tipo y criticid
 `confirmado`: tipo y criticidad que fijo la persona) y de vuelta. Nada de este modulo toca la base ni la red.
 """
 from . import redactor_urs_documento as doc, redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_urs_tandas as ta
-from . import redactor_urs_autoverificar as autov
+from . import redactor_afirmaciones as af, redactor_urs_autoverificar as autov
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "URS"
-CAMPOS_ITEM = (CampoConfirmar("tipo", "Tipo", "opcion", ("M", "D"), mensaje="El tipo no es válido."),
-               CampoConfirmar("criticidad", "Criticidad", "opcion", ("CRITICO", "ALTO", "MEDIO"), mensaje="La criticidad no es válida."))
+_REQUISITOS = ("funcional", "no_funcional")      # un punto abierto no tiene tipo ni criticidad: no es un requisito
+CAMPOS_ITEM = (CampoConfirmar("tipo", "Tipo", "opcion", ("M", "D"), clases=_REQUISITOS, mensaje="El tipo no es válido."),
+               CampoConfirmar("criticidad", "Criticidad", "opcion", ("CRITICO", "ALTO", "MEDIO"), clases=_REQUISITOS,
+                              mensaje="La criticidad no es válida."))
 # Los textos de siempre del redactor de URS, que hablan de «requisitos» (los de la base hablan de «elementos»).
 MENSAJES = {"faltan_confirmaciones": "Falta decidir o confirmar el tipo y la criticidad de algunos requisitos.",
             "total_distinto": "La cantidad de requisitos cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.",
@@ -22,6 +24,9 @@ _CLAVES_CAMPOS = ("tipo_propuesto", "criticidad_propuesta", "criticidad_hlra", "
 
 def a_item(req: dict) -> dict:
     """Requisito plano (lo que devuelve modelo.verificar) -> item canonico sin id."""
+    if req.get("clase") == af.CLASE_PUNTO:
+        return {"tanda": req.get("tanda"), "clase": af.CLASE_PUNTO, "grupo": req["grupo"], "texto": req["texto"],
+                "origenes": [dict(o) for o in req["origenes"]], "campos": {}}
     return {"tanda": req.get("tanda"), "clase": req["clase"], "grupo": req["grupo"], "texto": req["texto"],
             "origenes": [dict(o) for o in req["origenes"]],
             "campos": {"tipo_propuesto": req["tipo_propuesto"], "criticidad_propuesta": req["criticidad_propuesta"],
@@ -62,6 +67,9 @@ def enriquecer(items: list, paquete: dict) -> list:
     salida = []
     for it in items:
         c = it["campos"]
+        if it["clase"] == af.CLASE_PUNTO:
+            salida.append(it)
+            continue
         crit, origen = doc.criticidad_sugerida({"hlra_ref": c.get("hlra_ref"), "criticidad_propuesta": c["criticidad_propuesta"]},
                                                paquete["hlra"])
         salida.append({**it, "campos": {**c, "criticidad_propuesta": crit, "criticidad_hlra": crit if origen == "hlra" else None}})
@@ -70,6 +78,10 @@ def enriquecer(items: list, paquete: dict) -> list:
 
 def campos_de_item(item: dict) -> dict:
     c = item.get("campos") if isinstance(item, dict) else None
+    if isinstance(item, dict) and item.get("clase") == af.CLASE_PUNTO:
+        if c not in (None, {}):
+            raise ErrorPerfil("campos")
+        return {}
     if (not isinstance(c, dict) or c.get("tipo_propuesto") not in ("M", "D")
             or c.get("criticidad_propuesta") not in ("CRITICO", "ALTO", "MEDIO")
             or c.get("criticidad_hlra") not in (None, "CRITICO", "ALTO", "MEDIO")
@@ -89,11 +101,13 @@ def fila_publica(item: dict, paquete) -> dict:
 
 
 def armar(items: list, paquete: dict, *, inventario: dict, base, meta: dict, confirmaciones=None) -> dict:
+    puntos = [{"texto": f["texto"], "origenes": f["origenes"]} for f in items if f["clase"] == af.CLASE_PUNTO and f["estado"] != "fuera_alcance"]
+    items = [f for f in items if f["clase"] != af.CLASE_PUNTO]
     reqs = [{"req_id": f["id"], "clase": f["clase"], "grupo": f["grupo"], "texto": f["texto"], "origenes": f["origenes"],
              "tipo": (f.get("confirmado") or {}).get("tipo"), "criticidad": (f.get("confirmado") or {}).get("criticidad"),
              "tema": (f.get("campos") or {}).get("tema") or "ninguno", "nota_ref": (f.get("campos") or {}).get("nota_ref") or "",
              "carencia": bool((f.get("campos") or {}).get("carencia")), "fuera_alcance": f["estado"] == "fuera_alcance"} for f in items]
-    r = doc.armar(reqs, paquete, inventario=inventario, base=base, meta=meta)
+    r = doc.armar(reqs, paquete, inventario=inventario, base=base, meta=meta, puntos=puntos)
     return {"documento": r["documento"], "ids": r["ids"]}
 
 
@@ -130,7 +144,8 @@ PERFIL = Perfil(
     tipo=TIPO, agente=mod.AGENTE, documento="URS", modos=("nuevo", "agregar"),
     decisiones=("aceptar", "editar", "descartar", "fuera_alcance", "pendiente"),
     documentos_arriba=("HLRA", "VP"), frenan_al_guardar=(), documentos_vecinos=(),
-    razon_cambio="urs_cambio", mensajes=MENSAJES, razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, largos={"funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX), "no_funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX)}, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
+    razon_cambio="urs_cambio", mensajes=MENSAJES, razon_aprobado="urs_aprobado", campos_item=CAMPOS_ITEM, largos={"funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX), "no_funcional": (mod.TEXTO_MIN, mod.TEXTO_MAX),
+                                     af.CLASE_PUNTO: (mod.TEXTO_MIN, mod.TEXTO_MAX)}, confirmar_sueltos=("tipo", "criticidad"), meta_de=meta_de,
     campos_documento=lambda paquete=None: (), aplica=lambda gamp, hlra=None: aplica_por_categoria("URS", gamp),
     fuentes=fu.reunir, base_de=base_de, tandas=ta.particionar, verificar_particion=ta.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
