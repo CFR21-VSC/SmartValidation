@@ -153,21 +153,21 @@ def brecha_fila(origenes, **campos):
 
 def test_brecha_con_contradiccion_es_declarada():
     f = brecha_fila([o(R1), o(R4)], contradiccion=True)
-    assert vh.es_inferida(f, paquete()) is False and af.brecha_declarada(f["campos"], []) is True
+    assert vh.es_inferida(f, paquete()) is False and vh.brecha_declarada(f["campos"], []) is True
 
 
 def test_brecha_con_ausencia_documentada_es_declarada():
     f = brecha_fila([o(R5)])
     assert vh.es_inferida(f, paquete_con_ausencia()) is False
-    assert af.brecha_declarada(CAMPOS_BRECHA, ["Respaldo. No hay verificación del respaldo en ningún procedimiento."]) is True
-    assert af.brecha_declarada(CAMPOS_BRECHA, ["Sin verificación del respaldo; carece de evidencia"]) is True
+    assert vh.brecha_declarada(CAMPOS_BRECHA, ["Respaldo. No hay verificación del respaldo en ningún procedimiento."]) is True
+    assert vh.brecha_declarada(CAMPOS_BRECHA, ["Sin verificación del respaldo; carece de evidencia"]) is True
 
 
 def test_brecha_sin_ausencia_es_inferida():
     p = paquete_con_ausencia()
     assert vh.es_inferida(brecha_fila([o(R3)]), p) is True                  # la fuente dice lo que se hace, no lo que falta
     # una ausencia documentada de OTRA cosa no declara esta brecha
-    assert af.brecha_declarada(CAMPOS_BRECHA, ["No tiene exportación de reportes en formato hoja de calculo."]) is False
+    assert vh.brecha_declarada(CAMPOS_BRECHA, ["No tiene exportación de reportes en formato hoja de calculo."]) is False
     assert vh.es_inferida(brecha_fila([o(R1)]), p) is True
     assert vh.es_inferida(brecha_fila([o("zz:no")]), p) is True            # sin fuentes que la declaren: se pregunta
     assert vh.es_inferida(brecha_fila([o(R3)]), None) is True              # sin paquete: se pregunta
@@ -176,7 +176,7 @@ def test_brecha_sin_ausencia_es_inferida():
 
 def test_la_marca_de_declarada_o_inferida_la_decide_el_codigo_no_el_modelo():
     # el modelo no tiene un campo para declarar la brecha como declarada: solo `contradiccion`, que el codigo exige respaldada en dos documentos
-    assert "declarada" not in " ".join(CAMPOS_BRECHA) and af.brecha_declarada({"contradiccion": "si"}, []) is False
+    assert "declarada" not in " ".join(CAMPOS_BRECHA) and vh.brecha_declarada({"contradiccion": "si"}, []) is False
 
 
 def test_dependientes_son_las_viñetas_de_estrategia_que_nombran_el_item():

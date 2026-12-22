@@ -8,6 +8,8 @@ Lo que se le muestra al verificador es lo mismo que midio el banco de medicion: 
 proceso, la descripcion de la brecha); de cada fuente que el item cita, el nombre del item del manual con su detalle y sus citas
 (o el valor de la ficha, o la descripcion del sistema). Solo las fuentes que el item cita, ninguna otra.
 """
+import re
+
 from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_hlra_modelo as mod, redactor_urs_modelo as um, verificador_items as vi
 from .redactor_base_perfil import Verificacion
 
@@ -132,6 +134,25 @@ def agregar_origen(fila: dict, origen, paquete: dict):
     return nuevos if mod._forma_origenes(nuevos) else None
 
 
+def brecha_declarada(campos: dict, textos_origen) -> bool:
+    """¿La brecha esta declarada en las fuentes? Si, cuando el modelo marco una contradiccion entre documentos o cuando alguna fuente
+    que cita documenta una ausencia («no tiene…», «sin…», «carece de…») cuyo concepto comparte al menos dos raices de cinco letras con el
+    titulo o con el control de la brecha. En cualquier otro caso la dedujo el modelo (inferida) y la persona tiene que confirmarla. Falla
+    hacia preguntar: ante la duda es inferida."""
+    if not isinstance(campos, dict):
+        return False
+    if campos.get("contradiccion") is True:
+        return True
+    claves = [af._troncos(af.tokens(af.norm(campos.get(k)))) for k in ("titulo", "control")]
+    for base in textos_origen or []:
+        for seg in re.split(r"[.;:,()\n]", af.norm(base)):
+            for m in af._RE_AUSENCIA.finditer(seg):
+                concepto = af._troncos(af.tokens(seg[m.end():])[:6])
+                if concepto and any(len(concepto & propios) >= 2 for propios in claves):
+                    return True
+    return False
+
+
 def es_inferida(fila: dict, paquete: dict) -> bool:
     """Una brecha es inferida cuando no esta declarada en las fuentes que cita (la decide el codigo, nunca el modelo). Las demas clases
     no se preguntan. Sin paquete no se sabe: se pregunta."""
@@ -139,7 +160,7 @@ def es_inferida(fila: dict, paquete: dict) -> bool:
         return False
     campos = fila.get("campos") or {}
     try:
-        return not af.brecha_declarada(campos, fuentes_de(fila, paquete) if paquete else [])
+        return not brecha_declarada(campos, fuentes_de(fila, paquete) if paquete else [])
     except Exception:
         return True
 
