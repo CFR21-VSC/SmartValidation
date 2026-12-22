@@ -716,6 +716,7 @@ window._vsHandleDocsPull = function (pid, rep) {
 function _vsMotivoTexto(reason) {
     switch (reason) {
         case 'aprobado': return 'Está aprobado y sellado en Omega. No se puede modificar.';
+        case 'proyecto_cerrado_datos': return 'El proyecto está cerrado: el servidor no reabre ni cambia sus datos, y estos últimos cambios no se guardaron. Una corrección va por adenda (un documento nuevo).';
         case 'proyecto_cerrado': return 'El proyecto está cerrado: no se pueden crear ni modificar documentos. Una corrección va por adenda (un documento nuevo).';
         case 'too_large': return 'Es demasiado grande para el servidor.';
         case 'type_mismatch': return 'El tipo del documento no coincide con el del documento que ya existe en el servidor con ese código.';
@@ -2335,6 +2336,15 @@ document.addEventListener('DOMContentLoaded', async function () {
         window._lastSyncRejected = { v, t: ahora };
         _avisosGuardadoDados.add('El servidor no aceptó el guardado: ' + v);   // el mismo motivo no se repite con el aviso general
         showNotification('El servidor rechazó el cambio: ' + v, 'error');
+    });
+    // El servidor no acepta cambios de datos de proyecto ni reaperturas en un proyecto cerrado: un solo aviso por proyecto y sesion;
+    // el almacenamiento deja de intentar (no hay bucle de reintentos ni un aviso por cada guardado).
+    const _cerradosAvisados = new Set();
+    window.addEventListener('vs:proyecto-cerrado', (ev) => {
+        const pid = ev && ev.detail && ev.detail.projectId;
+        if (!pid || _cerradosAvisados.has(pid)) return;
+        _cerradosAvisados.add(pid);
+        showNotification(_vsMotivoTexto('proyecto_cerrado_datos'), 'error');
     });
     window.addEventListener('vs:server-changes', (ev) => {
         try { _applyServerChangesToLive(ev.detail); } catch (e) { console.warn('[sync] no se pudo aplicar cambios del servidor:', e); }

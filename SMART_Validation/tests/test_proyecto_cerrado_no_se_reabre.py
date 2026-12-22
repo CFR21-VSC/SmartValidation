@@ -9,8 +9,17 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_documents_api import _audit, _sql, proyecto, srv  # noqa: F401,E402
+from test_documents_api import _con, _audit, _sql, proyecto, srv  # noqa: F401,E402
 from test_snapshot_documents import guardar, pid_nuevo  # noqa: E402
+
+
+def _fila(s, pid):
+    c = _con(s)
+    try:
+        r = c.execute("SELECT * FROM projects WHERE id = ?", (pid,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
 
 CERRADO = {"projectData": {"finalized": True, "conclusion": "ok"}}
 
@@ -30,7 +39,7 @@ def _snap(s, pid):
 
 
 def _guardado(s, pid):
-    return _sql(s, "SELECT snapshot_json FROM projects WHERE id = ?", (pid,))
+    return _fila(s, pid)["snapshot_json"]
 
 
 def _cerrado(s):

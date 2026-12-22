@@ -202,6 +202,7 @@
   // ── Public API ──────────────────────────────────────────────────────────────
 
   const _porTiempo = {};  // projectId -> true si un guardado completo se cortó por tiempo (el servidor pudo haberlo aplicado)
+  const _cerrados = {};   // projectId -> true si el servidor dijo que el proyecto esta cerrado: lo cerrado no se edita, no se reintenta
   const _conflicts = {};  // projectId -> true si el servidor rechazó una subida por copia atrasada
   const _inflightImg = {};  // ruta de imagen -> promesa en curso (evita pedir la misma imagen dos veces a la vez)
   const _dqueues = {};    // projectId -> cola de sincronizaciones por diferencias
@@ -402,8 +403,20 @@
     try { window.dispatchEvent(new CustomEvent("vs:categoria-gamp", { detail: { projectId, categoria: data.gamp_category, origen: data.gamp_origen || null } })); } catch (_) {}
   }
 
+  /** El servidor rechazo un cambio porque el proyecto esta cerrado: se avisa UNA vez y no se vuelve a intentar en esta sesion. */
+  function _marcarCerrado(projectId, r) {
+    if (!r || r.status !== 409 || !r.data || r.data.reason !== "proyecto_cerrado") return false;
+    if (!_cerrados[projectId]) {
+      _cerrados[projectId] = true;
+      try { window.dispatchEvent(new CustomEvent("vs:proyecto-cerrado", { detail: { projectId } })); } catch (_) {}
+    }
+    return true;
+  }
+  const _RESP_CERRADO = () => ({ status: 409, data: { ok: false, reason: "proyecto_cerrado", sinReintento: true } });
+
   function _postSnapshot(projectId, snapshot, projectName, baseRev, contentId) {
     if (_pestanaAtrasada()) return Promise.resolve({ status: 0, data: { ok: false, stale: true } });
+    if (_cerrados[projectId]) return Promise.resolve(_RESP_CERRADO());
     // Conflicto ya detectado para este proyecto: no seguir intentando hasta que el usuario
     // baje la versión del servidor (evita insistir en cada autoguardado).
     if (_conflicts[projectId]) return Promise.resolve({ status: 409, data: { ok: false, conflict: true } });
@@ -413,6 +426,7 @@
     const meta = {};
     return _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot`, body, undefined, meta)
       .then(async (r) => {
+        if (_marcarCerrado(projectId, r)) return r;
         if (!r && meta.tiempo) _porTiempo[projectId] = true;   // sin respuesta POR TIEMPO: el servidor pudo haberlo aplicado
         if (r && r.status === 409 && r.data && r.data.conflict && _porTiempo[projectId]) {
           // Un guardado anterior de este proyecto se cortó por tiempo: este 409 puede ser el eco de ese mismo guardado.
@@ -448,6 +462,7 @@
   /** Un ciclo de sincronización de un proyecto: por diferencias si hay base, completo si no. */
   async function _syncOnce(projectId, snapshot, projectName, force, contentId) {
     if (_pestanaAtrasada()) return { status: 0, data: { ok: false, stale: true } };
+    if (_cerrados[projectId]) return _RESP_CERRADO();
     const base = _loadBase(projectId);
     const rev = Storage.getBaseRev(projectId);
     if (!base || !base.snap || Math.abs(base.rev - rev) > 1e-6) {
@@ -458,6 +473,7 @@
     const r = await _apiFetch("POST", `/api/projects/${encodeURIComponent(projectId)}/snapshot/delta`,
                               Object.assign({ baseRev: base.rev, changes: delta }, contentId ? { contentProjectId: String(contentId) } : {}));
     if (!r) return null;
+    if (_marcarCerrado(projectId, r)) return r;
     if (r.status === 409 && r.data && r.data.needFull) {
       _clearBase(projectId);
       return _postSnapshot(projectId, snapshot, projectName, rev, contentId);

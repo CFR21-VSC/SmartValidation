@@ -5326,6 +5326,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 return
         elif not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        elif self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -5562,6 +5564,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
     def _api_project_set_folder(self, proj_id, user):
         """Vincula (o desvincula) una carpeta del disco local al proyecto."""
         if not self._exigir(_get_db(), user, "escribir_documentos", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(_get_db(), proj_id):
             return
         data = self._read_json_body()
         if data is None:
@@ -5827,10 +5831,25 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             db.commit()
         except Exception:
             pass
+        return self._send_json_cierre(codigo)
+
+    def _send_json_cierre(self, codigo):
         return self._send_json(_red_bloqueo.ESTADO_HTTP[codigo], {
             "ok": False, "reason": codigo,
             "error": "El proyecto está cerrado: no se reabre ni se cambian sus datos. Una corrección va por adenda."
             if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
+
+    def _proyecto_cerrado_rechaza(self, db, proj_id):
+        """True (y ya respondio 409 proyecto_cerrado, o 503 si no hay dato) cuando el proyecto esta cerrado (status, snapshot
+        finalizado o VSR sellado en Omega, en fresco). Lo cerrado no se edita: la correccion va por adenda. Un proyecto que
+        todavia no existe no se bloquea. Se llama despues de los permisos, antes de escribir."""
+        if not _proyecto_existe(db, proj_id):
+            return False
+        codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+        if codigo is None:
+            return False
+        self._send_json_cierre(codigo)
+        return True
 
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
@@ -7619,6 +7638,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -8068,6 +8089,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         editar_ficha (y confirmar_estado_ficha si pide confirmar el estado). El origen de cada dato lo decide el servidor.
         Auditoria: claves de campo, cantidades y huella; nunca valores ni el motivo."""
         db = _get_db()
+        # NO se bloquea por proyecto cerrado (decision del dueno): tras el cierre el cliente mantiene la ficha y la lectura de manuales.
         if not self._exigir(db, user, "editar_ficha", proj_id):
             return
         self._respondido = False
@@ -8267,6 +8289,7 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         autorizacion de uso. Permisos: usar_ia, ver_proyecto, editar_ficha. La auditoria lleva ids, codigo, paginas,
         bytes y huella; nunca titulo, version ni nombre de archivo."""
         db = _get_db()
+        # NO se bloquea por proyecto cerrado (decision del dueno): tras el cierre el cliente mantiene la ficha y la lectura de manuales.
         if not self._exigir_lector(db, user, proj_id):
             return
         self._respondido = False
@@ -9336,6 +9359,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         db = _get_db()
         if not self._exigir(db, user, "editar_datos_proyecto", proj_id):
             return
+        if self._proyecto_cerrado_rechaza(db, proj_id):
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -9593,6 +9618,8 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
             return self._send_json(400, {"ok": False, "error": "doc_type inválido"})
         db = _get_db()
         if not self._exigir(db, user, "escribir_documentos", proj_id):
+            return
+        if self._proyecto_cerrado_rechaza(db, proj_id):         # lo cerrado no se borra: la correccion va por adenda
             return
         code, code_ok = _doc_query_code(self)
         if not code_ok:

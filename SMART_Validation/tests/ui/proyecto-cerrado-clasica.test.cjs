@@ -9,6 +9,8 @@ const fin = ini + /\r?\n\}\r?\n/.exec(logica.slice(ini)).index + 3;
 const sb = {};
 vm.createContext(sb);
 vm.runInContext(logica.slice(ini, fin) + '\nthis.f = _vsMotivoTexto;', sb);
+const datos = sb.f('proyecto_cerrado_datos');
+assert.ok(/cerrado/.test(datos) && /no se guardaron/.test(datos) && /adenda/.test(datos), datos);
 const cerrado = sb.f('proyecto_cerrado'), firmado = sb.f('aprobado'), generico = sb.f('algo_raro');
 assert.ok(/cerrado/.test(cerrado) && /adenda/.test(cerrado), cerrado);
 assert.notStrictEqual(cerrado, generico, 'el proyecto cerrado cae en el mensaje generico');
