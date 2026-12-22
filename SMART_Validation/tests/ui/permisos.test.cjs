@@ -92,7 +92,7 @@ const assert = require('assert');
   // acciones clasicas
   const todas = ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCapturarPantalla', 'btnSubirImagen', 'dropSuiteVal:5',
     'btnCargarSesion', 'btnGuardarSesion', 'btnExportarAex', 'btnActualizarInforme', 'btnExportarPDF', 'btnExportarJSON', 'dropSuiteVal:13',
-    'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto', 'btnReabrirProyecto'];
+    'btnFinalizarPrueba', 'btnFinalizarCarpeta', 'btnFinalizarProyecto'];
   const paraAna = P.accionesClasicas('ejecucion', ANA, todas);
   caso('analista: ninguna oculta queda en ejecucion', P.OCULTAS_PARA_ANALISTA.filter((k) => paraAna.includes(k)), []);
   caso('analista conserva btnCapturarPantalla', paraAna.includes('btnCapturarPantalla'), true);
@@ -107,7 +107,7 @@ const assert = require('assert');
   caso('admin recibe todas las acciones', P.accionesClasicas('ejecucion', ADM, todas), todas);
   caso('auditor recibe lo mismo que se le pasa', P.accionesClasicas('ejecucion', AUD, todas), todas);
   caso('lista de ocultas exacta', P.OCULTAS_PARA_ANALISTA,
-    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnFinalizarProyecto', 'btnReabrirProyecto', 'btnExportarJSON']);
+    ['btnNuevoProtocolo', 'btnNuevaCarpeta', 'btnNuevaPrueba', 'btnCargarSesion', 'btnActualizarInforme', 'btnFinalizarProyecto', 'btnExportarJSON']);
   caso('ETIQUETA_ROL', P.ETIQUETA_ROL, { admin: 'Administrador', analyst: 'Analista', auditor: 'Auditor', client: 'Cliente — sin acceso al gestor' });
 
   console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');

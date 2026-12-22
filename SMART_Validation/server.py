@@ -4512,6 +4512,27 @@ def _categoria_de_pantalla(sys_info):
     return _ag_proyecto.categoria_de_pantalla(sys_info)
 
 
+def _cierre_del_cambio(db, proj_id, antes, despues):
+    """Lo cerrado no se reabre ni se edita (la correccion va por adenda). Devuelve (codigo, claves) si el cambio de snapshot
+    reabre el proyecto o una entidad, o toca datos de proyecto (systemInfo, exportConfig, projectData) de un proyecto cerrado
+    (status, snapshot finalizado o VSR sellado en Omega, en fresco; sin dato falla cerrado); si no, None. Cerrar el proyecto
+    (projectData.finalized de falso a verdadero) no cuenta como cambio. Solo claves fijas: ningun texto libre."""
+    claves = []
+    for k in _CLAVES_SNAPSHOT_DE_PROYECTO:
+        a, b = antes.get(k) or {}, despues.get(k) or {}
+        if k == "projectData" and not (a.get("finalized") if isinstance(a, dict) else False) \
+                and (b.get("finalized") if isinstance(b, dict) else False):
+            continue                                        # el registro del cierre
+        if not sync_delta._same(a, b):
+            claves.append(k)
+    if any(t == "reabierta" for _k, _i, t in sync_delta.transitions(antes, despues)):
+        claves.append("reapertura")
+    if not claves:
+        return None
+    codigo = _red_bloqueo.del_proyecto(sys.modules[__name__], db, proj_id, fresh=True, solo_con_vsr=True)
+    return (codigo, claves) if codigo is not None else None
+
+
 def _snapshot_guardar_completo(db, proj_id, datos_proyecto, snapshot_str, now, stamp, usuario, code, rev_esperada):
     """Guardado completo del snapshot (alta o actualizacion) condicionado a que la revision guardada siga siendo
     `rev_esperada` (la que se leyo antes de decidir). En PostgreSQL BEGIN IMMEDIATE no bloquea, asi que la
@@ -5791,6 +5812,25 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                               "error": "El contenido enviado pertenece a otro proyecto"})
         return True
 
+    def _rechazar_por_cierre(self, db, proj_id, user, codigo, claves):
+        """Responde el rechazo de un cambio sobre un proyecto cerrado y lo deja en la auditoria (codigo y claves fijas, sin texto libre)."""
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass
+        try:
+            db.execute("""
+                INSERT INTO audit_events (project_id, doc_type, username, action, detail, ip, created_at)
+                VALUES (?, NULL, ?, 'snapshot_cierre_rechazado', ?, ?, ?)
+            """, (proj_id, user.get("u"), f"motivo={codigo}; claves={','.join(claves)}", self._get_client_ip(), time.time()))
+            db.commit()
+        except Exception:
+            pass
+        return self._send_json(_red_bloqueo.ESTADO_HTTP[codigo], {
+            "ok": False, "reason": codigo,
+            "error": "El proyecto está cerrado: no se reabre ni se cambian sus datos. Una corrección va por adenda."
+            if codigo == _red_bloqueo.PROYECTO_CERRADO else _red_bloqueo.mensaje(codigo)})
+
     def _api_snapshot_save(self, proj_id, user):
         """Write-through: stores full snapshot + extracts packageDocs (atomic)."""
         db = _get_db()
@@ -5918,6 +5958,10 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                     _datos_proyecto = (_cur["name"], _cur["system_name"], _cur["system_type"], _cur["gamp_category"],
                                        _cur["cliente"])
                 _code = None
+            if _cur:
+                _c = _cierre_del_cambio(db, proj_id, _old_snap, _snapshot_light)
+                if _c:
+                    return self._rechazar_por_cierre(db, proj_id, user, *_c)
             _estampado = sync_delta.stamp_entities(_old_snap, _snapshot_light, now)
             snapshot_str = json.dumps(_estampado)
             _stamp = sync_delta.max_stamp(_estampado)
@@ -6084,6 +6128,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
                 # columna que quedo atras (sincronizo solo por diferencias antes): vale la categoria del snapshot
                 _gamp_vigente = _ag_proyecto.categoria_en_vigor(row["gamp_category"], None, snap)
             if changed:
+                _c = _cierre_del_cambio(db, proj_id, before, snap)
+                if _c:
+                    return self._rechazar_por_cierre(db, proj_id, user, *_c)
                 # El servidor hace cumplir la jerarquía de lo finalizado (carpeta -> pruebas, protocolo ->
                 # carpetas, proyecto -> todo): un cambio que introduce una violación nueva se rechaza entero.
                 _nuevas = sync_delta.violations(snap) - sync_delta.violations(before)

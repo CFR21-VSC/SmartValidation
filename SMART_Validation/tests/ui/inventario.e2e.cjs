@@ -71,7 +71,6 @@ const MAPA_ESPERADO = {
   "btnFinalizarPrueba": "Finalizar prueba",
   "btnFinalizarCarpeta": "Finalizar carpeta",
   "btnFinalizarProyecto": "Finalizar proyecto",
-  "btnReabrirProyecto": "Reabrir proyecto",
   "dropSuitePlan:0": "Validar planilla .xlsx",
   "dropSuitePlan:1": "EVRA — Evaluación de Riesgo",
   "dropSuitePlan:2": "EVPROT — Protocolo",

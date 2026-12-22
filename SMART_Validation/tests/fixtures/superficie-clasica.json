@@ -494,7 +494,6 @@
   "renderWorkArea": "function",
   "renumberSteps": "function",
   "reopenFolder": "function",
-  "reopenProject": "function",
   "reopenProtocol": "function",
   "reopenTest": "function",
   "replaceEvidenceImage": "function",

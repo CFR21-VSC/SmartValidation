@@ -12327,26 +12327,6 @@ async function reopenFolder(groupId) {
 }
 
 /**
- * Reabrir proyecto finalizado
- */
-async function reopenProject() {
-    if (!projectData.finalized) return;
-
-    if (!await drpConfirm('Se eliminara la conclusion del proyecto.\n\nLas carpetas y pruebas permaneceran finalizadas (podes reabrirlas individualmente).', 'Reabrir proyecto?', 'warning')) {
-        return;
-    }
-
-    projectData.finalized = false;
-    delete projectData.conclusion;
-    delete projectData.resultado;
-    delete projectData.finalizedDate;
-
-    renderTests();
-    renderWorkArea();
-    saveToStorage();
-    showNotification('Proyecto reabierto');
-}
-/**
  * Finalizar carpeta
  */
 function finalizeFolder() {
