@@ -709,3 +709,35 @@ def test_la_pantalla_no_ofrece_reabrir_un_cerrado_solo_desarchivar_y_avisa_que_c
     assert ">Reabrir<" not in html and ">Desarchivar<" in html
     assert "pstatus === 'archived'" in html and "NO tiene vuelta atrás" in html
     assert "podés reabrirlo" not in html and "hasta que lo reabras" not in html
+
+
+def test_una_carrera_no_reabre_un_cerrado_desarchivar_y_cerrar_se_condicionan_a_lo_leido(drp_with_pin, monkeypatch):
+    """La lectura del estado y el UPDATE son dos pasos: si entre medio otro pedido cerro el proyecto, el UPDATE no corre (409)."""
+    from app.routers import projects as pr
+    drp_with_pin.put("/projects/proj-1/documents/HLRA", json={"json_data": SAMPLE_JSON})
+    assert drp_with_pin.patch("/projects/proj-1/archive").status_code == 200
+    real = pr._get_project_or_404
+
+    def vieja(db, pid, user):                       # lo que se leyo (archivado, nunca cerrado) y luego otro pedido lo cerro
+        p = dict(real(db, pid, user))
+        db.execute("UPDATE rf_projects SET status='closed', closed_at=123.0 WHERE id=?", (pid,))
+        db.commit()
+        return p
+    monkeypatch.setattr(pr, "_get_project_or_404", vieja)
+    r = drp_with_pin.patch("/projects/proj-1/reopen")
+    assert r.status_code == 409, r.text
+    e = _estado()
+    assert e["status"] == "closed" and e["closed_at"] == 123.0, e
+    # cerrar y archivar tambien: si el estado cambio desde la lectura, no pisan
+    def vieja2(db, pid, user):
+        p = dict(real(db, pid, user))
+        db.execute("UPDATE rf_projects SET status='archived' WHERE id=?", (pid,))
+        db.commit()
+        return p
+    from app.db import get_db
+    get_db().execute("UPDATE rf_projects SET status='active', closed_at=NULL, archived_at=NULL WHERE id='proj-1'")
+    get_db().commit()
+    db_estado = _estado()
+    monkeypatch.setattr(pr, "_get_project_or_404", vieja2)
+    assert drp_with_pin.patch("/projects/proj-1/close").status_code == 409
+    assert _estado()["status"] == "archived" and _estado()["closed_at"] == db_estado["closed_at"]
