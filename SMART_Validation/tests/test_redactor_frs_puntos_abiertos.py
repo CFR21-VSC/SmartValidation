@@ -21,7 +21,15 @@ from test_redactor_urs_almacen import con, db  # noqa: E402,F401
 PUNTO = "Las fuentes difieren sobre el motivo que exige la baja de una muestra"
 
 
-CITAS = {"d1:i1": "Se registra cada muestra con un código único.", "d1:i2": "Cita de Baja de muestra en el manual."}
+# El paquete del escenario con dos fuentes que SI hablan de lo mismo (quien aprueba la baja de una muestra) y dicen algo distinto.
+PAQUETE_C = copy.deepcopy(PAQUETE)
+_DET = {"d1:i1": "La baja de una muestra la aprueba el analista responsable del lote.",
+        "d1:i2": "La baja de una muestra la aprueba el supervisor de calidad del laboratorio."}
+for _i in PAQUETE_C["documentos"][0]["items"]:
+    if _i["ref"] in _DET:
+        _i["detalle"] = _DET[_i["ref"]]
+CITAS = {"d1:i1": "la baja de una muestra la aprueba el analista responsable del lote",
+         "d1:i2": "la baja de una muestra la aprueba el supervisor de calidad del laboratorio"}
 
 
 def punto(texto=PUNTO, refs=("d1:i1", "d1:i2"), hecho="muestra", citas=None):
@@ -35,7 +43,7 @@ def con_puntos(*puntos, tanda="T01"):
 
 
 def verificar(*puntos, tanda=T01):
-    return ver(con_puntos(*puntos, tanda=tanda["id"]), tanda)
+    return ver(con_puntos(*puntos, tanda=tanda["id"]), tanda, PAQUETE_C)
 
 
 def solo_puntos(v):
@@ -197,13 +205,13 @@ def test_la_contradiccion_exige_cita_literal_de_cada_fuente_citas_distintas_y_un
 
 def test_dos_fuentes_que_no_se_oponen_no_dan_contradiccion():
     """Una dice algo de un hecho y la otra otra cosa: sin una palabra del hecho en las dos citas, se descarta con motivo cerrado."""
-    p = punto(hecho="baja", citas={"d1:i1": CITAS["d1:i1"], "d1:i2": "Cita de Baja de muestra en el manual."})
+    p = punto(hecho="alarma")
     assert verificar(p)["descartados"] == {"sin_hecho_comun": 1}
 
 
 def test_una_contradiccion_que_el_urs_ya_declaro_no_se_crea_en_el_frs():
     p = copy.deepcopy(tfd.PAQUETE) if hasattr(tfd, "PAQUETE") else None
-    paquete = copy.deepcopy(PAQUETE)
+    paquete = copy.deepcopy(PAQUETE_C)
     from agentes import redactor_perfil_frs as perf
     fuente = perf.columna_fuente(punto()["origenes"], paquete)
     paquete["urs"]["puntos_abiertos"] = [{"texto": "Las fuentes difieren sobre algo que el URS declaro", "fuente": fuente}]
@@ -228,8 +236,8 @@ def _con_fuentes(monkeypatch, textos, citas, hecho="retencion"):
 
 def test_una_cita_que_es_un_trozo_de_otra_palabra_o_cifra_no_es_literal(monkeypatch):
     textos = {"a": "El tiempo de retencion es de 130 minutos por lote.", "b": "El tiempo de retencion es de 60 minutos por lote."}
-    assert _con_fuentes(monkeypatch, textos, {"a": "30 minutos por lote", "b": "60 minutos por lote"}, hecho="minutos") == "cita_no_literal"
-    assert _con_fuentes(monkeypatch, textos, {"a": "130 minutos por lote", "b": "60 minutos por lote"}, hecho="minutos") is None
+    assert _con_fuentes(monkeypatch, textos, {"a": "retencion es de 30 minutos por lote", "b": "retencion es de 60 minutos por lote"}) == "cita_no_literal"
+    assert _con_fuentes(monkeypatch, textos, {"a": "retencion es de 130 minutos por lote", "b": "retencion es de 60 minutos por lote"}) is None
 
 
 def test_una_cita_que_omite_la_negacion_que_la_precede_en_la_fuente_no_es_literal(monkeypatch):
@@ -244,3 +252,68 @@ def test_si_no_se_puede_leer_un_origen_la_contradiccion_se_descarta(monkeypatch)
     monkeypatch.setattr(mod, "_texto_del_origen", falla)
     p = {"hecho": "retencion", "texto": PUNTO, "origenes": [{"tipo": "manual", "ref": r, "cita": "tiempo de retencion " + r} for r in ("a", "b")]}
     assert mod._motivo_contradiccion(p, {}) == "cita_no_literal"
+
+
+# ── «Misma cuestion»: una contradiccion solo vale si las dos citas hablan de lo mismo (textos inventados) ────────────────────────
+
+def _cuestion(monkeypatch, a, b, hecho):
+    """Las dos citas son la fuente completa de cada origen: lo unico que decide es si hablan de la misma cuestion."""
+    return _con_fuentes(monkeypatch, {"a": a, "b": b}, {"a": a.rstrip("."), "b": b.rstrip(".")}, hecho=hecho)
+
+
+def test_30_dias_en_un_manual_contra_90_dias_en_un_procedimiento_sigue_saliendo(monkeypatch):
+    a = "Las cuentas inactivas se bloquean a los 30 días."
+    b = "Una cuenta inactiva se bloquea a los 90 días."
+    assert _cuestion(monkeypatch, a, b, "inactiva") is None
+
+
+def test_el_mismo_sujeto_con_otro_rol_sin_cifras_sigue_saliendo(monkeypatch):
+    a = "La liberación del lote la aprueba el jefe de calidad."
+    b = "La liberación del lote la aprueba el director técnico."
+    assert _cuestion(monkeypatch, a, b, "liberación") is None
+
+
+def test_3_intentos_contra_2_intentos_sigue_saliendo(monkeypatch):
+    a = "El usuario se bloquea tras 3 intentos fallidos."
+    b = "La cuenta se bloquea luego de 2 intentos fallidos."
+    assert _cuestion(monkeypatch, a, b, "intentos") is None
+
+
+def test_un_archivo_incompleto_ignorado_contra_una_recepcion_periodica_se_descarta_por_magnitud_ni_sujeto(monkeypatch):
+    a = "El sistema ignora sin aviso el archivo incompleto que llega del equipo."
+    b = "La recepción de datos del equipo se hace cada 60 minutos."
+    assert _cuestion(monkeypatch, a, b, "equipo") == "sin_magnitud_ni_sujeto_comun"
+
+
+def test_el_motivo_al_reabrir_un_registro_contra_una_cita_que_no_trata_la_reapertura_se_descarta(monkeypatch):
+    a = "Al reabrir un registro cerrado se exige consignar un motivo obligatorio."
+    b = "El sistema conserva cada registro con su fecha y su usuario."
+    assert _cuestion(monkeypatch, a, b, "registro") == "sin_magnitud_ni_sujeto_comun"
+
+
+def test_misma_unidad_y_distinto_tema_se_descarta(monkeypatch):
+    a = "Los registros de auditoría se retienen 30 días."
+    b = "La contraseña debe cambiarse cada 90 días."
+    assert mod._misma_cuestion("días", [a, b]) is False
+    assert mod._misma_cuestion("inactiva", ["Las cuentas inactivas se bloquean a los 30 días.", "Una cuenta inactiva se bloquea a los 90 días."]) is True
+
+
+def test_una_raiz_comun_sin_la_misma_unidad_y_valores_distintos_no_alcanza():
+    assert mod._misma_cuestion("lotes", ["El usuario libera el lote.", "El usuario consulta el informe."]) is False
+    assert mod._misma_cuestion("usuario", ["El usuario conserva su historial 30 días.", "El usuario cambia su clave cada 90 días."]) is True      # una raiz y misma unidad con valores distintos
+    assert mod._misma_cuestion("usuario", ["El usuario conserva su historial 30 días.", "El usuario cambia su clave cada 30 días."]) is False   # mismo valor: no se oponen
+
+
+def test_el_motivo_nuevo_esta_en_los_motivos_de_descarte_y_la_ui_lo_conoce():
+    assert "sin_magnitud_ni_sujeto_comun" in mod.MOTIVOS_DESCARTE
+    with open(os.path.join(os.path.dirname(AQUI), "ui", "redactar-logica.js"), encoding="utf-8") as f:
+        assert "sin_magnitud_ni_sujeto_comun" in f.read()
+
+
+def test_el_descarte_por_misma_cuestion_se_cuenta_y_no_copia_texto():
+    paquete = copy.deepcopy(PAQUETE_C)
+    paquete["documentos"][0]["items"][1]["detalle"] = "El historial de cada muestra se consulta en pantalla."
+    cita = "el historial de cada muestra se consulta en pantalla"
+    v = ver(con_puntos(punto(hecho="muestra", citas={**CITAS, "d1:i2": cita})), T01, paquete)
+    assert v["descartados"] == {"sin_magnitud_ni_sujeto_comun": 1} and not solo_puntos(v)
+    assert "historial" not in json.dumps(v)

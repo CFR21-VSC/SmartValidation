@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.23"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.24"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -24,7 +24,7 @@ URS_MAX, ORIGENES_MAX = 5, 3
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
-                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "ya_declarado_en_urs")
+                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
@@ -283,6 +283,28 @@ def _cita_en_fuente(cita_n: str, fuente_n: str) -> bool:
     return False
 
 
+def _raices_de_contenido(texto) -> set:
+    """Raices de 5 letras de las palabras de contenido de un texto: sin numeros, sin palabras comunes y sin palabras de unidad (dias, horas...)."""
+    return {w[:5] for w in re.findall(r"[a-z0-9]{5,}", af.norm(texto))
+            if not w.isdigit() and w not in af._COMUNES_CARENCIA and w not in um._CANON_UNIDAD}
+
+
+def _misma_cuestion(hecho: str, citas: list) -> bool:
+    """¿Las citas hablan de lo mismo? Sí si comparten al menos dos raices de contenido (el hecho, si tiene raices de contenido, es una de ellas),
+    o una sola raiz y, en dos de ellas, cifras con la MISMA unidad y valores distintos («30 dias» contra «90 dias» del mismo asunto).
+    La unidad sola no alcanza: 30 dias de retencion no se oponen a 90 dias de cambio de contraseña."""
+    por_cita = [_raices_de_contenido(c) for c in citas]
+    comunes = set.intersection(*por_cita) if por_cita else set()
+    del_hecho = _raices_de_contenido(hecho)
+    if not comunes or (del_hecho and not del_hecho & comunes):
+        return False
+    if len(comunes) >= 2:
+        return True
+    figuras = [um.figuras_de(c) for c in citas]
+    return any(ua is not None and ua == ub and na != nb
+               for i, fa in enumerate(figuras) for fb in figuras[i + 1:] for na, ua in fa for nb, ub in fb)
+
+
 def _motivo_contradiccion(p: dict, paquete: dict):
     """Que las dos fuentes hablen del mismo hecho y no digan lo mismo, comprobado por codigo: de cada fuente la cita literal del valor en
     disputa (esta en el texto de esa fuente), las citas distintas entre si, y el hecho comun (una palabra del hecho figura en todas las citas)."""
@@ -303,6 +325,8 @@ def _motivo_contradiccion(p: dict, paquete: dict):
     raices = lambda t: {w[:5] for w in re.findall(r"[a-z0-9]{5,}", af.norm(t))}      # noqa: E731
     if not raices(hecho).intersection(*[raices(c) for c in citas]):
         return "sin_hecho_comun"
+    if not _misma_cuestion(hecho, citas):
+        return "sin_magnitud_ni_sujeto_comun"
     return None
 
 
