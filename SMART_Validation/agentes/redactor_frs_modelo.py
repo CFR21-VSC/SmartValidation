@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.25"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.26"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -399,14 +399,61 @@ def _motivo_contradiccion(p: dict, paquete: dict):
     return None
 
 
+def _fuentes_del_origen(o: dict, paquete: dict) -> frozenset:
+    """Las formas equivalentes de nombrar la fuente que cita un origen del FRS (el item, o el documento por sigla + seccion + pagina; el paso;
+    el grupo de la ficha), para compararla con la que escribe el URS por sigla. Vacio si no se puede leer."""
+    from . import redactor_perfil_frs as perfil
+    claves = {("txt", perfil.columna_fuente([o], paquete))}
+    if o["tipo"] == "manual":
+        d, it = next((d, i) for d in paquete.get("documentos") or [] for i in d["items"] if i["ref"] == o["ref"])
+        ms = udo._RE_SECCION.match(it.get("seccion") or "")
+        pag = it.get("pagina")
+        claves |= {("manual", o["ref"]), ("txt", str(d["sigla"]), ms.group(1) if ms else None, str(pag) if isinstance(pag, int) and not isinstance(pag, bool) else None)}
+    elif o["tipo"] == "mapa":
+        claves.add(("mapa", o["ref"]))
+    elif o["tipo"] == "ficha":
+        claves.add(("ficha", o["ref"].partition(".")[0]))
+    return frozenset(claves)
+
+
+def _fuentes_del_punto_urs(fuente, paquete: dict) -> list:
+    """Cada cita de documento, mapa o ficha de la fuente de un punto abierto del URS, resuelta como las de `origenes_heredados`: una lista de
+    formas equivalentes por fuente (el item o, si no se resuelve a uno solo, la sigla + seccion + pagina; el paso; el grupo de la ficha)."""
+    salida = []
+    for pieza in (x.strip() for x in str(fuente or "").split(" | ")):
+        if not _RE_PIEZA_DE_FUENTE.match(pieza):
+            continue
+        try:
+            refs, _texto, _docs = _resolver_pieza(pieza, paquete)
+        except Exception:      # noqa: BLE001 - una pieza que no se resuelve queda por su texto
+            refs = []
+        if refs:
+            salida += [frozenset({(r["tipo"], r["ref"].partition(".")[0] if r["tipo"] == "ficha" else r["ref"]), ("txt", pieza)}) for r in refs]
+            continue
+        m = _RE_PIEZA_MANUAL.match(pieza) if not pieza.startswith(("Mapa ", "Ficha: ")) else None
+        claves = {("txt", pieza)}
+        if m:
+            claves.add(("txt", m.group("sigla"), m.group("sec"), m.group("p1") or m.group("p2")))
+        salida.append(frozenset(claves))
+    return salida
+
+
 def _ya_en_urs(origenes: list, paquete: dict) -> bool:
-    """El conjunto de fuentes de la contradiccion es el de un punto abierto que el URS ya declaro: el FRS lo hereda, no lo crea."""
-    from . import redactor_frs_documento as dfr, redactor_perfil_frs as perfil
+    """Las fuentes de la contradiccion son las de un punto abierto que el URS ya declaro (las mismas, o un subconjunto de al menos dos): el FRS lo
+    hereda, no lo crea. Se compara en forma canonica (documento por sigla + seccion + pagina o por item, paso, grupo de la ficha), no por el texto
+    de la columna: el URS escribe «MAN §8.1 (pág. 19)» y el FRS «MAN-X-001 v5.2 §8.1 pág. 19»."""
     try:
-        mias = frozenset(dfr._piezas(perfil.columna_fuente(origenes, paquete)))
-    except Exception:      # noqa: BLE001
+        mias = [_fuentes_del_origen(o, paquete) for o in origenes]
+    except Exception:      # noqa: BLE001 - un origen que no se lee no se compara: el punto sigue su camino
         return False
-    return bool(mias) and any(frozenset(dfr._piezas(p.get("fuente"))) == mias for p in (paquete.get("urs") or {}).get("puntos_abiertos") or [])
+    if len({tuple(sorted(map(repr, m))) for m in mias}) < 2:
+        return False
+    for p in (paquete.get("urs") or {}).get("puntos_abiertos") or []:
+        del_urs = _fuentes_del_punto_urs(p.get("fuente"), paquete)
+        golpes = {k for m in mias for k, u in enumerate(del_urs) if m & u}
+        if len(golpes) >= 2 and all(any(m & u for u in del_urs) for m in mias):
+            return True
+    return False
 
 
 def _motivo_punto(texto, origenes: list, ctx: dict, paquete: dict):

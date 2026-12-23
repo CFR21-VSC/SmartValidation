@@ -317,3 +317,64 @@ def test_el_descarte_por_misma_cuestion_se_cuenta_y_no_copia_texto():
     v = ver(con_puntos(punto(hecho="muestra", citas={**CITAS, "d1:i2": cita})), T01, paquete)
     assert v["descartados"] == {"sin_magnitud_ni_sujeto_comun": 1} and not solo_puntos(v)
     assert "historial" not in json.dumps(v)
+
+
+# ── _ya_en_urs: el URS escribe la fuente por sigla, el FRS por codigo y version ──────────────────────────────────────
+
+def _orig(*refs):
+    return [{"tipo": "manual", "ref": r} for r in refs]
+
+
+def _con_abiertos(*fuentes):
+    p = copy.deepcopy(PAQUETE_C)
+    p["urs"]["puntos_abiertos"] = [{"texto": f"Punto abierto numero {k}", "fuente": f} for k, f in enumerate(fuentes)]
+    return p
+
+
+def test_ya_en_urs_compara_el_formato_del_frs_con_el_del_urs():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    assert pf.columna_fuente(_orig("d1:i1", "d1:i2"), p) == "MAN-X-001 v1 §4.2 pág. 3 | MAN-X-001 v1 §4.5 pág. 6"      # no coincide con lo del URS
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
+    assert mod._ya_en_urs(_orig("d1:i2", "d1:i1"), p) is True                      # el orden no importa
+
+
+def test_ya_en_urs_por_el_punto_completo_descarta_con_el_motivo_y_se_cuenta():
+    paquete = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    v = ver(con_puntos(punto(), tanda="T01"), T01, paquete)
+    assert v["descartados"] == {"ya_declarado_en_urs": 1} and not solo_puntos(v)
+
+
+def test_ya_en_urs_un_punto_nuevo_o_un_urs_sin_puntos_no_descarta():
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos()) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §3.1 (pág. 2)")) is False      # solo una fuente en comun
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3)")) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §9.9 (pág. 20) | MAN §8.1 (pág. 11)")) is False
+    v = ver(con_puntos(punto(), tanda="T01"), T01, _con_abiertos("MAN §4.2 (pág. 3) | MAN §3.1 (pág. 2)"))
+    assert v["descartados"] == {} and len(solo_puntos(v)) == 1
+
+
+def test_ya_en_urs_un_subconjunto_de_al_menos_dos_fuentes_ya_esta_declarado():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6) | MAN §3.1 (pág. 2)")
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
+
+
+def test_ya_en_urs_pagina_con_y_sin_parentesis_y_el_mapa():
+    p = _con_abiertos("MAN pág. 12 | MAN §4.2 (pág. 3)")
+    p["documentos"][0]["items"].append({**copy.deepcopy(p["documentos"][0]["items"][0]), "ref": "d1:i7", "clave": "i7", "seccion": "", "pagina": 12})
+    assert mod._ya_en_urs(_orig("d1:i7", "d1:i1"), p) is True                      # «MAN pág. 12»: sin seccion y sin parentesis
+    pm = _con_abiertos("MAN §4.2 (pág. 3) | Mapa P1")
+    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P1"}], pm) is True
+    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P2"}], pm) is False
+
+
+def test_ya_en_urs_con_dos_versiones_del_documento_en_el_paquete():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    d2 = copy.deepcopy(p["documentos"][0])
+    d2.update(documento_id="d2", version="2")
+    for k, it in enumerate(d2["items"]):
+        it["ref"] = f"d2:i{k + 1}"
+    p["documentos"].append(d2)
+    # la sigla es la misma en las dos versiones y la pieza del URS no dice cual: cualquiera de las dos es la misma cita
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
+    assert mod._ya_en_urs(_orig("d2:i1", "d2:i2"), p) is True
+    assert mod._ya_en_urs(_orig("d1:i1", "d2:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §9.9 (pág. 20)")) is False
