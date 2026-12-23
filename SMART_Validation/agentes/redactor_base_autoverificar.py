@@ -118,7 +118,6 @@ def verificar(perfil, documento, *, paquete=None, inventario=None, base=None, it
             clases = tuple(perfil.verificacion.clases) if verificado else ()      # el trabajo hizo la segunda lectura: lo que entra sin veredicto se frena
             hallazgos = _sumar_verificacion(list(hallazgos), hallazgos_de_verificacion(items or [], clases))
         return hallazgos, fixes
-        return hallazgos, fixes
     except Exception as e:      # noqa: BLE001
         print(f"[REDACTOR] la autoverificacion fallo ({type(e).__name__})")
         return [_h("autoverificacion_fallo", "0")], {}
