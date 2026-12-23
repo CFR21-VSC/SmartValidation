@@ -621,3 +621,22 @@ def test_r3_el_boton_de_verificar_lo_pendiente_solo_cuenta_lo_que_se_puede_armar
     sql_w(srv_v, "UPDATE redactor_items SET texto_editado = ? WHERE id = ?", (inc["texto"] + " del servicio", inc["id"]))
     v = propuesta(srv_v, pid, tid)["verificacion"]
     assert v["por_verificar"] == 1 and v["puede_verificar"] is True
+
+
+def test_r2_un_veredicto_adverso_sobre_un_item_ya_aceptado_conserva_quien_y_cuando_lo_habia_decidido(srv_v):
+    pid, tid = hecho(srv_v)
+    _sin_veredictos(srv_v, tid, estado="parcial")
+    _aceptar_y_confirmar(srv_v, pid, tid)
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    antes_en = sql(srv_v, "SELECT decidido_en FROM redactor_items WHERE id = ?", (inc["id"],))[0]["decidido_en"]
+    srv_v.ruta_guion.write_text(json.dumps([salida_verificador(6, i1=PARCIAL_1)]), encoding="utf-8")
+    _reanudar(srv_v, pid, tid)
+    assert esperar(srv_v, pid, tid)["estado"] == "listo"
+    fila = estado_de(srv_v, tid, inc["id"])
+    verif = json.loads(fila["confirmado_json"])["_verif"]
+    assert fila["estado"] == "propuesto" and verif["v"] == "parcial"
+    assert (verif["antes"], verif["antes_por"], verif["antes_en"]) == ("aceptado", "adm_a", antes_en)
+    # resolver el hallazgo no pierde el rastro
+    assert decidir_v(srv_v, pid, tid, inc["id"], "guardar_igual").status_code == 200
+    verif = json.loads(estado_de(srv_v, tid, inc["id"])["confirmado_json"])["_verif"]
+    assert verif["antes_por"] == "adm_a" and verif["d"]["salida"] == "guardar_igual"

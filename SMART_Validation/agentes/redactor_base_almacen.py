@@ -885,6 +885,8 @@ def guardar_veredictos(db, perfil, trabajo_id, project_id, resultados: dict, due
             continue
         verif = {**verif, "en": t}
         previo = fila["estado"]
+        if previo != "propuesto":       # quien y cuando lo habia decidido no se pierde (igual que en un arrastre)
+            verif.update({"antes": previo, "antes_por": fila["decidido_por"], "antes_en": fila["decidido_en"]})
         if verif["v"] == "no_sostenido":
             verif["fuera"] = True
             conf = {**fila["confirmado"], "_verif": verif}
