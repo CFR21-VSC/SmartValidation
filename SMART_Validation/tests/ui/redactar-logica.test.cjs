@@ -205,6 +205,8 @@ const UI = path.join(RAIZ, 'ui');
   });
   caso('textoFuente prefiere la del servidor y cae a las etiquetas', () => {
     assert.strictEqual(L.textoFuente({ fuente: 'MAN §4.2 (pág. 37)', origenes: [] }), 'MAN §4.2 (pág. 37)');
+    const larga = ['Ficha: roles', 'MAN-X-001 v1 §4.2 pág. 37', 'Mapa de procesos', 'MAN-X-001 v1 §7.1 pág. 9', 'Surge de una carencia documentada'].join(' | ');
+    assert.strictEqual(L.textoFuente({ fuente: larga, origenes_heredados: [{ tipo: 'mapa', ref: 'P1' }], origenes: [] }), larga);   // la fuente heredada es más larga: se muestra entera
     assert.strictEqual(L.textoFuente({ origenes: [{ tipo: 'mapa', ref: 'P1' }, { tipo: 'mapa', ref: 'P1' }] }), 'Mapa del proceso, paso P1');
     assert.strictEqual(L.textoFuente({ origenes: [] }), 'Sin fuente');
   });

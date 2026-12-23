@@ -66,11 +66,23 @@ def fila_publica(item: dict, paquete) -> dict:
             "texto": item["texto"], "texto_original": item.get("texto_original", item["texto"]), "editado": bool(item.get("editado")),
             "origenes": item["origenes"], "campos": campos, "confirmado": item.get("confirmado") or {}, "estado": item["estado"],
             "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
+    fila["origenes_heredados"] = []
     if paquete is not None:
-        try:
-            fila["fuente"] = columna_fuente(item["origenes"], paquete)
+        heredado = {"refs": [], "piezas": [], "documentos": []}
+        try:                         # las citas primarias del URS que traza: derivadas al leer (lo guardado no cambia)
+            heredado = mod.origenes_heredados(item, paquete)
         except Exception:
-            fila["fuente"] = ""
+            pass
+        fila["origenes_heredados"] = heredado["refs"]
+        try:
+            fila["fuente"] = columna_fuente(list(item["origenes"]) + heredado["refs"], paquete)
+        except Exception:
+            try:
+                fila["fuente"] = columna_fuente(item["origenes"], paquete)
+            except Exception:
+                fila["fuente"] = ""
+        propias = fila["fuente"].split(" | ") if fila["fuente"] else []
+        fila["fuente"] = " | ".join(propias + [x for x in heredado["piezas"] if x not in propias])      # lo que no se resuelve a un item queda como texto
         try:                         # la marca de carencia del URS de origen se hereda por codigo (no la pide al modelo ni cambia el paquete)
             por_id = dfr.fu_urs.por_id(paquete["urs"])
             if any(udoc.FRASE_CARENCIA in str((por_id.get(u) or {}).get("fuente") or "") for u in campos.get("urs_origen") or []):

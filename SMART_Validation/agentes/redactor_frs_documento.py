@@ -381,7 +381,15 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
 
 def _documentos_citados(items: list, paquete: dict) -> list:
     refs = {o["ref"] for i in items for o in i["origenes"] if o.get("tipo") == "manual"}
-    return [d for d in paquete.get("documentos") or [] if any(x["ref"] in refs for x in d["items"])]
+    docs = set()
+    for i in items:          # los manuales que cita el URS que cada requisito traza (un punto abierto no traza URS)
+        try:
+            h = mod.origenes_heredados(i, paquete)
+        except Exception:      # noqa: BLE001
+            continue
+        refs |= {o["ref"] for o in h["refs"] if o["tipo"] == "manual"}
+        docs |= set(h["documentos"])
+    return [d for d in paquete.get("documentos") or [] if d.get("documento_id") in docs or any(x["ref"] in refs for x in d["items"])]
 
 
 def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=()) -> list:

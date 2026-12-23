@@ -13,7 +13,7 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_tandas as tf, redactor_frs_urs as fu_urs, versiones
-from . import redactor_afirmaciones as af, redactor_urs_modelo as um
+from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.24"
@@ -180,6 +180,75 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
     if isinstance(v, dict):
         return " ".join(str(x) for k, x in v.items() if k != "ref")
     return json.dumps(v, ensure_ascii=False, sort_keys=True)
+
+
+_RE_PIEZA_MANUAL = re.compile(r"^(?P<sigla>.+?)(?: §(?P<sec>\d[\d.]*))?(?: \(pág\. (?P<p1>\d+)\)| pág\. (?P<p2>\d+))?$")
+_RE_PIEZA_DE_FUENTE = re.compile(r"^(?:Ficha: .+|Mapa .+|.+ §\S+(?: \(pág\. \d+\))?|.+ pág\. \d+)$")      # una cita de documento, ficha o mapa (no la normativa ni la carencia)
+
+
+def _resolver_pieza(pieza: str, paquete: dict) -> tuple:
+    """([{tipo, ref}], texto|None, [documento_id]): una pieza de la columna «Fuente» del URS («MAN §4.2 (pág. 37)», «Mapa P7», «Ficha: roles»)
+    resuelta a los items que cita. Lo que no se resuelve a un item unico vuelve como texto (con el codigo del documento si su sigla es unica)."""
+    docs = paquete.get("documentos") or []
+    if pieza.startswith("Mapa "):
+        ids = {p["id"] for p in (paquete.get("mapa") or {}).get("pasos") or []}
+        citados = fu_urs._pasos_citados(pieza)
+        if citados and all(c in ids for c in citados):
+            return [{"tipo": "mapa", "ref": c} for c in citados], None, []
+        return [], pieza, []
+    if pieza.startswith("Ficha: "):
+        if pieza == "Ficha: " + udo.FICHA_ROTULO["roles_usuarios"] and _ficha_valor(paquete, "roles_usuarios") is not None:
+            return [{"tipo": "ficha", "ref": "roles_usuarios"}], None, []
+        return [], pieza, []                       # «Ficha: interfaces» no es un ref valido (el valido es interfaces.N)
+    m = _RE_PIEZA_MANUAL.match(pieza)
+    mios = [d for d in docs if str(d.get("sigla")) == m.group("sigla")] if m else []
+    if not mios:
+        return [], pieza, []
+    sec, pag = m.group("sec"), m.group("p1") or m.group("p2")
+    candidatos = []
+    for d in mios:
+        for it in d["items"]:
+            ms = udo._RE_SECCION.match(it.get("seccion") or "")
+            p = it.get("pagina")
+            p = str(p) if isinstance(p, int) and not isinstance(p, bool) else None
+            if (ms.group(1) if ms else None) == sec and p == pag:
+                candidatos.append(it["ref"])
+    if len(candidatos) == 1:
+        return [{"tipo": "manual", "ref": candidatos[0]}], None, []
+    if len(mios) == 1:
+        d = mios[0]
+        resto = pieza[len(m.group("sigla")):].replace(" (pág. ", " pág. ").rstrip(")")
+        return [], str(d["codigo"]) + (f" v{d['version']}" if d.get("version") else "") + resto, [d["documento_id"]]
+    return [], pieza, []
+
+
+def origenes_heredados(item: dict, paquete: dict) -> dict:
+    """Las fuentes primarias que respaldan un requisito a traves de los URS que traza, derivadas al leer (lo guardado no cambia):
+    {"refs": [{tipo, ref}] (items unicos, sin repetir lo que el requisito ya cita), "piezas": [texto] (lo que no se resuelve a un item unico),
+    "documentos": [documento_id] (documentos de las piezas no resueltas)}. Un fallo del resolver deja la pieza como texto, nunca la pierde."""
+    salida = {"refs": [], "piezas": [], "documentos": []}
+    try:
+        por_id = fu_urs.por_id(paquete["urs"])
+        urs_ids = campos_vigentes(item).get("urs_origen") or []
+    except Exception:      # noqa: BLE001
+        return salida
+    propios = {(o.get("tipo"), o.get("ref")) for o in item.get("origenes") or [] if isinstance(o, dict)}
+    for u in urs_ids:
+        for pieza in (x.strip() for x in str((por_id.get(u) or {}).get("fuente") or "").split(" | ")):
+            if not _RE_PIEZA_DE_FUENTE.match(pieza):
+                continue
+            try:
+                refs, texto, docs = _resolver_pieza(pieza, paquete)
+            except Exception:      # noqa: BLE001 - un resolver que falla no pierde la fuente: queda su texto
+                refs, texto, docs = [], pieza, []
+            for r in refs:
+                if (r["tipo"], r["ref"]) not in propios:
+                    propios.add((r["tipo"], r["ref"]))
+                    salida["refs"].append(r)
+            if texto and texto not in salida["piezas"]:
+                salida["piezas"].append(texto)
+            salida["documentos"] += [d for d in docs if d not in salida["documentos"]]
+    return salida
 
 
 def _base(urs_ids: list, origenes: list, paquete: dict) -> str:
