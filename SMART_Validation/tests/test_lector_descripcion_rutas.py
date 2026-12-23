@@ -1149,7 +1149,8 @@ def test_el_proveedor_lento_de_las_pruebas_de_carrera_espera_la_puerta_y_anota(m
                                                                   max_tokens=1, esfuerzo="low")))
     h.start()
     deadline = time.time() + 10
-    while not entradas.exists() and time.time() < deadline:
+    # el archivo existe un instante antes de tener su linea: se espera el contenido, no solo la existencia
+    while not (entradas.exists() and entradas.read_text().strip()) and time.time() < deadline:
         time.sleep(0.02)
     assert entradas.read_text().split() == ["x"] and salida == []        # entro y esta detenido
     puerta.write_text("")
