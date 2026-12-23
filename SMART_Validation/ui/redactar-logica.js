@@ -68,6 +68,8 @@ export function textoHallazgoAutoverificacion(h) {
   let t = Object.hasOwn(HALLAZGOS_AUTOVERIFICACION, h.codigo) ? HALLAZGOS_AUTOVERIFICACION[h.codigo]
     : /^(?:afirmacion_|total_|resumen_|frs_generados|ratio_|pendientes_|interfaces_|brechas_|iro_|filas_de_|documento_base|celda_)/.test(h.codigo) ? 'una cifra o dato que no coincide con el recuento real' : 'una inconsistencia';
   if (/^verif_/.test(h.codigo)) return t;       // el «dónde» de estos hallazgos es el id interno de un ítem: no le dice nada a la persona
+  const sinId = typeof h.donde === 'string' ? /^([a-z]+(?:_[a-z]+)*)-(\d{1,4})$/.exec(h.donde) : null;      // un ítem que todavía no tiene id: «clase-orden»
+  if (sinId && Object.hasOwn(CLASES, sinId[1])) return t + ' (' + CLASES[sinId[1]].toLowerCase() + ', ítem ' + sinId[2] + ')';
   if (typeof h.donde === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}$/.test(h.donde) && h.donde !== '0') t += ' (' + (/^\d+(?:\.\d+)?$/.test(h.donde) ? 'sección ' : '') + h.donde + ')';
   return t;
 }
@@ -112,7 +114,6 @@ export function rotuloCorreccion(h) {
 }
 export function textoCorreccion(h) {
   if (!h || !h.correccion) return '';
-  if (h.codigo === 'rotulo_de_fuente_distinto') return 'Se reemplaza el tipo de documento por «' + h.correccion + '», el de la fuente citada.';
   return vuelveALaCalculada(h) ? 'Se reemplaza por la conclusión que arma el sistema con los ítems que quedan.' : 'Corrección propuesta: ' + h.correccion + '.';
 }
 // ¿Cada hallazgo tiene al menos una salida? «Guardar igual» (si es salteable) y «Volver a revisar» siempre; la corrección es extra.

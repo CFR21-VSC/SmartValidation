@@ -214,7 +214,7 @@ def test_una_contradiccion_que_el_urs_ya_declaro_no_se_crea_en_el_frs():
     paquete = copy.deepcopy(PAQUETE_C)
     from agentes import redactor_perfil_frs as perf
     fuente = perf.columna_fuente(punto()["origenes"], paquete)
-    paquete["urs"]["puntos_abiertos"] = [{"texto": "Las fuentes difieren sobre algo que el URS declaro", "fuente": fuente}]
+    paquete["urs"]["puntos_abiertos"] = [{"texto": PUNTO + " segun el URS", "fuente": fuente}]
     v = ver(con_puntos(punto(), tanda="T01"), T01, paquete)
     assert v["descartados"] == {"ya_declarado_en_urs": 1} and not solo_puntos(v)
 
@@ -300,8 +300,24 @@ def test_misma_unidad_y_distinto_tema_se_descarta(monkeypatch):
 
 def test_una_raiz_comun_sin_la_misma_unidad_y_valores_distintos_no_alcanza():
     assert mod._misma_cuestion("lotes", ["El usuario libera el lote.", "El usuario consulta el informe."]) is False
-    assert mod._misma_cuestion("usuario", ["El usuario conserva su historial 30 días.", "El usuario cambia su clave cada 90 días."]) is True      # una raiz y misma unidad con valores distintos
+    assert mod._misma_cuestion("usuario", ["El usuario conserva su historial 30 días.", "El usuario cambia su clave cada 90 días."]) is False     # raiz generica del dominio
+    assert mod._misma_cuestion("historial", ["El historial dura 30 días.", "El historial del lote se retiene 90 días."]) is True      # raiz propia y misma unidad con valores distintos
+    assert mod._misma_cuestion("historial", ["El historial queda disponible. Otro dato dura 30 días.", "El historial del lote se retiene 90 días."]) is False   # no esta en la oracion de la cifra
     assert mod._misma_cuestion("usuario", ["El usuario conserva su historial 30 días.", "El usuario cambia su clave cada 30 días."]) is False   # mismo valor: no se oponen
+
+
+def test_una_raiz_comun_y_sin_cifras_alcanza_si_difieren_en_un_actor_o_en_una_frecuencia():
+    assert mod._misma_cuestion("aprueba", ["La baja la aprueba el jefe de calidad.", "La baja la aprueba el director técnico."]) is True
+    assert mod._misma_cuestion("respaldo", ["El respaldo diario de la base.", "El respaldo semanal de la base."]) is True
+    assert mod._misma_cuestion("respaldo", ["El respaldo se hace por turno.", "El respaldo se hace cada lote."]) is True
+    assert mod._misma_cuestion("aprueba", ["Cada baja la aprueba el jefe de calidad.", "Esa solicitud la aprueba el jefe."]) is False     # mismo actor
+    assert mod._misma_cuestion("aprueba", ["La baja la aprueba el jefe de calidad.", "El pedido lo aprueba la persona asignada."]) is False               # una sola nombra actor
+    assert mod._misma_cuestion("respaldo", ["El respaldo diario de la base.", "El respaldo de la base se verifica."]) is False                 # una sola frecuencia
+
+
+def test_una_raiz_comun_con_actor_o_frecuencia_distinta_sigue_saliendo_de_punta_a_punta(monkeypatch):
+    assert _cuestion(monkeypatch, "La baja la aprueba el jefe de calidad.", "La baja la aprueba el director técnico.", "aprueba") is None
+    assert _cuestion(monkeypatch, "El respaldo diario de la base.", "El respaldo semanal de la base.", "respaldo") is None
 
 
 def test_el_motivo_nuevo_esta_en_los_motivos_de_descarte_y_la_ui_lo_conoce():
@@ -327,15 +343,15 @@ def _orig(*refs):
 
 def _con_abiertos(*fuentes):
     p = copy.deepcopy(PAQUETE_C)
-    p["urs"]["puntos_abiertos"] = [{"texto": f"Punto abierto numero {k}", "fuente": f} for k, f in enumerate(fuentes)]
+    p["urs"]["puntos_abiertos"] = [{"texto": PUNTO if k == 0 else f"{PUNTO} numero {k}", "fuente": f} for k, f in enumerate(fuentes)]
     return p
 
 
 def test_ya_en_urs_compara_el_formato_del_frs_con_el_del_urs():
     p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
     assert pf.columna_fuente(_orig("d1:i1", "d1:i2"), p) == "MAN-X-001 v1 §4.2 pág. 3 | MAN-X-001 v1 §4.5 pág. 6"      # no coincide con lo del URS
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
-    assert mod._ya_en_urs(_orig("d1:i2", "d1:i1"), p) is True                      # el orden no importa
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p, PUNTO) is True
+    assert mod._ya_en_urs(_orig("d1:i2", "d1:i1"), p, PUNTO) is True                      # el orden no importa
 
 
 def test_ya_en_urs_por_el_punto_completo_descarta_con_el_motivo_y_se_cuenta():
@@ -345,26 +361,26 @@ def test_ya_en_urs_por_el_punto_completo_descarta_con_el_motivo_y_se_cuenta():
 
 
 def test_ya_en_urs_un_punto_nuevo_o_un_urs_sin_puntos_no_descarta():
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos()) is False
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §3.1 (pág. 2)")) is False      # solo una fuente en comun
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3)")) is False
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §9.9 (pág. 20) | MAN §8.1 (pág. 11)")) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos(), PUNTO) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §3.1 (pág. 2)"), PUNTO) is False      # solo una fuente en comun
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §4.2 (pág. 3)"), PUNTO) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), _con_abiertos("MAN §9.9 (pág. 20) | MAN §8.1 (pág. 11)"), PUNTO) is False
     v = ver(con_puntos(punto(), tanda="T01"), T01, _con_abiertos("MAN §4.2 (pág. 3) | MAN §3.1 (pág. 2)"))
     assert v["descartados"] == {} and len(solo_puntos(v)) == 1
 
 
 def test_ya_en_urs_un_subconjunto_de_al_menos_dos_fuentes_ya_esta_declarado():
     p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6) | MAN §3.1 (pág. 2)")
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p, PUNTO) is True
 
 
 def test_ya_en_urs_pagina_con_y_sin_parentesis_y_el_mapa():
     p = _con_abiertos("MAN pág. 12 | MAN §4.2 (pág. 3)")
     p["documentos"][0]["items"].append({**copy.deepcopy(p["documentos"][0]["items"][0]), "ref": "d1:i7", "clave": "i7", "seccion": "", "pagina": 12})
-    assert mod._ya_en_urs(_orig("d1:i7", "d1:i1"), p) is True                      # «MAN pág. 12»: sin seccion y sin parentesis
+    assert mod._ya_en_urs(_orig("d1:i7", "d1:i1"), p, PUNTO) is True                      # «MAN pág. 12»: sin seccion y sin parentesis
     pm = _con_abiertos("MAN §4.2 (pág. 3) | Mapa P1")
-    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P1"}], pm) is True
-    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P2"}], pm) is False
+    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P1"}], pm, PUNTO) is True
+    assert mod._ya_en_urs([{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "mapa", "ref": "P2"}], pm, PUNTO) is False
 
 
 def test_ya_en_urs_con_dos_versiones_del_documento_en_el_paquete():
@@ -375,9 +391,9 @@ def test_ya_en_urs_con_dos_versiones_del_documento_en_el_paquete():
         it["ref"] = f"d2:i{k + 1}"
     p["documentos"].append(d2)
     # la sigla es la misma en las dos versiones y la pieza del URS no dice cual: cualquiera de las dos es la misma cita
-    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
-    assert mod._ya_en_urs(_orig("d2:i1", "d2:i2"), p) is True
-    assert mod._ya_en_urs(_orig("d1:i1", "d2:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §9.9 (pág. 20)")) is False
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p, PUNTO) is True
+    assert mod._ya_en_urs(_orig("d2:i1", "d2:i2"), p, PUNTO) is True
+    assert mod._ya_en_urs(_orig("d1:i1", "d2:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §9.9 (pág. 20)"), PUNTO) is False
 
 
 # ── _puntos_heredados y _urs_en_punto_abierto: el mismo desencuentro de formato (URS «MAN §4.2 (pág. 3)», FRS «MAN-X-001 v1 §4.2 pág. 3») ──
@@ -390,14 +406,29 @@ def test_puntos_heredados_compara_las_fuentes_del_frs_con_las_del_urs_en_forma_c
     p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
     # el requisito del FRS cita el item por origen: su columna sale «MAN-X-001 v1 §4.2 pág. 3» y el punto del URS dice «MAN §4.2 (pág. 3)»
     heredados = dfr._puntos_heredados([_item_con_origenes("d1:i1")], [], p)
-    assert [h["texto"] for h in heredados] == ["Punto abierto numero 0"]
+    assert [h["texto"] for h in heredados] == [PUNTO]
     assert dfr._puntos_heredados([_item_con_origenes("d1:i1")], [], _con_abiertos("MAN §9.9 (pág. 20) | MAN §8.1 (pág. 11)")) == []
 
 
 def test_puntos_heredados_no_repite_el_punto_que_la_tanda_ya_declaro_con_las_mismas_fuentes():
     p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
-    propio = [{"texto": "Las fuentes difieren sobre otra cosa del sistema.", "origenes": _orig("d1:i1", "d1:i2")}]
+    propio = [{"texto": PUNTO + " de la muestra", "origenes": _orig("d1:i1", "d1:i2")}]
     assert dfr._puntos_heredados([_item_con_origenes("d1:i1")], propio, p) == []
+
+
+def test_puntos_heredados_con_las_mismas_fuentes_pero_otro_tema_se_heredan_los_dos():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    propio = [{"texto": "Las fuentes difieren sobre la frecuencia del respaldo del servidor.", "origenes": _orig("d1:i1", "d1:i2")}]
+    assert [h["texto"] for h in dfr._puntos_heredados([_item_con_origenes("d1:i1")], propio, p)] == [PUNTO]
+
+
+def test_ya_en_urs_con_las_mismas_fuentes_pero_otro_tema_no_descarta_y_el_punto_sale():
+    paquete = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    paquete["urs"]["puntos_abiertos"][0]["texto"] = "Las fuentes difieren sobre la frecuencia del respaldo del servidor."
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), paquete, PUNTO) is False
+    v = ver(con_puntos(punto(), tanda="T01"), T01, paquete)
+    assert v["descartados"] == {} and len(solo_puntos(v)) == 1
+    assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), paquete) is False          # sin texto no se puede decir que sea el mismo tema
 
 
 def test_urs_en_punto_abierto_compara_las_fuentes_del_frs_con_las_del_urs_en_forma_canonica():

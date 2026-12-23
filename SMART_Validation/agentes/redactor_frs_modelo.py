@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.27"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.28"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -377,10 +377,57 @@ def _raices_de_contenido(texto) -> set:
             if not w.isdigit() and w not in af._COMUNES_CARENCIA and w not in um._CANON_UNIDAD}
 
 
+_RAICES_DEL_PREFIJO = frozenset(("fuent", "difie"))      # «Las fuentes difieren…»: el comienzo de todo punto abierto no es su tema
+
+
+def _mismo_tema(a: str, b: str) -> bool:
+    """¿Dos puntos abiertos tratan del mismo tema? Texto parecido (`um._parecido`) o al menos dos raices de contenido comunes, sin las del
+    comienzo neutro («Las fuentes difieren…»)."""
+    a, b = " ".join(str(a).split()), " ".join(str(b).split())
+    return um._parecido(a, b) or len((_raices_de_contenido(a) & _raices_de_contenido(b)) - _RAICES_DEL_PREFIJO) >= 2
+
+
+# Raices (5 letras) de palabras genericas del dominio: que dos citas las compartan no dice que hablen de lo mismo.
+_RAICES_GENERICAS = frozenset(("usuar", "regis", "infor", "acces", "docum", "proce", "opera", "contr", "valid", "calid", "labor", "equip", "perso",
+                               "respo", "manua", "regla", "segur"))
+# Palabras de frecuencia o periodicidad por clave canonica (sobre texto normalizado): «respaldo diario» y «respaldo semanal» son dos cuestiones en disputa.
+_FRECUENCIAS = {k: re.compile(rf"(?<![a-z0-9]){p}(?![a-z0-9])") for k, p in {
+    "diaria": r"diari[oa]s?|a diario|todos los dias|cada dia", "semanal": r"semanal(?:es)?|cada semana|todas las semanas",
+    "quincenal": r"quincenal(?:es)?|cada quince dias", "mensual": r"mensual(?:es)?|cada mes|todos los meses",
+    "trimestral": r"trimestral(?:es)?|cada trimestre", "semestral": r"semestral(?:es)?|cada semestre", "anual": r"anual(?:es)?|cada ano|todos los anos",
+    "horaria": r"horari[oa]s?|cada hora|por hora", "turno": r"por turno|cada turno", "lote": r"por lote|cada lote"}.items()}
+
+
+def _actores_de(cita: str) -> frozenset:
+    t = af.norm(cita)
+    return frozenset(k for k, (en_texto, _b) in af._RE_ACTOR.items() if en_texto.search(t))
+
+
+def _frecuencias_de(cita: str) -> frozenset:
+    t = af.norm(cita)
+    return frozenset(k for k, r in _FRECUENCIAS.items() if r.search(t))
+
+
+def _difieren_en(cada_cita) -> bool:
+    """Las dos citas nombran algo de esa clase (un actor, una frecuencia) y no lo mismo."""
+    a, b = cada_cita
+    return bool(a) and bool(b) and a != b
+
+
+def _figuras_junto_a(cita: str, raiz: str) -> frozenset:
+    """Las cifras de las oraciones de la cita donde figura la raiz de contenido."""
+    out = set()
+    for o in re.split(r"[.;!?\n]+", cita):
+        if raiz in _raices_de_contenido(o):
+            out |= um.figuras_de(o)
+    return frozenset(out)
+
+
 def _misma_cuestion(hecho: str, citas: list) -> bool:
-    """¿Las citas hablan de lo mismo? Sí si comparten al menos dos raices de contenido (el hecho, si tiene raices de contenido, es una de ellas),
-    o una sola raiz y, en dos de ellas, cifras con la MISMA unidad y valores distintos («30 dias» contra «90 dias» del mismo asunto).
-    La unidad sola no alcanza: 30 dias de retencion no se oponen a 90 dias de cambio de contraseña."""
+    """¿Las citas hablan de lo mismo? Sí si comparten al menos dos raices de contenido (el hecho, si tiene raices de contenido, es una de ellas).
+    Con una sola raiz comun, si no hay cifras y las citas difieren en un actor (jefe de calidad contra director tecnico) o en una frecuencia
+    (diario contra semanal); o si, con cifras de la MISMA unidad y valores distintos, la raiz comun no es generica del dominio y figura en la
+    misma oracion que la cifra en las dos citas. La unidad sola no alcanza: 30 dias de historial no se oponen a 90 dias de cambio de clave."""
     por_cita = [_raices_de_contenido(c) for c in citas]
     comunes = set.intersection(*por_cita) if por_cita else set()
     del_hecho = _raices_de_contenido(hecho)
@@ -389,8 +436,14 @@ def _misma_cuestion(hecho: str, citas: list) -> bool:
     if len(comunes) >= 2:
         return True
     figuras = [um.figuras_de(c) for c in citas]
+    if not any(figuras):
+        return len(citas) == 2 and (_difieren_en([_actores_de(c) for c in citas]) or _difieren_en([_frecuencias_de(c) for c in citas]))
+    (raiz,) = comunes
+    if raiz in _RAICES_GENERICAS:
+        return False
+    cerca = [_figuras_junto_a(c, raiz) for c in citas]
     return any(ua is not None and ua == ub and na != nb
-               for i, fa in enumerate(figuras) for fb in figuras[i + 1:] for na, ua in fa for nb, ub in fb)
+               for i, fa in enumerate(cerca) for fb in cerca[i + 1:] for na, ua in fa for nb, ub in fb)
 
 
 def _motivo_contradiccion(p: dict, paquete: dict):
@@ -478,10 +531,14 @@ def _solo_de_manual(claves) -> set:
     return {k for k in claves if k[0] not in ("mapa", "ficha") and not (k[0] == "txt" and len(k) == 2 and str(k[1]).startswith(("Mapa ", "Ficha: ")))}
 
 
-def _ya_en_urs(origenes: list, paquete: dict) -> bool:
+def _ya_en_urs(origenes: list, paquete: dict, texto=None) -> bool:
     """Las fuentes de la contradiccion son las de un punto abierto que el URS ya declaro (las mismas, o un subconjunto de al menos dos): el FRS lo
     hereda, no lo crea. Se compara en forma canonica (documento por sigla + seccion + pagina o por item, paso, grupo de la ficha), no por el texto
-    de la columna: el URS escribe «MAN §8.1 (pág. 19)» y el FRS «MAN-X-001 v5.2 §8.1 pág. 19»."""
+    de la columna: el URS escribe «MAN §8.1 (pág. 19)» y el FRS «MAN-X-001 v5.2 §8.1 pág. 19». Ademas de las fuentes, el punto del FRS tiene que
+    tratar el mismo tema que el del URS (`_mismo_tema`): con las mismas fuentes pero otro tema es otro punto. Sin `texto` no se puede decir
+    que sea el mismo tema y no se descarta."""
+    if not isinstance(texto, str):
+        return False
     try:
         mias = [_fuentes_del_origen(o, paquete) for o in origenes]
     except Exception:      # noqa: BLE001 - un origen que no se lee no se compara: el punto sigue su camino
@@ -491,7 +548,7 @@ def _ya_en_urs(origenes: list, paquete: dict) -> bool:
     for p in (paquete.get("urs") or {}).get("puntos_abiertos") or []:
         del_urs = _fuentes_del_punto_urs(p.get("fuente"), paquete)
         golpes = {k for m in mias for k, u in enumerate(del_urs) if m & u}
-        if len(golpes) >= 2 and all(any(m & u for u in del_urs) for m in mias):
+        if len(golpes) >= 2 and all(any(m & u for u in del_urs) for m in mias) and _mismo_tema(texto, p.get("texto") or ""):
             return True
     return False
 
@@ -699,7 +756,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         else:
             orig = [{"tipo": x["tipo"], "ref": x["ref"]} for x in p["origenes"]]
             motivo = _motivo_punto(p["texto"], orig, ctx, paquete) or _motivo_contradiccion(p, paquete)
-            if motivo is None and _ya_en_urs(orig, paquete):
+            if motivo is None and _ya_en_urs(orig, paquete, p["texto"]):
                 motivo = "ya_declarado_en_urs"
         if motivo is None and k >= af.PUNTO_MAX:
             motivo = "demasiados_puntos"

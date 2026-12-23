@@ -103,6 +103,13 @@ def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
     return faltan
 
 
+CODIGO_FALLO = "autoverificacion_fallo"       # el mismo codigo con que el motor de autoverificacion avisa que no pudo verificar
+
+
+def _donde_de(ctx, it) -> str:
+    """El `donde` de un hallazgo de un item: su id de documento o, si no tiene, «clase-orden». El separador es un «-» porque el `donde` que
+    admite el guardado (`redactor_base_guardar._DONDE`) no tiene «:» y lo reemplazaria por «0», perdiendo la ubicacion."""
+    return str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}-{it.get('orden', 0)}")
 
 
 def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, campos_texto) -> list:
@@ -121,8 +128,7 @@ def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, cam
         except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item (otra comprobacion lo senala)
             continue
         if any(terminos_sin_fuente(p, base, permitidos_de(paquete)) for p in piezas):
-            donde = (ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}"
-            out.append((CODIGO_TERMINO, str(donde)))
+            out.append((CODIGO_TERMINO, _donde_de(ctx, it)))
     return out
 
 
@@ -157,7 +163,7 @@ def hallazgos_de_controles(ctx, base_de) -> list:
         except Exception:          # noqa: BLE001
             continue
         if control_sin_fuente(it["texto"], base):
-            out.append((CODIGO_CONTROL, str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}")))
+            out.append((CODIGO_CONTROL, _donde_de(ctx, it)))
     return out
 
 
@@ -165,7 +171,7 @@ def hallazgos_de_controles(ctx, base_de) -> list:
 CODIGO_ACTOR = "actor_sin_fuente"
 _ART = r"(?:el|un|los|unos|del|al|cada|otro|otros|dicho)"
 # Contexto que vuelve «area» a un sustantivo corriente (produccion, mantenimiento, sistemas...): sin el, «mantenimiento del sistema» no es un actor.
-_AREA = (r"(?:areas?|departamentos?|sectores?|sector|equipos?|personal|gerencias?|jefaturas?|jefes?|servicios?|divisiones?|direcciones?|coordinaciones?|"
+_AREA = (r"(?:areas?|departamentos?|sectores?|sector|personal|gerencias?|jefaturas?|jefes?|servicios?|divisiones?|direcciones?|coordinaciones?|"
          r"responsables?|supervisor(?:es|a|as)?|tecnicos?|analistas?)\s+de(?:l|\s+la|\s+los|\s+las)?\s+")
 # clave -> (patron en el texto del item, patron en la fuente). Sobre texto normalizado (sin acentos ni mayusculas). El de la fuente es mas amplio:
 # cualquier variante de la misma raiz la habilita. Lista cerrada; la aprueba el dueño.
@@ -211,15 +217,15 @@ _RE_ACTOR_INDEFINIDO = {k: re.compile(
     rf"|no\s+se\s+(?:define|asigna|identifica|designa|especifica)\s+(?:(?:el|la|un|una)\s+)?(?:{t}))(?![a-z0-9-])") for k, (t, _b) in _ACTORES.items()}
 
 
-def actores_sin_fuente(texto, base) -> list:
+def actores_sin_fuente(texto, base, ignorar=()) -> list:
     """Claves cerradas (de `ACTORES`) de los actores (roles o areas) que el texto nombra y la base (el texto de las fuentes que cita el item) no
     nombra en ninguna variante de genero ni numero. Palabra completa, sin acentos ni mayusculas; «QA» es garantia o aseguramiento de la calidad,
     «QC» es control de calidad. «Usuario», «el sistema», «personal» y «la empresa» no son actores, ni «responsable» sin «de <algo>». No devuelve
-    ningun fragmento del texto."""
+    ningun fragmento del texto. `ignorar`: claves que no se juzgan."""
     t, b = norm(texto), norm(base)
     out = []
     for k, (en_texto, en_base) in _RE_ACTOR.items():
-        if not en_texto.search(t):
+        if k in ignorar or not en_texto.search(t):
             continue
         t_k = _RE_ACTOR_INDEFINIDO[k].sub(" ", t)       # «un aprobador no definido» declara que no hay actor, no lo agrega
         if en_texto.search(t_k) and not en_base.search(b):
@@ -241,12 +247,25 @@ def actores_declarados(origenes, paquete) -> str:
     return " ".join(x for x in partes if x)
 
 
+def _proveedor_del_paquete(paquete):
+    """(¿el paquete trae el dato del proveedor?, el texto que lo declara). Si la clave `sistema.proveedor` no viaja en el paquete (el del URS)
+    no hay con que juzgar al actor «proveedor» y no se mira; si viaja y esta declarado, el nombre y la palabra «proveedor» son base."""
+    sis = paquete.get("sistema") if isinstance(paquete, dict) else None
+    if not isinstance(sis, dict) or "proveedor" not in sis:
+        return False, ""
+    nombre = str(sis.get("proveedor") or "").strip()
+    return True, (f"proveedor {nombre}" if nombre else "")
+
+
 def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
     """[(actor_sin_fuente, donde)]: items de las `clases` (los que afirman algo del sistema o del proceso) con algun actor ausente de las fuentes que
     citan. `base_de(item, paquete)` da esa base (cada tipo la arma con sus fuentes y lo que hereda). Los puntos abiertos y los descartados no se miran."""
     out = []
     paquete = ctx["paquete"]
     sistema = str((paquete.get("sistema") or {}).get("nombre") or "") if isinstance(paquete, dict) else ""
+    viaja, declarado = _proveedor_del_paquete(paquete)
+    sistema = (sistema + " " + declarado).strip()
+    ignorar = () if viaja else ("proveedor",)
     for it in ctx["items"] or []:
         if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in clases or not isinstance(it.get("texto"), str)
                 or es_punto_neutro(it["texto"])):
@@ -254,10 +273,11 @@ def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
         piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k in campos_texto]
         try:
             base = base_de(it, paquete) + " " + sistema
-        except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item
+        except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item: se avisa que no se pudo verificar
+            out.append((CODIGO_FALLO, _donde_de(ctx, it)))
             continue
-        if any(actores_sin_fuente(p, base) for p in piezas):
-            out.append((CODIGO_ACTOR, str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}")))
+        if any(actores_sin_fuente(p, base, ignorar) for p in piezas):
+            out.append((CODIGO_ACTOR, _donde_de(ctx, it)))
     return out
 
 
@@ -398,5 +418,5 @@ def hallazgos_de_puntos(ctx) -> list:
     out = []
     for i in items:
         if i.get("clase") not in CLASES_DE_PUNTO and claves_de_origen(i.get("origenes")) & en_punto:
-            out.append((CODIGO_ORIGEN_EN_PUNTO, str((ctx["ids"] or {}).get(i.get("id")) or f"{i.get('clase') or 'item'}:{i.get('orden', 0)}")))
+            out.append((CODIGO_ORIGEN_EN_PUNTO, _donde_de(ctx, i)))
     return out

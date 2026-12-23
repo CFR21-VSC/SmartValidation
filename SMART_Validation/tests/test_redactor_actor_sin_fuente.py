@@ -89,7 +89,7 @@ def test_actores_de_la_lista_cerrada_se_detectan():
                          ("El aprobador firma", "aprobador"), ("El jefe de turno firma", "jefe"), ("El gerente firma", "gerente"),
                          ("La directora técnica firma", "direccion_tecnica"), ("El farmacéutico firma", "farmaceutico"),
                          ("El inspector firma", "inspector"), ("El verificador firma", "verificador"), ("El usuario clave firma", "usuario_clave"),
-                         ("El área de producción firma", "produccion"), ("El equipo de mantenimiento firma", "mantenimiento"),
+                         ("El área de producción firma", "produccion"), ("El área de mantenimiento firma", "mantenimiento"),
                          ("El departamento de ingeniería firma", "ingenieria"), ("Asuntos regulatorios firma", "asuntos_regulatorios"),
                          ("El personal de laboratorio firma", "laboratorio"), ("El proveedor firma", "proveedor"), ("QC firma", "calidad_qc")]:
         assert clave in af.actores_sin_fuente(texto, "Sin roles."), texto
@@ -293,6 +293,8 @@ from test_lector_rutas import pedir  # noqa: E402
 from test_redactor_hlra_conclusion import _aceptar_lo_que_queda, _conclusion_doc  # noqa: E402
 from test_redactor_hlra_rutas import hasta_listo, rh  # noqa: E402
 from test_redactor_urs_rutas import _fixture  # noqa: E402
+from test_redactor_urs_almacen import con, db  # noqa: E402,F401
+from test_redactor_base_guardar import _huella  # noqa: E402,F401
 
 
 @pytest.fixture(scope="module")
@@ -313,3 +315,71 @@ def test_ruta_el_actor_agregado_frena_sin_correccion_y_se_guarda_igual_con_decis
     _p, doc = _conclusion_doc(srv, pid)
     assert [x["codigo"] for x in doc["autoverificacion_aceptada"]] == [COD]
     assert any(a["action"] == "redactor_hlra_autoverificacion_aceptada" for a in __import__("test_lector_rutas").auditoria(srv, pid))
+
+
+# ── «equipo(s) de» no es un area; el proveedor declarado en la ficha es base; el fallo de la base no se salta en silencio ──────────
+def test_equipos_de_laboratorio_es_un_instrumento_y_no_un_actor():
+    assert af.actores_sin_fuente("Los equipos de laboratorio se calibran cada año", "Se calibran.") == []
+    assert af.actores_sin_fuente("El equipo de mantenimiento se calibra", "Se calibra.") == []
+    assert af.actores_sin_fuente("El área de laboratorio calibra", "Se calibra.") == ["laboratorio"]
+
+
+def _ctx_proveedor(sistema, texto="El proveedor entrega cada versión validada"):
+    return {"paquete": {"sistema": sistema}, "ids": {"a": "URS-001"},
+            "items": [{"id": "a", "clase": "funcional", "orden": 1, "estado": "aceptado", "texto": texto, "campos": {}}]}
+
+
+def _actores(ctx):
+    return af.hallazgos_de_actores(ctx, lambda i, p: "Se entrega cada versión validada.", campos_texto=frozenset(), clases=("funcional",))
+
+
+def test_el_proveedor_declarado_en_la_ficha_del_paquete_es_base():
+    assert _actores(_ctx_proveedor({"nombre": "Sistema Ejemplo", "proveedor": "Proveedor Ejemplo SA"})) == []
+    assert _actores(_ctx_proveedor({"nombre": "Sistema Ejemplo", "proveedor": "Proveedor Ejemplo SA"}, "Proveedor Ejemplo SA entrega cada versión")) == []
+
+
+def test_sin_proveedor_declarado_el_actor_sigue_siendo_hallazgo_si_el_paquete_trae_el_dato():
+    assert _actores(_ctx_proveedor({"nombre": "Sistema Ejemplo", "proveedor": ""})) == [(COD, "URS-001")]
+
+
+def test_si_el_dato_del_proveedor_no_viaja_en_el_paquete_proveedor_no_se_juzga():
+    assert _actores(_ctx_proveedor({"nombre": "Sistema Ejemplo"})) == []
+    assert _actores({**_ctx_proveedor({}), "paquete": {}}) == []
+
+
+def test_si_la_base_de_un_item_falla_el_item_no_se_salta_y_da_autoverificacion_fallo_con_su_id():
+    ctx = _ctx_proveedor({"nombre": "Sistema Ejemplo", "proveedor": ""}, "El analista registra la muestra")
+    ctx["items"].append({"id": "b", "clase": "funcional", "orden": 2, "estado": "aceptado", "texto": "El supervisor aprueba", "campos": {}})
+    ctx["ids"]["b"] = "URS-002"
+
+    def base(it, p):
+        if it["id"] == "a":
+            raise KeyError("fuente")
+        return "Se aprueba."
+    r = af.hallazgos_de_actores(ctx, base, campos_texto=frozenset(), clases=("funcional",))
+    assert r == [("autoverificacion_fallo", "URS-001"), (COD, "URS-002")] and "analista" not in str(r)
+
+
+def test_el_donde_de_un_item_sin_id_usa_un_separador_que_el_guardado_admite_y_no_se_pierde():
+    from agentes import redactor_base_guardar as bg
+    ctx = {"paquete": {"sistema": {"nombre": "Sistema Ejemplo", "proveedor": ""}}, "ids": {},
+           "items": [{"id": "a", "clase": "alcance_incluido", "orden": 3, "estado": "aceptado", "texto": "El supervisor aprueba", "campos": {}}]}
+    (cod, donde), = af.hallazgos_de_actores(ctx, lambda i, p: "Se aprueba.", campos_texto=frozenset(), clases=("alcance_incluido",))
+    assert (cod, donde) == (COD, "alcance_incluido-3")
+    assert bg._seguro_donde(donde) == donde                       # el cliente recibe la ubicacion, no «0»
+    assert bg.normalizar_hallazgos([{"codigo": cod, "donde": donde}]) == [(cod, donde)]      # y la aceptacion la devuelve igual
+    assert bg._seguro_donde("alcance_incluido:3") == "0"          # el formato anterior era el que la perdia
+
+
+def test_de_punta_a_punta_el_item_sin_id_conserva_su_ubicacion_al_frenar_y_al_guardar_igual(db):
+    from test_redactor_base_guardar import Mundo, _perfil_con, listo, rev  # noqa: F401
+    ctx0 = {"paquete": {"sistema": {"nombre": "Sistema Ejemplo", "proveedor": ""}}, "ids": {},
+            "items": [{"id": "a", "clase": "alcance_incluido", "orden": 3, "estado": "aceptado", "texto": "El supervisor aprueba", "campos": {}}]}
+    perfil = _perfil_con("Texto sin cifra.", corregible=False,
+                         calculo=lambda c: af.hallazgos_de_actores(ctx0, lambda i, p: "Se aprueba.", campos_texto=frozenset(), clases=("alcance_incluido",)))
+    tid = listo(db, revisiones={"URS": 3})
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil)
+    assert r["status"] == 422 and r["hallazgos"] == [{"codigo": COD, "donde": "alcance_incluido-3"}] and m.escrito == []
+    r = m.guardar(db, tid, perfil=perfil, aceptados=[(COD, "alcance_incluido-3")])
+    assert r["ok"] is True and r["autoverificacion_aceptada"] == [{"codigo": COD, "donde": "alcance_incluido-3"}]

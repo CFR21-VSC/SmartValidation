@@ -485,7 +485,7 @@ def test_el_lector_del_urs_guardado_trae_sus_puntos_abiertos():
 
 def test_los_puntos_heredados_con_las_mismas_fuentes_son_un_solo_punto():
     items, p = _con_puntos_del_urs([("Las fuentes difieren sobre la frecuencia del respaldo del sistema.", "{PIEZA} | ZZZ §9.9 (pág. 1)"),
-                                    ("Las fuentes difieren sobre cada cuanto se hace el respaldo.", "ZZZ §9.9 (pág. 1) | {PIEZA}"),
+                                    ("Las fuentes difieren sobre la frecuencia con que se hace el respaldo.", "ZZZ §9.9 (pág. 1) | {PIEZA}"),
                                     ("Las fuentes difieren sobre otro tema con otra fuente del sistema.", "{PIEZA} | YYY §1.1 (pág. 2)")])
     r = dfr.armar(items, p, inventario=inventario(), base=None, meta=META)
     assert len(_tabla_puntos(r)["filas"]) == 2

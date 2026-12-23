@@ -77,34 +77,34 @@ def test_documento_indeterminado_no_emite():
     assert [h["donde"] for h in hallazgos(caso("Según el procedimiento, el respaldo es nocturno.", [MAN], ajustar=derivado))[0]] == ["GAP-001"]
 
 
-def test_correccion_reemplaza_el_rotulo_en_tarjeta_estrategia_y_conclusion():
+def test_el_control_no_tiene_correccion_automatica_y_ofrece_solo_volver_y_guardar_igual():
     c = caso("Según el procedimiento, el respaldo se hace cada noche.", [MAN], control="Ajustar el respaldo según el procedimiento vigente.")
     hs, fixes = hallazgos(c)
-    assert hs and fixes[(CODIGO, "GAP-001")]["a"] == "manual"
-    d2 = av.aplicar_correcciones(c["documento"], [fixes[(CODIGO, "GAP-001")]])
-    assert hallazgos(c, d2)[0] == []
-    nuevo = "El manual no define la frecuencia del respaldo"
-    tarjeta = next(s for s in d2["secciones"] if s["tipo"] == "tarjeta-gap")
-    assert tarjeta["titulo"] == nuevo and tarjeta["descripcion"].startswith("Según el manual,") and "según el manual vigente" in tarjeta["control"]
-    estrategia = next(s for s in d2["secciones"] if s["titulo"] == "ESTRATEGIA DE VALIDACIÓN")["bloques"][0]["bullets"]
-    assert f"Cubrir la brecha: {nuevo}." in estrategia
-    conclusion = " ".join(next(s for s in d2["secciones"] if s["tipo"] == "caja-conclusion")["parrafos"])
-    assert nuevo in conclusion and TITULO not in conclusion
-
-
-@pytest.mark.parametrize("descripcion,origenes,ajustar", [
-    ("Según el procedimiento, el respaldo se hace cada noche.", [MAN], "dos"),             # dos rotulos distintos entre los citados
-    ("Según la especificación, el respaldo se hace cada noche.", [MAN], None),             # otro genero
-    ("Según los procedimientos, el respaldo se hace cada noche.", [MAN], None),            # otro numero
-])
-def test_sin_correccion_si_hay_dos_rotulos_distintos_o_genero_distinto(descripcion, origenes, ajustar):
-    def dos(p):
-        p["documentos"][0].update(sigla="DOC", codigo="ZZ-001", titulo="Manual de uso")
-        p["documentos"][1].update(sigla="DOC", codigo="ZZ-002", titulo="Instructivo de uso")
-    titulo = "El procedimiento no define la frecuencia del respaldo" if "procedimiento" in descripcion else "Respaldo con frecuencia distinta"
-    c = caso(descripcion, [MAN, SOP] if ajustar == "dos" else origenes, titulo=titulo, ajustar=dos if ajustar == "dos" else None)
-    hs, fixes = hallazgos(c)
     assert [h["donde"] for h in hs] == ["GAP-001"] and (CODIGO, "GAP-001") not in fixes
+
+
+def test_el_control_no_es_un_campo_que_mira_el_control():
+    c = caso("El respaldo se hace cada noche.", [MAN], titulo="Respaldo sin frecuencia definida", control="Ajustar el respaldo según el procedimiento vigente.")
+    assert hallazgos(c)[0] == []
+
+
+@pytest.mark.parametrize("descripcion,hay", [
+    ("El ingreso manual no exige doble verificación.", False),
+    ("La carga manual requiere un paso extra de revisión.", False),
+    ("El registro manual indica la fecha del respaldo.", False),
+    ("Según manual, el respaldo se hace cada noche.", True),
+    ("El manual no define la frecuencia del respaldo.", True),
+    ("Según el manual, el respaldo se hace cada noche.", True),
+    ("Dicho manual indica el respaldo nocturno.", True),
+])
+def test_manual_es_rotulo_solo_con_determinante_o_contexto_de_fuente(descripcion, hay):
+    c = caso(descripcion, [SOP], titulo="Respaldo con frecuencia distinta", control="Definir una sola frecuencia de respaldo documentada.")
+    assert [h["donde"] for h in hallazgos(c)[0]] == (["GAP-001"] if hay else [])
+
+
+def test_un_o_una_no_es_contexto_previo_de_fuente():
+    c = caso("Según un procedimiento interno, el respaldo es nocturno.", [MAN], titulo="Respaldo con frecuencia distinta")
+    assert hallazgos(c)[0] == []
 
 
 def test_guardar_igual_registra_el_hallazgo(db):
@@ -118,7 +118,7 @@ def test_guardar_igual_registra_el_hallazgo(db):
     tid = listo(db, revisiones={"URS": 3})
     m = Mundo(arriba=rev(3))
     r = m.guardar(db, tid, perfil=perfil)
-    assert r["status"] == 422 and r["hallazgos"] == [{"codigo": CODIGO, "donde": "GAP-001", "correccion": {"a": "manual"}}] and m.escrito == []
+    assert r["status"] == 422 and r["hallazgos"] == [{"codigo": CODIGO, "donde": "GAP-001"}] and m.escrito == []
     r = m.guardar(db, tid, perfil=perfil, aceptados=[(CODIGO, "GAP-001")])
     assert r["ok"] is True and r["autoverificacion_aceptada"] == [{"codigo": CODIGO, "donde": "GAP-001"}]
     assert m.payloads[0][av.CLAVE_ACEPTADOS][0]["codigo"] == CODIGO
@@ -132,5 +132,5 @@ def test_el_hallazgo_no_copia_texto():
     for h in hs:
         assert re.fullmatch(r"GAP-\d{3}", h["donde"])
         assert "procedimiento" not in json.dumps(h, ensure_ascii=False).lower()
-    assert fixes[(CODIGO, "GAP-001")]["a"] == "manual"
+    assert (CODIGO, "GAP-001") not in fixes
     assert copy.deepcopy(c["documento"]) == c["documento"]

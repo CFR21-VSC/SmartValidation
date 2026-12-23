@@ -336,7 +336,7 @@ def _filas_puntos(puntos: list, paquete: dict) -> list:
 
 def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
     """Los puntos abiertos del URS guardado cuyas fuentes el FRS tambien usa (por sus propios origenes o por los de los URS que cita): el FRS
-    los declara, sin preguntarle al modelo. Un punto que la tanda ya redacto (mismo texto) no se repite. Las fuentes se comparan en forma
+    los declara, sin preguntarle al modelo. Un punto que la tanda ya redacto (mismo texto, o las mismas fuentes y el mismo tema) no se repite; con las mismas fuentes y otro tema se heredan los dos. Las fuentes se comparan en forma
     canonica, como en `_urs_en_punto_abierto`."""
     urs = paquete.get("urs") or {}
     del_urs = urs.get("puntos_abiertos") or []
@@ -349,13 +349,13 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
         for u in (i.get("campos") or {}).get("urs_origen") or []:
             usadas = usadas.union(*mod._fuentes_del_punto_urs((por_id.get(u) or {}).get("fuente"), paquete))
     propios = [" ".join(p["texto"].split()) for p in puntos]
-    conjuntos = [mod._fuentes_de_origenes(p.get("origenes") or [], paquete) for p in puntos]      # el mismo conjunto de fuentes es el mismo punto
+    conjuntos = [(mod._fuentes_de_origenes(p.get("origenes") or [], paquete), p["texto"]) for p in puntos]      # mismas fuentes y mismo tema: el mismo punto
     out = []
     for p in del_urs:
         fuentes = mod._fuentes_del_punto_urs(p.get("fuente"), paquete)
         if any(f & usadas for f in fuentes) and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios) \
-                and not any(mod._mismas_fuentes(fuentes, c) for c in conjuntos):
-            conjuntos.append(fuentes)
+                and not any(mod._mismas_fuentes(fuentes, c) and mod._mismo_tema(p["texto"], t) for c, t in conjuntos):
+            conjuntos.append((fuentes, p["texto"]))
             out.append({"texto": p["texto"], "origenes": [], "fuente": p["fuente"]})
     return out
 

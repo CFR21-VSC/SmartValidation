@@ -1,7 +1,6 @@
 """Autoverificacion del HLRA: lo que este tipo declara a la base comun (redactor_base_autoverificar). Recalcula el indice y el nivel con
 `riesgo.clasificar_riesgo` desde los factores escritos en el documento, y compara los estados de los 20 documentos con la matriz por
 categoria y con lo que la persona confirmo."""
-import copy
 import json
 import os
 import re
@@ -226,20 +225,20 @@ def terminos(ctx):
 
 CODIGO_ROTULO = "rotulo_de_fuente_distinto"
 CLASES_ROTULO = ("brecha",)
-CAMPOS_ROTULO = ("titulo", "descripcion", "control", "impacto")
-# Rotulos (tipo de documento) con su genero y numero: solo se corrige entre rotulos masculinos singulares.
+CAMPOS_ROTULO = ("titulo", "descripcion", "impacto")
+# Rotulos (tipo de documento) con su genero y numero.
 _ROTULOS = {"procedimiento": "procedimiento", "sop": "procedimiento", "poe": "procedimiento", "manual": "manual", "instructivo": "instructivo",
             "especificacion": "especificacion"}
 _PLURALES = {"procedimientos": "procedimiento", "manuales": "manual", "instructivos": "instructivo", "especificaciones": "especificacion"}
-_MASC_SING = frozenset(("procedimiento", "manual", "instructivo"))
 _RE_ROTULO = re.compile(r"(?<![a-z0-9-])(procedimientos?(?: operativos?(?: estandar)?)?|sop|poe|manuales|manual|instructivos?|especificaciones|especificacion)"
                         r"(?![a-z0-9-])")
 _PRE_FUENTE = (r"(?:segun|conforme a|de acuerdo con|de acuerdo a|surge d(?:el|e)|consta en|figura en|documentado en|definido en|establecido en)"
-               r"\s+(?:(?:el|la|los|las|un|una|este|esta|ese|esa|dicho|dicha)\s+)?$")
+               r"\s+(?:(?:el|la|los|las|este|esta|ese|esa|dicho|dicha)\s+)?$")
 _RE_PRE_FUENTE = re.compile(_PRE_FUENTE)
 _VERBOS_FUENTE = ("define|definen|indica|indican|establece|establecen|describe|describen|preve|preven|exige|exigen|menciona|mencionan|contempla|"
                   "contemplan|dice|dicen|especifica|especifican|senala|senalan|requiere|requieren|estipula|estipulan|detalla|detallan|documenta|"
                   "documentan|determina|determinan|fija|fijan|plantea|plantean|declara|declaran")
+_RE_DET_MANUAL = re.compile(r"(?:^|[^a-z0-9-])(?:el|del|al|este|dicho|ese)\s+$")      # «manual» solo es rotulo con determinante inmediato (no «ingreso manual»)
 _RE_POS_FUENTE = re.compile(rf"\s+(?:(?:todavia|tampoco|aun|no|ni)\s+)*(?:{_VERBOS_FUENTE})(?![a-z0-9])")
 
 
@@ -250,11 +249,9 @@ def _sin_tildes(t: str) -> str:
 
 
 def _rotulo_de(palabra: str):
-    """(rotulo canonico, es masculino singular) de la palabra o frase que matcheo, o None."""
+    """El rotulo canonico de la palabra o frase que matcheo, o None."""
     p = palabra.split()[0]
-    plural = p in _PLURALES
-    canon = _ROTULOS.get(_PLURALES.get(p, p))
-    return None if canon is None else (canon, canon in _MASC_SING and not plural)
+    return _ROTULOS.get(_PLURALES.get(p, p))
 
 
 def rotulos_de_documento(doc: dict):
@@ -271,47 +268,33 @@ def rotulos_de_documento(doc: dict):
 
 
 def rotulos_nombrados(texto: str) -> list:
-    """Los rotulos que el texto usa para nombrar una fuente: [(rotulo, (inicio, fin), masculino_singular)]. Solo cuenta si va precedido de
+    """Los rotulos que el texto usa para nombrar una fuente: [(rotulo, (inicio, fin))]. Solo cuenta si va precedido de
     «segun / conforme a / de acuerdo con / surge del / consta en / figura en / documentado en / definido en / establecido en» o seguido de un
     verbo de fuente (tambien negado); el uso generico («el procedimiento de respaldo») no cuenta."""
     n = _sin_tildes(texto)
     out = []
     for m in _RE_ROTULO.finditer(n):
         r = _rotulo_de(m.group(1))
-        if r and (_RE_PRE_FUENTE.search(n[:m.start()]) or _RE_POS_FUENTE.match(n, m.end())):
-            out.append((r[0], m.span(1), r[1]))
+        if not r:
+            continue
+        previo = n[:m.start()]
+        pre, pos = bool(_RE_PRE_FUENTE.search(previo)), bool(_RE_POS_FUENTE.match(n, m.end()))
+        if r == "manual":
+            nombrado = pre or (pos and bool(_RE_DET_MANUAL.search(previo)))
+        else:
+            nombrado = pre or pos
+        if nombrado:
+            out.append((r, m.span(1)))
     return out
-
-
-def _rotulo_en(texto: str, nuevo: str, malos: set) -> str:
-    """El texto con cada rotulo nombrado que esta en `malos` cambiado por `nuevo` (conserva la mayuscula inicial)."""
-    t = texto
-    for rot, (i, f), _ms in sorted(rotulos_nombrados(texto), key=lambda x: -x[1][0]):
-        if rot in malos:
-            t = t[:i] + (nuevo.capitalize() if t[i].isupper() else nuevo) + t[f:]
-    return t
-
-
-def _cuenta(x, t, prof=0) -> int:
-    if prof > 14:
-        return 0
-    if isinstance(x, str):
-        return int(x == t)
-    if isinstance(x, dict):
-        return sum(_cuenta(v, t, prof + 1) for v in x.values())
-    if isinstance(x, list):
-        return sum(_cuenta(v, t, prof + 1) for v in x)
-    return 0
 
 
 def rotulo_de_fuente(ctx):
     """Una brecha que nombra su fuente con un tipo de documento (procedimiento, manual...) que no es el de ninguna fuente citada. Si algun
-    origen citado es indeterminado no se juzga. La correccion cambia el rotulo solo cuando hay un unico rotulo de fuente, del mismo genero y
-    numero, y arrastra las cadenas derivadas del titulo (vineta de estrategia y conclusion)."""
-    from . import redactor_hlra_documento as hd, redactor_hlra_modelo as hm, redactor_urs_modelo as um
+    origen citado es indeterminado no se juzga. Sin correccion automatica: el hallazgo ofrece solo volver a editar o guardar igual."""
+    from . import redactor_urs_modelo as um
     por_ref = um._por_ref(ctx["paquete"])
     tarjetas = {s.get("id"): s for s, _c in _secs(ctx, "tarjeta-gap")}
-    out, planes = [], {}
+    out = []
     for it in ctx["items"] or []:
         ident = ctx["ids"].get(it.get("id")) if isinstance(it, dict) else None
         s = tarjetas.get(ident)
@@ -323,49 +306,8 @@ def rotulo_de_fuente(ctx):
             continue
         citados = set().union(*rots)
         nombrados = [x for c in CAMPOS_ROTULO for x in rotulos_nombrados(str(s.get(c) or ""))]
-        malos = {r for r, _sp, _ms in nombrados if r not in citados}
-        if not malos:
-            continue
-        out.append((CODIGO_ROTULO, ident))
-        if len(citados) != 1 or not all(ms for r, _sp, ms in nombrados if r in malos):
-            continue
-        destino = next(iter(citados))
-        if destino not in _MASC_SING:
-            continue
-        pasos = []
-        for c in CAMPOS_ROTULO:
-            viejo = str(s.get(c) or "")
-            nuevo = _rotulo_en(viejo, destino, malos)
-            if nuevo != viejo:
-                pasos.append((c, viejo, nuevo))
-        planes[ident] = (it, destino, pasos)
-    # las cadenas se reemplazan por igualdad exacta en todo el documento: si otra parte del documento tiene la misma cadena, no se corrige
-    cadenas = {}
-    for ident, (_it, _d, pasos) in planes.items():
-        for _c, v, n in pasos:
-            cadenas.setdefault(v, set()).add(n)
-    for ident in list(planes):
-        if any(len(cadenas[v]) > 1 or _cuenta(ctx["doc"], v) > sum(1 for p in planes.values() for _c, vv, _n in p[2] if vv == v) for _c, v, _n in planes[ident][2]):
-            del planes[ident]
-    if planes:
-        items = [i for i in ctx["items"] or [] if isinstance(i, dict)]
-        corregidos = copy.deepcopy(items)
-        por_id = {i["id"]: i for i in corregidos if "id" in i}
-        plantilla = hm.PLANTILLAS_ESTRATEGIA["cubrir_brecha"]
-        derivados = []
-        for ident, (it, _d, pasos) in planes.items():
-            t = next((p for p in pasos if p[0] == "titulo"), None)
-            if t is None:
-                continue
-            por_id[it["id"]].setdefault("campos", {})["titulo"] = t[2]
-            derivados.append(("texto", plantilla.format(t[1]), plantilla.format(t[2])))
-        vieja = hd.armar_conclusion(items, ctx["paquete"])["texto"]
-        nueva = hd.armar_conclusion(corregidos, ctx["paquete"])["texto"]
-        if vieja != nueva and _cuenta(ctx["doc"], vieja):
-            derivados.append(("texto", vieja, nueva))
-        for ident, (_it, destino, pasos) in planes.items():
-            ctx["fixes"][(CODIGO_ROTULO, ident)] = {"a": destino, "aplicar": [("texto", v, n) for _c, v, n in pasos]
-                                                    + [d for d in derivados if _cuenta(ctx["doc"], d[1])]}
+        if any(r not in citados for r, _sp in nombrados):
+            out.append((CODIGO_ROTULO, ident))
     return sorted(set(out))
 
 

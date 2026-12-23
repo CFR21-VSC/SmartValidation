@@ -369,10 +369,11 @@ const UI = path.join(RAIZ, 'ui');
       assert.notStrictEqual(t.split(' (')[0], 'una inconsistencia', c);
       assert.ok(t.endsWith('(URS-007)'));
     }
-    assert.strictEqual(L.textoCorreccion({ codigo: 'rotulo_de_fuente_distinto', donde: 'GAP-001', correccion: 'manual' }), 'Se reemplaza el tipo de documento por «manual», el de la fuente citada.');
     assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'rotulo_de_fuente_distinto', donde: 'GAP-001' }, true), ['volver', 'guardar_igual']);
     assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'actor_sin_fuente', donde: 'URS-007' }, true), ['volver', 'guardar_igual']);
     assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'URS-007' }), 'un actor (rol o área) que la fuente que cita no nombra (URS-007)');
+    assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'alcance_incluido-3' }), 'un actor (rol o área) que la fuente que cita no nombra (alcance incluido, ítem 3)');
+    assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'cosa_rara-3' }), 'un actor (rol o área) que la fuente que cita no nombra (cosa_rara-3)');
     assert.strictEqual(L.CLASES.punto_abierto, 'Punto abierto');
     assert.deepStrictEqual(L.descartesPorMotivo({ punto_sin_dos_fuentes: 1 }).map((x) => x.texto), ['punto abierto con menos de dos fuentes distintas']);
     assert.deepStrictEqual(L.descartesPorMotivo({ juicio_de_aptitud: 1 }).map((x) => x.texto), ['afirmaba viabilidad o aptitud, o recomendaba']);
