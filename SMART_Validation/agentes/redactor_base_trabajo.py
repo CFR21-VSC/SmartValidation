@@ -211,12 +211,19 @@ class Trabajador:
             self._cerrar_libro(trabajo, None, db, rid, False, monto, monto)
         actual = alm.obtener(db, pid, tid)
         gastado = actual["gastado_usd"] if actual else trabajo["gastado_usd"]
-        hechas = {p["tanda"] for p in (actual or trabajo)["progreso"] if p.get("resultado") == "redactado"}
-        if self._solo_verifica(actual or trabajo, hechas):       # una pasada que solo verificaba no degrada el trabajo
+        # «solo verifica» se decide con lo que el trabajo traia AL EMPEZAR la pasada: una primera corrida que redacto su ultima tanda y se
+        # rompe despues (repesca, verificacion) no es una pasada de solo verificacion y no se cierra como listo
+        hechas_al_empezar = {p["tanda"] for p in trabajo["progreso"] if p.get("resultado") == "redactado"}
+        if self._solo_verifica(trabajo, hechas_al_empezar):       # una pasada que solo verificaba no degrada el trabajo
             alm.finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=gastado, duenio=self._duenio)
             return
-        alm.finalizar(db, tid, estado="parcial" if (actual and actual["tandas_hechas"]) else "error", error_codigo="interno",
-                      gastado_usd=gastado, duenio=self._duenio)
+        final = "parcial" if (actual and actual["tandas_hechas"]) else "error"
+        alm.finalizar(db, tid, estado=final, error_codigo="interno", gastado_usd=gastado, duenio=self._duenio)
+        try:
+            perfil = self._perfiles_de(trabajo["tipo"])
+        except Exception:
+            perfil = None
+        self._aud(trabajo, perfil, "fin", f"Trabajo {tid}: {final} (motivo: interno). Costo USD {gastado}.")
 
     def ejecutar(self, trabajo: dict) -> str:
         """Corre un trabajo ya en_curso hasta un estado final y lo devuelve. Nunca lanza. Si no puede cerrarlo, la fila queda con

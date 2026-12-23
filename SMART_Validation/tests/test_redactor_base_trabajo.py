@@ -524,3 +524,21 @@ def test_i2_detener_la_verificacion_en_cola_deja_el_trabajo_listo(tmp):
     assert ba.reencolar(m.db, "P1", tid, "adm", 5.0, desde=("listo",))
     assert ba.pedir_cancelacion(m.db, "P1", tid) == "detenido"
     _sigue_listo_con_su_decision(m, tid, fid)
+
+
+# ── Segunda ronda ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_r4_una_primera_corrida_que_se_rompe_despues_de_la_ultima_tanda_no_queda_listo(tmp):
+    """Solo una pasada que viene de `listo` es «solo verificar»: una primera corrida que se rompe al verificar queda visible y reanudable."""
+    m = mundo_v(tmp, [salida(DOS)])
+    t = m.en_curso(verifica=True)
+
+    def roto(*a, **kw):
+        raise RuntimeError("falla del perfil")
+    m.t._armar_lote = roto
+    assert m.t.ejecutar(t) == "error"
+    tr = ba.obtener(m.db, "P1", m.tid)
+    assert tr["estado"] == "parcial" and tr["error_codigo"] == "interno" and tr["tandas_hechas"] == 1
+    fines = [e for e in m.eventos if e[0].endswith("_fin")]
+    assert len(fines) == 1 and "parcial" in fines[0][2] and "interno" in fines[0][2]
+    assert ba.reencolar(m.db, "P1", m.tid, "adm", 5.0)          # reanudable
