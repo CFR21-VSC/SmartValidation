@@ -279,7 +279,7 @@ def test_editada_que_cita_un_id_que_no_esta_es_hallazgo_con_salida():
 def test_editada_con_un_conteo_que_no_coincide_es_hallazgo_con_salida():
     for texto in ("El sistema tiene 5 brechas relevadas en las fuentes del análisis del sistema.",
                   "El sistema tiene tres funciones críticas relevadas en las fuentes del análisis.",
-                  "El sistema tiene una interfaz relevada y 2 funciones críticas en las fuentes del análisis."):
+                  "El sistema tiene 1 interfaz relevada y 2 funciones críticas en las fuentes del análisis."):
         codigos, fx, _ = _codigos(_editada(texto))
         assert "conclusion_conteo" in codigos and ("conclusion_conteo", "CONCLUSION") in fx, texto
 
@@ -433,3 +433,13 @@ def test_dos_hallazgos_sobre_la_misma_conclusion_editada_se_corrigen_siempre_con
     for orden in (claves, claves[::-1]):
         corregido = av.aplicar_correcciones(c["documento"], [fx[k] for k in orden])
         assert next(s for s in corregido["secciones"] if s["tipo"] == "caja-conclusion")["parrafos"][1] == calculada, orden
+
+
+def test_una_o_uno_como_articulo_no_cuenta_como_conteo_pero_un_numero_que_no_coincide_si():
+    ok = "Se registra una brecha de acceso entre las identificadas en las fuentes del análisis del sistema."
+    assert "conclusion_conteo" not in _codigos(_editada(ok, n_brechas=3))[0]
+    assert "conclusion_conteo" not in _codigos(_editada("Hay uno de los controles de respaldo relevado en las fuentes del análisis.", n_brechas=3))[0]
+    for mal in ("El sistema tiene 2 brechas relevadas en las fuentes del análisis del sistema.",
+                "El sistema tiene dos brechas relevadas en las fuentes del análisis del sistema.",
+                "El sistema tiene 1 brecha relevada en las fuentes del análisis del sistema."):
+        assert "conclusion_conteo" in _codigos(_editada(mal, n_brechas=3))[0], mal

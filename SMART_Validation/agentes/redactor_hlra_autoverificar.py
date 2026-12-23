@@ -189,6 +189,8 @@ def conclusion_editada(ctx):
         reales = {"f": sum(1 for i in vivos if i.get("clase") == "funcion"), "b": sum(1 for i in vivos if i.get("clase") == "brecha"),
                   "i": len(hd.interfaces_de(ctx["paquete"]))}
         for m in _RE_CONTEO.finditer(t):
+            if m.group(1) in ("una", "uno"):       # «una brecha de acceso»: articulo, no cantidad
+                continue
             n = int(m.group(1)) if m.group(1).isdigit() else _af._PALABRAS_NUMERO[m.group(1)]
             if n != reales[m.group(2)[0]]:
                 hallados.add("conclusion_conteo")
