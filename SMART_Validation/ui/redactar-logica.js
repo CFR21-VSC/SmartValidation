@@ -104,6 +104,7 @@ const VUELVEN_A_LA_CALCULADA = Object.freeze(['conclusion_desactualizada', 'conc
 export function vuelveALaCalculada(h) {
   return !!h && typeof h.codigo === 'string' && VUELVEN_A_LA_CALCULADA.includes(h.codigo) && !!h.correccion;
 }
+export const AVISO_CONCLUSION_DESACTUALIZADA = 'Cambiaron los ítems que entran al documento después de que editaste este texto, así que puede nombrar o contar de más. Revisalo o volvé a la conclusión calculada, que queda propuesta y hay que confirmarla de nuevo; si lo dejás así, al guardar vas a poder guardarlo igual.';
 export function rotuloCorreccion(h) {
   return vuelveALaCalculada(h) ? 'Volver a la conclusión calculada' : 'Aplicar corrección';
 }

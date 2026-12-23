@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
@@ -810,7 +810,7 @@ export async function renderRedactar(ctx) {
     if (fl.derivado && !descartado) {       // la conclusión: la arma el sistema con los ítems que quedan, o la editó la persona y puede haber quedado atrás
       if (fl.derivado.desactualizada) {
         hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'status', dataset: { conclusion: 'desactualizada' } },
-          'Cambiaron los ítems que entran al documento después de que editaste este texto, así que puede nombrar o contar de más. Revisalo o volvé a la conclusión calculada; si lo dejás así, al guardar vas a poder guardarlo igual.'),
+          AVISO_CONCLUSION_DESACTUALIZADA),
         el('div', { class: 'sv-redactor-acciones' }, el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: S.ocupado, 'aria-label': 'Volver a la conclusión calculada del' + etiqueta,
           dataset: { foco: foco + '-Calculada' }, on: { click: () => decidir([fl.id], 'pendiente', null, foco + '-Calculada') } }, 'Volver a la conclusión calculada')));
       } else if (!fl.derivado.editada) {

@@ -55,6 +55,10 @@ const UI = path.join(RAIZ, 'ui');
     assert.ok(!/id_secuencia|total_frs|codigo_raro|<img|hola mundo/.test(m), m);
     assert.ok(/inconsistencia en el FRS armado/.test(L.mensajeDeError('autoverificacion', null, 'FRS')));
   });
+  caso('el aviso de conclusión desactualizada dice que al volver a la calculada queda propuesta y hay que confirmarla de nuevo', () => {
+    assert.match(L.AVISO_CONCLUSION_DESACTUALIZADA, /queda propuesta y hay que confirmarla de nuevo/);
+    assert.match(L.AVISO_CONCLUSION_DESACTUALIZADA, /volvé a la conclusión calculada/);
+  });
   caso('las conclusiones editadas que quedaron mal ofrecen volver a la calculada, con su rótulo y su frase; el resto sigue como antes', () => {
     const d = { salteable: true, hallazgos: ['conclusion_desactualizada', 'conclusion_cita_inexistente', 'conclusion_conteo', 'conclusion_con_juicio']
       .map((c) => ({ codigo: c, donde: 'CONCLUSION', correccion: { a: 'conclusion calculada' } })).concat([{ codigo: 'conclusion_conteo', donde: 'CONCLUSION' }]) };
