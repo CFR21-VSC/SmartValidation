@@ -572,3 +572,38 @@ def test_m5_lo_arrastrado_vuelve_al_estado_que_la_persona_le_habia_dado(srv_v):
     despues = {f["id"]: (f["estado"], f["decidido_por"]) for f in propuesta(srv_v, pid, tid)["filas"]}
     assert despues[vineta["id"]] == antes[vineta["id"]] == ("aceptado", "adm_a")          # su decision no se pierde ni se la pisa
     assert despues[br["id"]][0] == "propuesto"
+
+
+# ── Segunda ronda ────────────────────────────────────────────────────────────────────────────────────
+
+def _vineta_arrastrada(s):
+    """Un trabajo listo con la brecha respondida «si» (descartada) y la viñeta que la nombra arrastrada con ella."""
+    pid, tid = hecho(s)
+    br = por_clase(s, pid, tid, "brecha")[0]
+    assert decidir_v(s, pid, tid, br["id"], "responder_si").status_code == 200
+    (v,) = [f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "estrategia" and f["estado"] == "descartado"]
+    assert v["cascada_de"] == br["id"]
+    return pid, tid, br, v
+
+
+def test_r1_la_vineta_arrastrada_no_se_acepta_con_dos_llamadas_y_su_salida_es_el_origen(srv_v):
+    pid, tid, br, v = _vineta_arrastrada(srv_v)
+    # primera llamada: volver a pendiente la arrastrada mientras su origen sigue fuera
+    r = decidir(srv_v, pid, tid, [v["id"]], "pendiente")
+    assert r.status_code == 409 and r.json()["reason"] == "verif_pendiente", r.text
+    assert estado_de(srv_v, tid, v["id"])["estado"] == "descartado"
+    assert decidir(srv_v, pid, tid, [v["id"]]).status_code == 409                       # y aceptarla sigue sin poder
+    # control positivo: la salida valida es el ORIGEN (volver a pendiente lo restaura) y despues si se acepta
+    assert decidir(srv_v, pid, tid, [br["id"]], "pendiente").status_code == 200
+    assert estado_de(srv_v, tid, v["id"])["estado"] == "propuesto"
+    assert decidir(srv_v, pid, tid, [v["id"]]).status_code == 200
+    assert estado_de(srv_v, tid, v["id"])["estado"] == "aceptado"
+
+
+def test_r1_descartar_la_arrastrada_es_decision_propia_y_el_origen_que_vuelve_no_la_pisa(srv_v):
+    pid, tid, br, v = _vineta_arrastrada(srv_v)
+    assert decidir(srv_v, pid, tid, [v["id"]], "descartar").status_code == 200
+    c = json.loads(estado_de(srv_v, tid, v["id"])["confirmado_json"]).get("_verif", {})
+    assert not ({"cascada_de", "antes", "antes_por", "antes_en"} & set(c))
+    assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200         # el origen vuelve
+    assert estado_de(srv_v, tid, v["id"])["estado"] == "descartado"                       # su decision no se pisa

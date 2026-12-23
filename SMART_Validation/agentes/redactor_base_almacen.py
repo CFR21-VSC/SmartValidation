@@ -1086,8 +1086,13 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
             if (_pregunta_abierta(f["confirmado"]) or (decision != "editar" and _verif_abierta(f["confirmado"]))
                     or _fuera_por_decision(f["confirmado"])):
                 raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
-    t_ahora, n = _ahora(), 0
     todas = filas_de(db, trabajo_id) if decision == "pendiente" else []
+    if decision == "pendiente":
+        # una viñeta arrastrada no vuelve a pendiente por su cuenta mientras su origen sigue fuera: la salida es recuperar el ORIGEN
+        fuera = {x["id"] for x in todas if x["estado"] == "descartado"}
+        if any(_verif_de(f["confirmado"]).get("cascada_de") in fuera for f in filas):
+            raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
+    t_ahora, n = _ahora(), 0
     for f in filas:
         if decision == "pendiente":
             cur = db.execute("UPDATE redactor_items SET estado = 'propuesto', texto_editado = NULL, confirmado_json = ?, "
@@ -1095,9 +1100,13 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
                              (_json(_conservar_marcas(f["confirmado"])), f["id"], trabajo_id))
             _restaurar(db, trabajo_id, f["id"], todas)      # lo que se descarto por arrastre de este item vuelve con el
         elif decision == "descartar":
+            conf = f["confirmado"]
+            if _verif_de(conf).get("cascada_de"):       # quitar una arrastrada es decision propia: ya no se restaura con su origen
+                v = {k: x for k, x in _verif_de(conf).items() if k not in _MARCAS_DE_ARRASTRE}
+                conf = {**{k: x for k, x in conf.items() if k != "_verif"}, **({"_verif": v} if v else {})}
             cur = db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
                              "WHERE id = ? AND trabajo_id = ?",
-                             (_json(_anotar_decision(f["confirmado"], "quitado", usuario, t_ahora)), usuario, t_ahora, f["id"], trabajo_id))
+                             (_json(_anotar_decision(conf, "quitado", usuario, t_ahora)), usuario, t_ahora, f["id"], trabajo_id))
         else:
             nuevo = _ESTADO_POR_DECISION[decision]
             confirmado = {**f["confirmado"], **confirmar}
