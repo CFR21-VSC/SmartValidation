@@ -76,10 +76,38 @@ def _base_de_actores(it, paquete):
     return " ".join([_base_de_item(it, paquete)] + textos + h["piezas"] + [_af.actores_declarados(og + h["refs"], paquete)])
 
 
+def _unidades(paquete):
+    """Las fuentes que un requisito puede citar: items de manual, pasos del mapa y las partes de la ficha que el modelo resuelve."""
+    from . import redactor_frs_modelo as fm
+    out = _af.unidades_de_manual_y_mapa(paquete)
+    for grupo in ("roles_usuarios", "interfaces", "instalacion", "ia"):
+        out += [{"tipo": "ficha", "ref": r, "doc": "", "rotulo": _af.rotulo_de_ficha(r)} for r in fm._refs_de_ficha(grupo, paquete)]
+    return out
+
+
+def _heredados(fila, paquete):
+    """Lo que el requisito ya recibe del URS que traza: no se sugiere de nuevo."""
+    from . import redactor_frs_modelo as fm
+    return {(o["tipo"], o["ref"]) for o in fm.origenes_heredados(fila, paquete)["refs"]}
+
+
+def _maximo(_fila):
+    from . import redactor_frs_modelo as fm
+    return fm.ORIGENES_MAX
+
+
+CLASES_CITA = ("funcional", "interfaz", "desempeno", "error")
+CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_actores, campos_t=CAMPOS_TEXTO, campos_a=CAMPOS_TEXTO,
+                clases=CLASES_CITA, permitidos_de=lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")],
+                tipos_de=lambda fila: ("manual", "mapa", "ficha"), ya_citados=_heredados, maximo_de=_maximo)
+
+
 def terminos(ctx):
-    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO,
+                                      cita=CITA)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
-            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "interfaz", "desempeno", "error")))
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=CLASES_CITA, cita=CITA)
+            + _af.hallazgos_de_cita(ctx, CITA))
 
 
 def _tablas(ctx, titulo=None, col0=None):
@@ -234,5 +262,5 @@ DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
     afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.frs), completitud=(completitud,),
-    menciones=((r"^Sección (\d+)$", T_IF),),
+    menciones=((r"^Sección (\d+)$", T_IF),), cita=CITA,
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))

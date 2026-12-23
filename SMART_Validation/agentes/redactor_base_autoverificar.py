@@ -57,6 +57,7 @@ class Declaracion:
     completitud: tuple = ()         # callables ctx -> [(codigo, donde)]: nada en alcance queda fuera en silencio
     menciones: tuple = ()           # ((regex con un grupo numerico, titulo esperado de la seccion),) para «seccion N» de un texto fijo
     ignorables: tuple = ()          # regex de textos fijos con digitos que NO son afirmaciones (solo para la prueba de «frases sin declarar»)
+    cita: object = None             # redactor_afirmaciones.Cita: como se leen y se agregan las fuentes de un item (la correccion de cita_incompleta)
 
 
 def _h(codigo, donde):
@@ -165,6 +166,42 @@ def hallazgos_de_verificacion(items, clases=()) -> list:
         if codigo:
             out.append(_h(codigo, f["id"]))
     return out
+
+
+def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil) -> list:
+    """Copia de las filas del trabajo con las fuentes que los pasos ("origen", fila_id, tipo, ref) suman a cada item; las filas que se pasan
+    no se tocan y lo que se guarda en el trabajo no cambia: la correccion vale solo para armar y verificar el documento. Cada paso se
+    vuelve a validar aca con el paquete del propio proyecto, sin confiar en quien lo calculo: la fila existe, el tipo es valido para ese item,
+    la fuente existe en el paquete, no esta ya citada (ni heredada), cabe en el tope y trae algo de lo que a la fila le falta. Un paso que
+    no valida se omite (el hallazgo sigue). Nunca lanza."""
+    from . import redactor_afirmaciones as af
+    cfg = getattr(getattr(perfil, "autoverificacion", None), "cita", None)
+    nuevas = [dict(f) for f in filas or []]
+    if cfg is None:
+        return nuevas
+    por_id = {f.get("id"): f for f in nuevas if isinstance(f, dict)}
+    cache = {}
+    for p in pasos or []:
+        try:
+            if not (isinstance(p, tuple) and len(p) == 4 and p[0] == "origen" and isinstance(p[2], str) and isinstance(p[3], str)):
+                continue
+            _o, fid, tipo, ref = p
+            fila = por_id.get(fid)
+            if fila is None or tipo not in cfg.tipos_de(fila):
+                continue
+            existentes = [o for o in fila.get("origenes") or [] if isinstance(o, dict)]
+            if (tipo, ref) in {(o.get("tipo"), o.get("ref")) for o in existentes} | set(cfg.ya_citados(fila, paquete)):
+                continue
+            if len(existentes) + 1 > cfg.maximo_de(fila):
+                continue
+            if not any(u["tipo"] == tipo and u["ref"] == ref for u in af._unidades_con_texto(cache, cfg, paquete)):
+                continue        # la fuente no existe en el paquete de este proyecto
+            if not af.origen_aporta(fila, tipo, ref, paquete, cfg, cache):
+                continue
+            fila["origenes"] = existentes + [{"tipo": tipo, "ref": ref}]
+        except Exception:      # noqa: BLE001 - un paso que no se puede validar no se aplica
+            continue
+    return nuevas
 
 
 def aplicar_correcciones(documento: dict, correcciones: list) -> dict:

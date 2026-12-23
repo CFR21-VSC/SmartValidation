@@ -439,3 +439,102 @@ def test_si_la_escritura_falla_por_conflicto_no_se_asienta_la_decision(db):
     m.escribir = lambda *a, **k: {"ok": False, "reason": "conflict"}
     r = m.guardar(db, tid, perfil=perfil, aceptados=[("total_filas", "1")])
     assert r["status"] == 409 and _eventos_de_decision(m) == []
+
+
+# ── cita incompleta: la fuente que se suma vale solo para armar y verificar; el cliente no elige cual ────────────────
+from agentes import redactor_afirmaciones as _af  # noqa: E402
+
+_REF_PROPIO, _REF_OTRO = "aaaaaaaa:0123456789abcdef", "bbbbbbbb:fedcba9876543210"
+_PAQ_CITA = {"sistema": {"nombre": "x"}, "documentos": [],
+             "textos": {_REF_PROPIO: "Se registra cada funcion.", _REF_OTRO: "El supervisor aprueba cada funcion registrada."}}
+
+
+def _cita_de_prueba():
+    def base(it, pq):
+        return " ".join(pq["textos"].get(o["ref"], "") for o in it["origenes"])
+    return _af.Cita(
+        unidades_de=lambda pq: [{"tipo": "manual", "ref": _REF_PROPIO, "doc": "", "rotulo": "MAN 1.1 pag 2"},
+                                {"tipo": "manual", "ref": _REF_OTRO, "doc": "", "rotulo": "MAN 2.2 pag 5"}],
+        base_t=base, base_a=base, campos_t=frozenset(), campos_a=frozenset(), clases=("funcion",), permitidos_de=lambda pq: (),
+        tipos_de=lambda fila: ("manual",), ya_citados=lambda fila, pq: (), maximo_de=lambda fila: 3)
+
+
+def _perfil_cita():
+    cita = _cita_de_prueba()
+
+    def armar(items, paquete, *, inventario, base, meta, confirmaciones):
+        d = _armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones)
+        d["documento"]["fuentes"] = [[o["ref"] for o in f["origenes"]] for f in items]
+        d["ids"] = {}                       # sin ids de documento: el `donde` es «clase-orden»
+        return d
+
+    def controles(ctx):
+        return (_af.hallazgos_de_actores(ctx, cita.base_a, campos_texto=frozenset(), clases=("funcion",), cita=cita) + _af.hallazgos_de_cita(ctx, cita))
+    return dataclasses.replace(PERFIL, armar=armar, autoverificacion=_av.Declaracion(calculos=(controles,), cita=cita))
+
+
+def _listo_cita(db):
+    tid = listo(db, revisiones={"URS": 3}, textos=("El supervisor aprueba cada funcion", "Funcion dos de prueba para la tabla"))
+    return tid
+
+
+def _hallazgo_cita(r):
+    return [h for h in r["hallazgos"] if h["codigo"] == "cita_incompleta"]
+
+
+def test_guardar_corregir_agrega_origen_y_audita_solo_codigos(db):
+    tid = _listo_cita(db)
+    perfil = _perfil_cita()
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil, paquete=_PAQ_CITA)
+    assert r["status"] == 422 and _hallazgo_cita(r) == [{"codigo": "cita_incompleta", "donde": "funcion-0", "correccion": {"a": "agregar MAN 2.2 pag 5"}}]
+    assert not [h for h in r["hallazgos"] if h["codigo"] == "actor_sin_fuente"] and m.escrito == []
+    antes = [f["origenes"] for f in ba.filas_de(db, tid)]
+    r2 = m.guardar(db, tid, perfil=perfil, paquete=_PAQ_CITA, corregir=[("cita_incompleta", "funcion-0")])
+    assert r2["ok"] is True and "autoverificacion_aceptada" not in r2
+    assert m.payloads[0]["fuentes"][0] == [_REF_PROPIO, _REF_OTRO] and m.payloads[0]["fuentes"][1] == [_REF_PROPIO]    # el documento sale con la cita ampliada
+    assert [f["origenes"] for f in ba.filas_de(db, tid)] == antes                       # lo guardado en el trabajo no cambia
+    corregida = [e for e in m.eventos if e[2] == "redactor_urs_autoverificacion_corregida"]
+    assert len(corregida) == 1 and "1 fuente(s)" in corregida[0][4]
+    assert "supervisor" not in " ".join(str(e) for e in m.eventos).lower() and _REF_OTRO not in " ".join(str(e) for e in m.eventos)
+
+
+def test_guardar_igual_registra_el_hallazgo(db):
+    tid = _listo_cita(db)
+    perfil = _perfil_cita()
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=perfil, paquete=_PAQ_CITA, aceptados=[("cita_incompleta", "funcion-0")])
+    assert r["ok"] is True and r["autoverificacion_aceptada"] == [{"codigo": "cita_incompleta", "donde": "funcion-0"}]
+    assert m.payloads[0]["fuentes"][0] == [_REF_PROPIO] and m.payloads[0][_av.CLAVE_ACEPTADOS][0]["codigo"] == "cita_incompleta"
+
+
+def test_corregir_no_acepta_origen_del_cliente(db):
+    # la forma de lo que manda el cliente: solo codigo y donde; ni una fuente, ni un tipo, ni un ref de otro lado
+    assert bg.normalizar_hallazgos([{"codigo": "cita_incompleta", "donde": "funcion-0", "origen": {"tipo": "manual", "ref": _REF_OTRO}}]) is None
+    assert bg.normalizar_hallazgos([{"codigo": "cita_incompleta", "donde": "funcion-0", "ref": _REF_OTRO}]) is None
+    assert bg.normalizar_hallazgos([{"codigo": "cita_incompleta", "donde": _REF_OTRO}]) is None              # un ref no es un `donde` valido (lleva «:»)
+    assert bg.normalizar_hallazgos([{"codigo": "cita_incompleta", "donde": "funcion-0"}]) == [("cita_incompleta", "funcion-0")]
+    # y pedir la correccion de otro item (o de un hallazgo que no existe) no agrega nada: el servidor solo aplica lo que el calculo propuso
+    tid = _listo_cita(db)
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=_perfil_cita(), paquete=_PAQ_CITA, corregir=[("cita_incompleta", "funcion-1"), ("cita_incompleta", "XYZ-9")])
+    assert r["status"] == 422 and _hallazgo_cita(r) and m.escrito == []
+    assert [f["origenes"] for f in ba.filas_de(db, tid)][0] == [{"tipo": "manual", "ref": _REF_PROPIO}]
+
+
+def test_una_correccion_que_no_se_pudo_aplicar_deja_el_hallazgo_a_la_vista(db, monkeypatch):
+    tid = _listo_cita(db)
+    monkeypatch.setattr(bg.av, "aplicar_origenes", lambda filas, pasos, paquete, perfil: [dict(f) for f in filas])      # ningun paso valida
+    m = Mundo(arriba=rev(3))
+    r = m.guardar(db, tid, perfil=_perfil_cita(), paquete=_PAQ_CITA, corregir=[("cita_incompleta", "funcion-0")])
+    assert r["status"] == 422 and _hallazgo_cita(r) and m.escrito == []
+    assert not [e for e in m.eventos if e[2].endswith("_corregida")]
+
+
+def test_un_documento_aprobado_sigue_rechazado_aunque_se_corrija_la_cita(db):
+    tid = _listo_cita(db)
+    m = Mundo(arriba=rev(3))
+    m.escribir = lambda *a, **k: {"ok": False, "reason": "aprobado", "status": 409}
+    r = m.guardar(db, tid, perfil=_perfil_cita(), paquete=_PAQ_CITA, corregir=[("cita_incompleta", "funcion-0")])
+    assert r["status"] == 409 and r["reason"] == "documento_aprobado"
+    assert not [e for e in m.eventos if e[2].endswith("_corregida")]

@@ -110,7 +110,7 @@ def srv_parcial():
 
 
 # ------------------------------------------------------------------ datos del proyecto
-def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="3", urs=True):
+def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="3", urs=True, detalles=None):
     """Deja el proyecto listo para redactar: mapa cerrado, levantamiento con `items` funciones «usa», categoria, HLRA y VP."""
     con = _con(s.db_path)
     con.isolation_level = None
@@ -139,7 +139,7 @@ def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimi
                 "VALUES (?, ?, 'MAN-LIMS-001', 'man-lims-001', 'Manual', 'm.pdf', 3, 10, ?, 'adm', 1.0, 'x', 'v', 1.0)",
                 (doc_id, pid, "h" * 64))
             its = [{"id": f"L-{k}", "clave": f"aaaa00000000000{k}", "tipo": "funciones", "nombre": f"Función {k}", "modulo": f"Módulo {k}",
-                    "pagina": k, "paginas": [k], "seccion": f"{k}.1", "detalle": f"Detalle inventado de la función {k}.",
+                    "pagina": k, "paginas": [k], "seccion": f"{k}.1", "detalle": (detalles or {}).get(k, f"Detalle inventado de la función {k}."),
                     "citas": [{"pagina": k, "cita": f"El sistema permite la función {k}."}], "apariciones": []} for k in range(1, items + 1)]
             dep = {"resultado": "depurado", "items": its, "modulos": [], "declaraciones": {}}
             lev = uuid.uuid4().hex

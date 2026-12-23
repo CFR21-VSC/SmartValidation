@@ -217,10 +217,42 @@ def _base_de_actores(it, paquete):
     return _base_de_item(it, paquete) + " " + _af.actores_declarados(og, paquete)
 
 
+def _unidades(paquete):
+    """Las fuentes que un item puede citar: items de manual, grupos de la ficha, la descripcion y (con varios procesos) cada proceso."""
+    from . import redactor_urs_modelo as um
+    out = _af.unidades_de_manual_y_mapa({"documentos": paquete.get("documentos")})
+    ficha = paquete.get("ficha") or {}
+    out += [{"tipo": "ficha", "ref": g, "doc": "", "rotulo": _af.rotulo_de_ficha(g)} for g in ficha if um._valor_ficha(ficha, g) is not None]
+    if paquete.get("descripcion"):
+        out.append({"tipo": "descripcion", "ref": "D", "doc": "", "rotulo": "descripcion"})
+    if paquete.get("calificado"):
+        out += [{"tipo": "proceso", "ref": p["codigo"], "doc": "", "rotulo": "proceso " + p["codigo"] if re.fullmatch(r"[A-Za-z0-9.]{1,12}", str(p["codigo"])) else None}
+                for p in paquete.get("procesos") or [] if isinstance(p, dict) and isinstance(p.get("codigo"), str)]
+    return out
+
+
+def _tipos_citables(fila):
+    """Una brecha solo cita items de manual; el resto, ademas, la ficha y la descripcion (y el proceso si el proyecto tiene varios)."""
+    from . import redactor_hlra_modelo as hm
+    return ("manual",) if fila.get("clase") == "brecha" else hm.TIPOS_ORIGEN_Q
+
+
+def _maximo(_fila):
+    from . import redactor_hlra_modelo as hm
+    return hm.ORIGENES_MAX
+
+
+CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_actores, campos_t=CAMPOS_TEXTO, campos_a=CAMPOS_TEXTO_ACTOR,
+                clases=CLASES_ACTOR, permitidos_de=lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")],
+                tipos_de=_tipos_citables, ya_citados=lambda fila, pq: (), maximo_de=_maximo)
+
+
 def terminos(ctx):
-    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO,
+                                      cita=CITA)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
-            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO_ACTOR, clases=CLASES_ACTOR))
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO_ACTOR, clases=CLASES_ACTOR, cita=CITA)
+            + _af.hallazgos_de_cita(ctx, CITA))
 
 
 CODIGO_ROTULO = "rotulo_de_fuente_distinto"
@@ -358,4 +390,4 @@ DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
     afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, menciones_sin_cita, conclusion_editada, terminos, rotulo_de_fuente, _pv.hlra), completitud=(completitud,),
-    ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))
+    cita=CITA, ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))

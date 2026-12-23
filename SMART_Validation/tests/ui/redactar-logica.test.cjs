@@ -364,7 +364,7 @@ const UI = path.join(RAIZ, 'ui');
   });
   caso('textoHallazgoAutoverificacion: los codigos nuevos de 2.x y de procesos tienen frase propia y sin texto del servidor', () => {
     for (const c of ['termino_sin_fuente', 'control_sin_fuente', 'conclusion_con_juicio', 'estrategia_con_juicio', 'ref_mapa_ambigua', 'ref_mapa_inexistente',
-      'origen_en_punto_abierto', 'carencia_sin_marcar', 'punto_sin_tema_comun', 'mencion_sin_cita', 'proceso_no_incluido_citado', 'transversal_sin_paso_de_proceso', 'paso_de_otro_proceso', 'proceso_sin_requisitos', 'proceso_no_reflejado', 'rotulo_de_fuente_distinto', 'actor_sin_fuente']) {
+      'origen_en_punto_abierto', 'carencia_sin_marcar', 'punto_sin_tema_comun', 'mencion_sin_cita', 'proceso_no_incluido_citado', 'transversal_sin_paso_de_proceso', 'paso_de_otro_proceso', 'proceso_sin_requisitos', 'proceso_no_reflejado', 'rotulo_de_fuente_distinto', 'actor_sin_fuente', 'cita_incompleta']) {
       const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'URS-007' });
       assert.notStrictEqual(t.split(' (')[0], 'una inconsistencia', c);
       assert.ok(t.endsWith('(URS-007)'));
@@ -374,6 +374,11 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'URS-007' }), 'un actor (rol o área) que la fuente que cita no nombra (URS-007)');
     assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'alcance_incluido-3' }), 'un actor (rol o área) que la fuente que cita no nombra (alcance incluido, ítem 3)');
     assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'cosa_rara-3' }), 'un actor (rol o área) que la fuente que cita no nombra (cosa_rara-3)');
+    // cita_incompleta: con corrección calculada por el servidor ofrece corregir; sin ella (candidato ambiguo o no entra en el tope), solo volver y guardar igual
+    assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'cita_incompleta', donde: 'URS-007', correccion: 'agregar MAN 4.2 pag 37' }, true), ['volver', 'guardar_igual', 'corregir']);
+    assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'cita_incompleta', donde: 'URS-007' }, true), ['volver', 'guardar_igual']);
+    assert.strictEqual(L.textoCorreccion({ codigo: 'cita_incompleta', correccion: 'agregar MAN 4.2 pag 37' }), 'Corrección propuesta: agregar MAN 4.2 pag 37.');
+    assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'cita_incompleta', donde: 'URS-007' }), 'un texto cuyo dato (rol, sigla o cifra) está en otra fuente del proyecto y no en la que cita (URS-007)');
     assert.strictEqual(L.CLASES.punto_abierto, 'Punto abierto');
     assert.deepStrictEqual(L.descartesPorMotivo({ punto_sin_dos_fuentes: 1 }).map((x) => x.texto), ['punto abierto con menos de dos fuentes distintas']);
     assert.deepStrictEqual(L.descartesPorMotivo({ juicio_de_aptitud: 1 }).map((x) => x.texto), ['afirmaba viabilidad o aptitud, o recomendaba']);

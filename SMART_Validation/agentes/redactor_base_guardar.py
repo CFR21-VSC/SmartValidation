@@ -161,18 +161,19 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     meta = {}
     if base is None and meta_de is not None:
         meta = meta_de(documentos, pid, usuario, datos_proyecto(db, pid) if datos_proyecto else None, ahora)
-    try:
+    def armar(filas_, base_):
         extra = {"propuesta": t.get("propuesta_doc") or {}} if perfil.usa_propuesta_doc else {}
-        armado = perfil.armar(filas, paquete, inventario=pack["idInventory"], base=base, meta=meta, confirmaciones=t.get("confirmaciones") or {},
-                              **extra)
+        return perfil.armar(filas_, paquete, inventario=pack["idInventory"], base=base_, meta=meta, confirmaciones=t.get("confirmaciones") or {}, **extra)
+    try:
+        armado = armar(filas, base)
     except Exception as e:
         if type(e).__name__ != "ErrorDocumento":
             raise
         return _error(422, "documento_invalido")
     # Autoverificacion obligatoria: el documento armado se recalcula desde si mismo y desde las fuentes; ante cualquier hallazgo no se guarda
     # salvo que la persona haya decidido guardarlo igual sabiendo exactamente cuales eran (nunca en blanco).
-    def verificar(doc):
-        return av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=filas, ids=armado["ids"],
+    def verificar(doc, items=filas):
+        return av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=items, ids=armado["ids"],
                             documentos=documentos, confirmaciones=t.get("confirmaciones") or {},
                             verificado=bool((t.get("versiones") or {}).get("verificador")))
 
@@ -188,17 +189,40 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     hallazgos, fixes = verificar(armado["documento"])
     if hallazgos and corregir:
         pedidas = set(corregir)
-        aplicar = [fixes[(h["codigo"], h["donde"])] for h in hallazgos if clave(h) in pedidas and (h["codigo"], h["donde"]) in fixes]
+
+        def a_aplicar(hs, fx):
+            return [fx[(h["codigo"], h["donde"])] for h in hs if clave(h) in pedidas and (h["codigo"], h["donde"]) in fx]
+
+        def de_documento(fixes_):      # lo que se corrige sobre el documento (las fuentes que se suman se aplican antes, sobre las filas)
+            return [fx for fx in fixes_ if not (fx["aplicar"] and all(p[0] == "origen" for p in fx["aplicar"]))]
+        aplicar = a_aplicar(hallazgos, fixes)
         if aplicar:
-            corregido = av.aplicar_correcciones(armado["documento"], aplicar)
-            antes = hallazgos
-            armado = {**armado, "documento": corregido}
-            hallazgos, fixes = verificar(corregido)
+            antes, items_v, agregados, pedidos_n = hallazgos, filas, 0, len(aplicar)
+            pasos_origen = [p for fx in aplicar for p in fx["aplicar"] if p[0] == "origen"]
+            if pasos_origen:
+                # La fuente que se suma vale solo para armar y verificar: el trabajo guardado (filas, huella de revision) no cambia.
+                items_v = av.aplicar_origenes(filas, pasos_origen, paquete, perfil)
+                agregados = sum(len(f.get("origenes") or []) for f in items_v) - sum(len(f.get("origenes") or []) for f in filas)
+            if agregados:
+                try:
+                    armado = armar(items_v, base)
+                except Exception as e:
+                    if type(e).__name__ != "ErrorDocumento":
+                        raise
+                    return _error(422, "documento_invalido")
+                hallazgos, fixes = verificar(armado["documento"], items_v)
+                aplicar = de_documento(a_aplicar(hallazgos, fixes))        # el resto de las correcciones, sobre el documento rearmado
+            else:
+                aplicar = de_documento(aplicar)
+            if aplicar:
+                armado = {**armado, "documento": av.aplicar_correcciones(armado["documento"], aplicar)}
+                hallazgos, fixes = verificar(armado["documento"], items_v)
             restan = {clave(h) for h in hallazgos}
             quedaron = [h for h in antes if clave(h) not in restan]
-            asientos.append((f"{perfil.agente}_autoverificacion_corregida",
-                             f"Trabajo {tid}: se aplico la correccion propuesta a {len(aplicar)} hallazgo(s) de autoverificacion del {perfil.tipo}"
-                             + (f" ({conteo(quedaron)})" if quedaron else "") + "."))
+            if aplicar or agregados:        # una correccion que no se pudo aplicar no se da por hecha: el hallazgo sigue a la vista
+                asientos.append((f"{perfil.agente}_autoverificacion_corregida",
+                                 f"Trabajo {tid}: se aplico la correccion propuesta a {pedidos_n} hallazgo(s) de autoverificacion del {perfil.tipo}"
+                                 + (f" ({conteo(quedaron)})" if quedaron else "") + (f"; se sumaron {agregados} fuente(s) citada(s)" if agregados else "") + "."))
     aceptada = []
     if hallazgos:
         sin_salida = not isinstance(armado["documento"].get("secciones"), list)     # un documento que no se puede dibujar no se guarda igual

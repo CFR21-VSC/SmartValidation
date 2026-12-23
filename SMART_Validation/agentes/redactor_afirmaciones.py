@@ -2,6 +2,8 @@
 y los hallazgos son codigos cerrados con una referencia (id o seccion), nunca texto del documento ni de las fuentes."""
 import re
 import unicodedata
+from dataclasses import dataclass
+from typing import Callable
 
 
 def texto_de_verificacion(tipo: str) -> str:
@@ -60,16 +62,22 @@ def _raices(t: str) -> set:
     return {w[:4] for w in re.findall(r"[a-z0-9]{4,}", t)}
 
 
-def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
-    """Clases (codigos cerrados: «sigla», «numero», «entre_marcas») de los terminos del texto que no figuran en la base (el texto de las
-    fuentes citadas), comparando sin mayusculas ni acentos. Se ignoran los ids propios (URS-001, P3, PR2), las siglas de los documentos GxP y
-    las palabras de `extra_permitidos` (p. ej. el nombre del sistema). No devuelve ningun fragmento del texto."""
+def _raiz_unidad(u) -> str:
+    """La raiz de una unidad («intentos», «intento» -> «int»): el numero solo cuenta con la misma unidad."""
+    return norm(u)[:3]
+
+
+def _numero_en(b: str, texto_n: str, n: str) -> bool:
+    return bool(re.search(rf"(?<![\d.,]){re.escape(texto_n)}(?![\d])", b) or re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", b.replace(",", ".")))
+
+
+def claves_sin_fuente(texto, base, extra_permitidos=()) -> list:
+    """[(clase, clave)] de los terminos del texto que no figuran en la base: la clase es «sigla», «numero» o «entre_marcas» y la clave es
+    interna (la sigla normalizada, el numero con la raiz de su unidad, lo que va entre marcas): sirve para comparar y buscar en otras
+    fuentes, nunca para mostrar ni auditar."""
     t, b = str(texto or ""), norm(base)
     permitidos = PERMITIDAS | {norm(x) for x in extra_permitidos for x in str(x).split()}
     faltan = []
-
-    def sin(tn: str) -> bool:
-        return tn not in permitidos and not _en(b, tn)
     for m in _RE_SIGLA.finditer(t):
         tok = m.group(0)
         if _RE_ID_PROPIO.match(tok):
@@ -80,13 +88,12 @@ def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
         partes = [p for p in re.split(r"[-/.]", tn) if p]
         if len(partes) > 1 and all(p in permitidos or _en(b, p) for p in partes):
             continue
-        faltan.append("sigla")
+        faltan.append(("sigla", tn))
     for m in _RE_NUMERO.finditer(t):
         n = m.group(1).replace(",", ".")
         palabras = [w for w, v in _PALABRAS_NUMERO.items() if str(v) == n]
-        if not (re.search(rf"(?<![\d.,]){re.escape(m.group(1))}(?![\d])", b) or re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", b.replace(",", "."))
-                or any(_en(b, w) for w in palabras)):
-            faltan.append("numero")
+        if not (_numero_en(b, m.group(1), n) or any(_en(b, w) for w in palabras)):
+            faltan.append(("numero", (n, _raiz_unidad(m.group(2)))))
     for m in _RE_ENTRE_MARCAS.finditer(t):
         original = next(g for g in m.groups() if g).strip()
         c = norm(original)
@@ -99,8 +106,15 @@ def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
         largas_sin_fuente = {r for r in _raices(c) if r not in raices_b}
         solo_cortas = not any(len(w) >= 4 for w in palabras)
         if largas_sin_fuente or (solo_cortas and len(palabras) == 1 and not _en(b, c)):
-            faltan.append("entre_marcas")
+            faltan.append(("entre_marcas", c))
     return faltan
+
+
+def terminos_sin_fuente(texto, base, extra_permitidos=()) -> list:
+    """Clases (codigos cerrados: «sigla», «numero», «entre_marcas») de los terminos del texto que no figuran en la base (el texto de las
+    fuentes citadas), comparando sin mayusculas ni acentos. Se ignoran los ids propios (URS-001, P3, PR2), las siglas de los documentos GxP y
+    las palabras de `extra_permitidos` (p. ej. el nombre del sistema). No devuelve ningun fragmento del texto."""
+    return [clase for clase, _clave in claves_sin_fuente(texto, base, extra_permitidos)]
 
 
 CODIGO_FALLO = "autoverificacion_fallo"       # el mismo codigo con que el motor de autoverificacion avisa que no pudo verificar
@@ -112,7 +126,7 @@ def _donde_de(ctx, it) -> str:
     return str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}-{it.get('orden', 0)}")
 
 
-def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, campos_texto) -> list:
+def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, campos_texto, cita=None) -> list:
     """[(termino_sin_fuente, donde)] de los items del documento (texto y campos de texto) con algun termino ausente de las fuentes que citan.
     `base_de(item, paquete)` da el texto de esas fuentes (cada tipo de documento sabe leer las suyas). `donde` es el id del documento si lo tiene.
     `campos_texto`: los campos de `campos` que ESCRIBE el modelo (cada tipo declara los suyos); lo que calcula el codigo o es una lista
@@ -121,6 +135,11 @@ def hallazgos_de_terminos(ctx, base_de, permitidos_de=lambda paquete: (), *, cam
     paquete = ctx["paquete"]
     for it in ctx["items"] or []:
         if not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        ev = evaluar_cita(ctx, it, cita) if cita is not None else None
+        if ev is not None:      # con el control de cita: lo que otra fuente del proyecto trae pasa a `cita_incompleta`
+            if ev["viejo_t"]:
+                out.append((CODIGO_TERMINO, _donde_de(ctx, it)))
             continue
         piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k in campos_texto]
         try:
@@ -257,7 +276,7 @@ def _proveedor_del_paquete(paquete):
     return True, (f"proveedor {nombre}" if nombre else "")
 
 
-def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
+def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases, cita=None) -> list:
     """[(actor_sin_fuente, donde)]: items de las `clases` (los que afirman algo del sistema o del proceso) con algun actor ausente de las fuentes que
     citan. `base_de(item, paquete)` da esa base (cada tipo la arma con sus fuentes y lo que hereda). Los puntos abiertos y los descartados no se miran."""
     out = []
@@ -270,6 +289,11 @@ def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
         if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in clases or not isinstance(it.get("texto"), str)
                 or es_punto_neutro(it["texto"])):
             continue
+        ev = evaluar_cita(ctx, it, cita) if cita is not None else None
+        if ev is not None:      # con el control de cita: el actor que otra fuente del proyecto nombra pasa a `cita_incompleta`
+            if ev["viejo_a"]:
+                out.append((CODIGO_ACTOR, _donde_de(ctx, it)))
+            continue
         piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k in campos_texto]
         try:
             base = base_de(it, paquete) + " " + sistema
@@ -279,6 +303,220 @@ def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
         if any(actores_sin_fuente(p, base, ignorar) for p in piezas):
             out.append((CODIGO_ACTOR, _donde_de(ctx, it)))
     return out
+
+
+# ── Cita incompleta: el dato (rol, sigla o cifra con unidad) esta en otra fuente del proyecto y no en la que el item cita ──────────
+CODIGO_CITA = "cita_incompleta"
+_RE_ROTULO_SIGLA = re.compile(r"[A-Z0-9][A-Z0-9-]{0,11}")
+_RE_ROTULO_SECCION = re.compile(r"\d{1,3}(?:\.\d{1,3}){0,3}")
+_RE_ROTULO_ID = re.compile(r"[A-Za-z0-9.]{1,12}")
+_RE_ROTULO_FICHA = re.compile(r"[a-z]{1,20}(?:_[a-z]{1,20})?(?:\.\d{1,3})?")
+
+
+@dataclass(frozen=True)
+class Cita:
+    """Lo que un tipo de documento aporta al control de cita incompleta (lo arma cada perfil con sus propias funciones de lectura).
+    `unidades_de(paquete)` -> [{"tipo", "ref", "doc", "rotulo"}]: cada fuente que un item puede citar; `base_t` y `base_a` -> el texto que
+    respalda terminos y actores de un item (`it` con solo `origenes`); `tipos_de(fila)` -> los tipos de origen que ese item puede citar;
+    `ya_citados(fila, paquete)` -> {(tipo, ref)} que el item ya tiene por herencia; `maximo_de(fila)` -> tope de origenes del item."""
+    unidades_de: Callable
+    base_t: Callable
+    base_a: Callable
+    campos_t: frozenset
+    campos_a: frozenset
+    clases: tuple
+    permitidos_de: Callable
+    tipos_de: Callable
+    ya_citados: Callable
+    maximo_de: Callable
+
+
+def _rotulo_manual(d, i):
+    """«MAN 4.2 pag 37»: sigla del documento, seccion y pagina del item, solo si tienen la forma de un codigo (nunca texto libre)."""
+    sigla = str(d.get("sigla") or "")
+    if not _RE_ROTULO_SIGLA.fullmatch(sigla):
+        return None
+    partes = [sigla]
+    sec = str(i.get("seccion") or "")
+    if _RE_ROTULO_SECCION.fullmatch(sec):
+        partes.append(sec)
+    pag = i.get("pagina")
+    if isinstance(pag, int) and not isinstance(pag, bool) and 0 < pag < 10000:
+        partes.append(f"pag {pag}")
+    return " ".join(partes)
+
+
+def rotulo_de_ficha(ref):
+    """«ficha roles usuarios»: el nombre del grupo de la ficha con la forma de una clave del paquete, sin guion bajo."""
+    return "ficha " + ref.replace("_", " ") if isinstance(ref, str) and _RE_ROTULO_FICHA.fullmatch(ref) else None
+
+
+def unidades_de_manual_y_mapa(paquete) -> list:
+    """Las unidades que comparten los perfiles: cada item de manual que se usa y cada paso del mapa."""
+    out = []
+    if not isinstance(paquete, dict):
+        return out
+    for d in paquete.get("documentos") or []:
+        for i in d.get("items") or []:
+            if isinstance(i, dict) and isinstance(i.get("ref"), str) and i.get("decision", "usa") == "usa":
+                out.append({"tipo": "manual", "ref": i["ref"], "doc": str(d.get("documento_id") or d.get("codigo") or ""), "rotulo": _rotulo_manual(d, i)})
+    for p in (paquete.get("mapa") or {}).get("pasos") or []:
+        if isinstance(p, dict) and isinstance(p.get("id"), str):
+            out.append({"tipo": "mapa", "ref": p["id"], "doc": "", "rotulo": "paso " + p["id"] if _RE_ROTULO_ID.fullmatch(p["id"]) else None})
+    return out
+
+
+def _unidades_con_texto(cache, cfg, paquete) -> list:
+    k = ("unidades", id(cfg))
+    if k not in cache:
+        lst = []
+        try:
+            unidades = cfg.unidades_de(paquete)
+        except Exception:      # noqa: BLE001 - sin poder armar las fuentes del proyecto no se propone nada
+            unidades = []
+        for u in unidades:
+            try:
+                falso = {"origenes": [{"tipo": u["tipo"], "ref": u["ref"]}], "campos": {}}
+                lst.append({**u, "tn": norm(cfg.base_t(falso, paquete)), "an": norm(cfg.base_a(falso, paquete))})
+            except Exception:      # noqa: BLE001 - una fuente que no se puede leer no es candidata
+                continue
+        cache[k] = lst
+    return cache[k]
+
+
+def _cubre(clave, u) -> bool:
+    """¿La unidad trae esta clave (rol, sigla o cifra con la misma unidad)? Es el mismo criterio con que se juzga la base citada."""
+    clase, v = clave
+    if clase == "actor":
+        return _RE_ACTOR[v][1].search(u["an"]) is not None
+    tn = u["tn"]
+    if clase == "sigla":
+        partes = [p for p in re.split(r"[-/.]", v) if p]
+        return _en(tn, v) or (len(partes) > 1 and all(p in PERMITIDAS or _en(tn, p) for p in partes))
+    n, raiz = v
+    if any(m.group(1).replace(",", ".") == n and _raiz_unidad(m.group(2)) == raiz for m in _RE_NUMERO.finditer(tn)):
+        return True
+    return any(_raiz_unidad(m.group(1)) == raiz for w, val in _PALABRAS_NUMERO.items() if str(val) == n
+               for m in re.finditer(rf"(?<![a-z0-9]){w}\s+({_UNIDADES})\b", tn))
+
+
+def _contexto_de_actores(paquete):
+    """(texto que se suma a la base de actores: el nombre del sistema y el proveedor declarado, claves que no se juzgan)."""
+    sistema = str((paquete.get("sistema") or {}).get("nombre") or "") if isinstance(paquete, dict) else ""
+    viaja, declarado = _proveedor_del_paquete(paquete)
+    return (sistema + " " + declarado).strip(), () if viaja else ("proveedor",)
+
+
+def _rotulo_de_correccion(elegidas) -> str:
+    """El texto seguro de la correccion («agregar MAN 4.2 pag 37»): solo piezas con forma de codigo; si no hay una sola fuente o el rotulo
+    no es seguro, «agregar N fuentes»."""
+    if len(elegidas) == 1 and elegidas[0].get("rotulo"):
+        return f"agregar {elegidas[0]['rotulo']}"[:40]
+    return f"agregar {len(elegidas)} " + ("fuente" if len(elegidas) == 1 else "fuentes")
+
+
+def analizar_item(it, paquete, cfg, cache) -> dict | None:
+    """Reparte lo que un item agrega y la fuente que cita no trae: {"viejo_t", "viejo_a", "cita", "claves", "fix"}. Cada clave (un rol, una sigla
+    o una cifra con unidad) tiene tres destinos: la trae la fuente citada (nada), no la trae ninguna fuente del proyecto (sigue el hallazgo viejo:
+    `termino_sin_fuente` o `actor_sin_fuente`) o la trae otra fuente (`cita_incompleta`). `fix` es la correccion estructurada
+    {"a", "aplicar": [("origen", fila_id, tipo, ref)]} y solo existe si cada clave de esas tiene una unica fuente candidata, los tipos son
+    validos para el item y entran en el tope. None si el item no se juzga con este control."""
+    if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in cfg.clases or not isinstance(it.get("texto"), str)
+            or es_punto_neutro(it["texto"]) or not isinstance(it.get("origenes") or [], list)):
+        return None
+    sistema, ignorar = _contexto_de_actores(paquete)
+    campos = it.get("campos") or {}
+    piezas_t = [it["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in cfg.campos_t]
+    piezas_a = [it["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in cfg.campos_a]
+    try:
+        base_t, base_a = cfg.base_t(it, paquete), cfg.base_a(it, paquete) + " " + sistema
+    except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item (el control viejo lo senala)
+        return None
+    permitidos = cfg.permitidos_de(paquete)
+    claves, resto_t = [], False
+    for p in piezas_t:
+        for clase, clave in claves_sin_fuente(p, base_t, permitidos):
+            if clase in ("sigla", "numero"):
+                claves.append((clase, clave))
+            else:
+                resto_t = True
+    for p in piezas_a:
+        claves += [("actor", k) for k in actores_sin_fuente(p, base_a, ignorar)]
+    claves = list(dict.fromkeys(claves))
+    res = {"viejo_t": resto_t, "viejo_a": False, "cita": False, "claves": claves, "fix": None}
+    if not claves:
+        return res
+    citados = {(o.get("tipo"), o.get("ref")) for o in it.get("origenes") or [] if isinstance(o, dict)}
+    try:
+        citados |= set(cfg.ya_citados(it, paquete))
+    except Exception:          # noqa: BLE001
+        pass
+    unidades = [u for u in _unidades_con_texto(cache, cfg, paquete) if (u["tipo"], u["ref"]) not in citados]
+    candidatas = {c: [u for u in unidades if _cubre(c, u)] for c in claves}
+    for c, cs in candidatas.items():
+        if cs:
+            res["cita"] = True
+        elif c[0] == "actor":
+            res["viejo_a"] = True
+        else:
+            res["viejo_t"] = True
+    if not res["cita"]:
+        return res
+    docs_citados = {u["doc"] for u in _unidades_con_texto(cache, cfg, paquete) if (u["tipo"], u["ref"]) in citados and u["doc"]}
+    elegidas, ambiguas = [], []
+    for c, cs in candidatas.items():
+        if not cs:
+            continue
+        if len(cs) > 1:
+            cs = [u for u in cs if u["doc"] in docs_citados]       # en varias fuentes: la unica del mismo documento que ya cita
+        if len(cs) == 1:
+            if (cs[0]["tipo"], cs[0]["ref"]) not in {(e["tipo"], e["ref"]) for e in elegidas}:
+                elegidas.append(cs[0])
+        else:
+            ambiguas.append(c)
+    elegidas_claves = {(e["tipo"], e["ref"]) for e in elegidas}
+    if any(not any((u["tipo"], u["ref"]) in elegidas_claves for u in candidatas[c]) for c in ambiguas):
+        return res                                                 # una clave en varias fuentes sin una que desempate: sin correccion
+    try:
+        tipos, maximo = cfg.tipos_de(it), cfg.maximo_de(it)
+    except Exception:          # noqa: BLE001
+        return res
+    propios = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    if (elegidas and isinstance(it.get("id"), str) and all(e["tipo"] in tipos for e in elegidas) and len(propios) + len(elegidas) <= maximo):
+        res["fix"] = {"a": _rotulo_de_correccion(elegidas), "aplicar": [("origen", it["id"], e["tipo"], e["ref"]) for e in elegidas]}
+    return res
+
+
+def evaluar_cita(ctx, it, cfg):
+    """`analizar_item` una sola vez por item y por verificacion (lo comparten los tres controles)."""
+    cache = ctx.setdefault("_cita", {})
+    k = ("item", id(cfg), id(it))
+    if k not in cache:
+        cache[k] = analizar_item(it, ctx["paquete"], cfg, cache)
+    return cache[k]
+
+
+def hallazgos_de_cita(ctx, cfg) -> list:
+    """[(cita_incompleta, donde)]: items cuyo rol, sigla o cifra esta en otra fuente del proyecto y no en la que citan. Si la correccion es
+    inequivoca queda en `ctx["fixes"]` como paso estructurado; si no, el hallazgo solo ofrece volver a editar o guardar igual."""
+    out = []
+    for it in ctx["items"] or []:
+        ev = evaluar_cita(ctx, it, cfg)
+        if ev and ev["cita"]:
+            donde = _donde_de(ctx, it)
+            out.append((CODIGO_CITA, donde))
+            if ev["fix"] and isinstance(ctx.get("fixes"), dict):
+                ctx["fixes"][(CODIGO_CITA, donde)] = ev["fix"]
+    return out
+
+
+def origen_aporta(fila, tipo, ref, paquete, cfg, cache) -> bool:
+    """¿La fuente (tipo, ref) trae alguna de las claves que a la fila le faltan en las fuentes que ya cita?"""
+    ev = analizar_item(fila, paquete, cfg, cache)
+    if not ev:
+        return False
+    u = next((u for u in _unidades_con_texto(cache, cfg, paquete) if u["tipo"] == tipo and u["ref"] == ref), None)
+    return u is not None and any(_cubre(c, u) for c in ev["claves"])
 
 
 # ── Carencia sin marcar: el requisito pide lo contrario de algo que la fuente documenta como ausente ──────────────────────────────

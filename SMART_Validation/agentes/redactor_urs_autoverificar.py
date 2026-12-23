@@ -99,10 +99,36 @@ def _base_de_actores(it, paquete):
     return _base_de_item(it, paquete) + " " + _af.actores_declarados(og, paquete)
 
 
+def _unidades(paquete):
+    """Las fuentes que un requisito puede citar: items de manual, pasos del mapa y grupos de la ficha."""
+    from . import redactor_urs_modelo as um
+    out = _af.unidades_de_manual_y_mapa(paquete)
+    ficha = paquete.get("ficha") or {}
+    out += [{"tipo": "ficha", "ref": g, "doc": "", "rotulo": _af.rotulo_de_ficha(g)} for g in ficha if um._valor_ficha(ficha, g) is not None]
+    return out
+
+
+def _tipos_citables(fila):
+    """La ficha solo se cita en un requisito no funcional (`_motivo_ref` del modelo)."""
+    return ("manual", "mapa", "ficha") if fila.get("clase") == "no_funcional" else ("manual", "mapa")
+
+
+def _maximo(_fila):
+    from . import redactor_urs_modelo as um
+    return um.ORIGENES_MAX
+
+
+CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_actores, campos_t=CAMPOS_TEXTO, campos_a=CAMPOS_TEXTO,
+                clases=("funcional", "no_funcional"), permitidos_de=lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")],
+                tipos_de=_tipos_citables, ya_citados=lambda fila, pq: (), maximo_de=_maximo)
+
+
 def terminos(ctx):
-    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+    return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO,
+                                      cita=CITA)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
-            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "no_funcional")))
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "no_funcional"), cita=CITA)
+            + _af.hallazgos_de_cita(ctx, CITA))
 
 
 def puntos_sin_tema(ctx):
@@ -183,5 +209,5 @@ DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
     afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.urs), completitud=(completitud,),
-    menciones=((r"\bsección (\d+)", T_FUNC),),
+    menciones=((r"\bsección (\d+)", T_FUNC),), cita=CITA,
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))

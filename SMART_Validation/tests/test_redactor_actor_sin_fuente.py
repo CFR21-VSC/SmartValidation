@@ -188,7 +188,10 @@ def test_urs_actor_agregado_da_hallazgo_con_el_id_y_el_de_la_fuente_no():
 
 def test_urs_rol_declarado_en_la_ficha_citada_no_es_hallazgo_y_sin_citar_la_ficha_si():
     assert _urs("El analista registra cada alta de muestra", [{"tipo": "ficha", "ref": "roles_usuarios"}]) == []
-    assert _urs("El analista registra cada alta de muestra", [{"tipo": "manual", "ref": "d1:a"}]) == [(COD, "URS-001")]
+    # el rol esta en la ficha y en el mapa del proyecto, y el item cita otra fuente: ya no es un actor inventado sino una cita incompleta
+    assert _urs("El analista registra cada alta de muestra", [{"tipo": "manual", "ref": "d1:a"}]) == []
+    ctx = {"paquete": tu.PAQUETE, "ids": {"i1": "URS-001"}, "items": [_urs_item("El analista registra cada alta de muestra", [{"tipo": "manual", "ref": "d1:a"}])]}
+    assert ("cita_incompleta", "URS-001") in ua.terminos(ctx)
 
 
 def test_urs_actor_del_mapa_citado_no_es_hallazgo():
