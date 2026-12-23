@@ -56,6 +56,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   proceso_no_incluido_citado: 'una cita a un proceso que no está incluido en este documento', transversal_sin_paso_de_proceso: 'una función de varios procesos que no cita un paso de cada uno',
   paso_de_otro_proceso: 'una cita a un paso de un proceso que no usa esa función', proceso_sin_requisitos: 'un proceso incluido sin ningún requisito',
   proceso_no_reflejado: 'un proceso incluido que no aparece en el documento',
+  rotulo_de_fuente_distinto: 'un texto que llama a una fuente por un tipo de documento (procedimiento, manual…) distinto del que es',
   verif_parcial: 'un ítem aceptado con una parte que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura',
@@ -110,6 +111,7 @@ export function rotuloCorreccion(h) {
 }
 export function textoCorreccion(h) {
   if (!h || !h.correccion) return '';
+  if (h.codigo === 'rotulo_de_fuente_distinto') return 'Se reemplaza el tipo de documento por «' + h.correccion + '», el de la fuente citada.';
   return vuelveALaCalculada(h) ? 'Se reemplaza por la conclusión que arma el sistema con los ítems que quedan.' : 'Corrección propuesta: ' + h.correccion + '.';
 }
 // ¿Cada hallazgo tiene al menos una salida? «Guardar igual» (si es salteable) y «Volver a revisar» siempre; la corrección es extra.
