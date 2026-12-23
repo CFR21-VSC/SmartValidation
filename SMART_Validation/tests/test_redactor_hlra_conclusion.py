@@ -403,3 +403,21 @@ def test_ruta_editada_sin_cambio_de_items_se_guarda_sin_hallazgos(srv):
     r = guardar(srv, pid, tid, n)
     assert r.status_code == 200, r.text
     assert _conclusion_doc(srv, pid)[0][1] == MIO
+
+
+def test_ruta_editar_una_palabra_de_la_conclusion_calculada_se_acepta_aunque_el_conteo_no_este_en_ninguna_fuente(srv):
+    pid, tid = hasta_listo(srv)
+    c = next(f for f in propuesta(srv, pid, tid)["filas"] if f["clase"] == "conclusion")
+    assert "describen 2 funciones críticas" in c["texto"]
+    nuevo = c["texto"].replace("describen", "detallan")
+    assert nuevo != c["texto"]
+    r = decidir(srv, pid, tid, [c["id"]], "editar", texto=nuevo)
+    assert r.status_code == 200, r.text
+    assert next(f for f in propuesta(srv, pid, tid)["filas"] if f["clase"] == "conclusion")["texto"] == nuevo
+
+
+def test_ruta_una_cifra_inventada_en_la_conclusion_editada_sigue_rechazandose(srv):
+    pid, tid = hasta_listo(srv)
+    c = next(f for f in propuesta(srv, pid, tid)["filas"] if f["clase"] == "conclusion")
+    r = decidir(srv, pid, tid, [c["id"]], "editar", texto=c["texto"].replace("describen 2", "describen 9"))
+    assert r.status_code == 400 and r.json()["reason"] == "cifra_sin_origen", r.text

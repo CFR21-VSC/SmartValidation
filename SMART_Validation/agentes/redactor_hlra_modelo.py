@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.35"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.36"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 NOTA_PISO_PROVEEDOR = "Nivel mínimo Media por regla para un desarrollo a medida (GAMP 5): el código subió la propuesta."
@@ -672,7 +672,10 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Misma forma, largo, cifras y ausencia de ids y normas que verificar(): el motivo de descarte o None si el texto vale."""
     clase = item.get("clase")
     largo = LARGO_POR_CLASE.get(clase, LARGO_TEXTO)
-    motivo = _motivo_texto(texto, largo, _base_de_origenes(item["origenes"], paquete), False, _fuente_norma(item["origenes"], paquete))
+    base = _base_de_origenes(item["origenes"], paquete)
+    if clase == "conclusion" and isinstance(item.get("texto_calculado"), str):
+        base += " " + item["texto_calculado"]      # los conteos de funciones, brechas e interfaces los pone el codigo: no estan en los extractos
+    motivo = _motivo_texto(texto, largo, base, False, _fuente_norma(item["origenes"], paquete))
     if motivo is None and clase in ("estrategia", "conclusion") and af.tiene_juicio(texto):
         return af.CODIGO_JUICIO
     if motivo is None and clase in ("estrategia", "conclusion") and any(

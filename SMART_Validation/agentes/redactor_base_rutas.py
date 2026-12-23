@@ -1246,6 +1246,12 @@ class RedactorRutas:
             return 409, {"ok": False, "reason": "faltan_precondiciones", "faltantes": res["faltantes"],
                          "error": "Faltan datos del proyecto para verificar el texto."}
         tanda = next((x for x in t["plan"] if x["id"] == fila["tanda"]), None)
+        der = getattr(perfil, "derivado", None)
+        if der is not None and fila.get("clase") == der.clase:     # el texto que arma el codigo (con sus conteos) es base admitida de lo que edite la persona
+            try:
+                fila = {**fila, "texto_calculado": der.calcular(alm.filas_de(db, t["id"]), res["paquete"])["texto"]}
+            except Exception:
+                pass
         try:
             motivo = perfil.verificar_texto_editado(" ".join(texto.split()) if isinstance(texto, str) else texto, fila, tanda, res["paquete"])
         except (KeyError, StopIteration, TypeError):
