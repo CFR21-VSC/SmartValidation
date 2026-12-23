@@ -47,6 +47,9 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   conclusion_con_juicio: 'una conclusión que afirma viabilidad o aptitud o recomienda algo', estrategia_con_juicio: 'una estrategia que afirma viabilidad o aptitud o recomienda algo',
   ref_mapa_ambigua: 'una cita del mapa sin proceso cuando hay varios procesos', ref_mapa_inexistente: 'una cita a un paso del mapa que no existe',
   mencion_sin_cita: 'un texto que nombra una función o una brecha que no cita entre sus orígenes',
+  conclusion_desactualizada: 'una conclusión editada que no se actualizó después de que cambiaron los ítems que entran al documento',
+  conclusion_cita_inexistente: 'una conclusión editada que cita una función o una brecha que no está en el documento',
+  conclusion_conteo: 'una conclusión editada con una cantidad de funciones, brechas o interfaces que no coincide con el documento',
   punto_sin_tema_comun: 'un punto abierto cuyas fuentes no hablan de lo mismo, así que no se contradicen',
   carencia_sin_marcar: 'un requisito que pide lo que la fuente dice que falta, sin la marca de carencia documentada',
   origen_en_punto_abierto: 'una fuente que un punto abierto da por contradictoria y que además respalda un requisito',
@@ -96,8 +99,17 @@ export function cuerpoDeGuardar(total, { aceptados, corregir } = {}) {
   if (Array.isArray(corregir) && corregir.length) c.corregir = listaDeHallazgos(corregir);
   return c;
 }
+// Las conclusiones editadas que quedaron mal tienen una sola corrección: volver a la que arma el sistema con los ítems que quedan.
+const VUELVEN_A_LA_CALCULADA = Object.freeze(['conclusion_desactualizada', 'conclusion_cita_inexistente', 'conclusion_conteo']);
+export function vuelveALaCalculada(h) {
+  return !!h && typeof h.codigo === 'string' && VUELVEN_A_LA_CALCULADA.includes(h.codigo) && !!h.correccion;
+}
+export function rotuloCorreccion(h) {
+  return vuelveALaCalculada(h) ? 'Volver a la conclusión calculada' : 'Aplicar corrección';
+}
 export function textoCorreccion(h) {
-  return h && h.correccion ? 'Corrección propuesta: ' + h.correccion + '.' : '';
+  if (!h || !h.correccion) return '';
+  return vuelveALaCalculada(h) ? 'Se reemplaza por la conclusión que arma el sistema con los ítems que quedan.' : 'Corrección propuesta: ' + h.correccion + '.';
 }
 // ¿Cada hallazgo tiene al menos una salida? «Guardar igual» (si es salteable) y «Volver a revisar» siempre; la corrección es extra.
 export function salidasDeHallazgo(h, salteable) {

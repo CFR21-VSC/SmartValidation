@@ -55,6 +55,18 @@ const UI = path.join(RAIZ, 'ui');
     assert.ok(!/id_secuencia|total_frs|codigo_raro|<img|hola mundo/.test(m), m);
     assert.ok(/inconsistencia en el FRS armado/.test(L.mensajeDeError('autoverificacion', null, 'FRS')));
   });
+  caso('las conclusiones editadas que quedaron mal ofrecen volver a la calculada, con su rótulo y su frase; el resto sigue como antes', () => {
+    const d = { salteable: true, hallazgos: ['conclusion_desactualizada', 'conclusion_cita_inexistente', 'conclusion_conteo', 'conclusion_con_juicio']
+      .map((c) => ({ codigo: c, donde: 'CONCLUSION', correccion: { a: 'conclusion calculada' } })).concat([{ codigo: 'conclusion_conteo', donde: 'CONCLUSION' }]) };
+    const h = L.hallazgosDeAutoverificacion(d).hallazgos;
+    assert.deepStrictEqual(h.slice(0, 3).map((x) => L.rotuloCorreccion(x)), Array(3).fill('Volver a la conclusión calculada'));
+    assert.strictEqual(L.rotuloCorreccion(h[3]), 'Aplicar corrección');
+    assert.match(L.textoCorreccion(h[0]), /conclusión que arma el sistema con los ítems que quedan/);
+    assert.match(L.textoCorreccion(h[3]), /Corrección propuesta: conclusion calculada\./);
+    assert.strictEqual(L.textoCorreccion(h[4]), '');
+    assert.ok(h.slice(0, 3).every((x) => /conclusión/.test(x.texto) && !/CONCLUSION/.test(x.texto.replace(/\(CONCLUSION\)/, ''))));
+    assert.deepStrictEqual(L.salidasDeHallazgo(h[0], true), ['volver', 'guardar_igual', 'corregir']);
+  });
   caso('hallazgos de la autoverificación: se limpian, cada uno tiene salida y el pedido de «Guardar igual» lleva la lista exacta', () => {
     const d = { reason: 'autoverificacion', salteable: true, hallazgos: [{ codigo: 'total_frs', donde: '3', correccion: { a: '12' } },
       { codigo: 'id_secuencia', donde: 'FRS-004' }, { codigo: '<img>', donde: 'x' }, { codigo: 'iro_nivel', donde: 'texto libre', correccion: { a: '<script>' } }, null] };
