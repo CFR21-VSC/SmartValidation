@@ -64,6 +64,26 @@ def _extract_urs_rows(urs_doc: dict) -> list[dict]:
     return rows
 
 
+def exclusiones_de_ra(ra_doc: dict) -> set[str]:
+    """Ids URS (primera columna) de las tablas del RA marcadas `exclusionesRiesgo: true`: requisitos en alcance que el
+    RA excluye del analisis con motivo escrito. Nunca lanza: un documento mal formado da un conjunto vacio."""
+    try:
+        salida: set[str] = set()
+        for sec in (ra_doc or {}).get('secciones') or []:
+            if not isinstance(sec, dict) or sec.get('tipo') != 'tabla' or sec.get('exclusionesRiesgo') is not True:
+                continue
+            for fila in sec.get('filas') or []:
+                celda = fila[0] if isinstance(fila, (list, tuple)) and fila else (fila.get('urs') if isinstance(fila, dict) else None)
+                if isinstance(celda, dict):
+                    celda = celda.get('text')
+                i = ident.identificar(celda) if isinstance(celda, str) else None
+                if i and i.familia in ident.FAMILIAS_URS:
+                    salida.add(i.canonico)
+        return salida
+    except Exception:
+        return set()
+
+
 def _extract_urs_ids(urs_doc: dict) -> list[str]:
     return [r['ursId'] for r in _extract_urs_rows(urs_doc)]
 
@@ -340,6 +360,17 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     for ra_id, data in ra_risks.items():
         for u in data['ursIds']:
             urs_to_ra.setdefault(u, []).append(ra_id)
+
+    # Requisito en alcance sin riesgo en el RA ni exclusion con motivo (solo si hay un RA que traza requisitos).
+    if ra_docs and any(d['ursIds'] for d in ra_risks.values()):
+        excluidos_ra = {u for d in ra_docs for u in exclusiones_de_ra(d)}
+        for u in sorted(all_urs_ids):
+            if u not in urs_to_ra and u not in excluidos_ra:
+                coherence.append(CoherenceIssue(
+                    docType='RA',
+                    issue=f'{u}: requisito en alcance sin riesgo en el RA ni exclusión con motivo.',
+                    severity='MENOR' if _es_nf(u) else 'MAYOR',
+                ))
 
     # ── Gap 1: URS sin ningún TC ──────────────────────────────────────────
     # URS-NF (no funcionales) normalmente se verifican por auditoría de

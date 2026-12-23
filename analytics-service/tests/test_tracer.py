@@ -71,7 +71,7 @@ def test_estado_riesgo_critico_sin_mitigar_es_gaps_found():
 def test_estado_todo_cubierto_es_ok():
     docs = _basico(['URS-001', 'URS-002'],
                    [tc('TC-OQ-001', ['URS-001', 'URS-002'], 'RA-001')],
-                   riesgos=[('RA-001', 'URS-001', 1, 1, 1)])
+                   riesgos=[('RA-001', 'URS-001, URS-002', 1, 1, 1)])
     r = tracer.analyze(docs, None)
     assert r['gaps'] == [] and r['coherence'] == []
     assert r['status'] == 'OK'
@@ -157,3 +157,56 @@ def test_riesgo_con_texto_en_sps_no_tumba_el_analisis():
     r = tracer.analyze(docs, None)
     assert [b['tipo'] for b in r['blocking']] == ['riesgo_fuera_de_escala']
     assert 'RA-001' in r['blocking'][0]['valor'] and 'Alta' in r['blocking'][0]['valor']
+
+
+# ── T1: requisito en alcance sin riesgo en el RA ─────────────────────────────
+
+def _avisos_sin_riesgo(docs):
+    r = tracer.analyze(docs, None)
+    return [c for c in r['coherence'] if c.docType == 'RA' and 'sin riesgo' in c.issue]
+
+
+def _ra_con_exclusiones(riesgos, exclusiones):
+    doc = ra_doc(riesgos)
+    doc['secciones'].append({'tipo': 'tabla', 'exclusionesRiesgo': True,
+                             'columnas': ['URS', 'Motivo'], 'filas': [[u, m] for (u, m) in exclusiones]})
+    return doc
+
+
+def test_urs_sin_riesgo_avisa_mayor():
+    docs = _basico(['URS-001', 'URS-002'], [], riesgos=[('RA-001', 'URS-001', 2, 2, 2)])
+    avisos = _avisos_sin_riesgo(docs)
+    assert len(avisos) == 1 and 'URS-002' in avisos[0].issue and avisos[0].severity == 'MAYOR'
+
+
+def test_urs_nf_sin_riesgo_es_menor():
+    docs = _basico(['URS-001', 'URS-NF-001'], [], riesgos=[('RA-001', 'URS-001', 2, 2, 2)])
+    avisos = _avisos_sin_riesgo(docs)
+    assert len(avisos) == 1 and 'URS-NF-001' in avisos[0].issue and avisos[0].severity == 'MENOR'
+
+
+def test_exclusion_con_motivo_no_avisa():
+    docs = _basico(['URS-001', 'URS-002'], [])
+    docs['ra'] = _ra_con_exclusiones([('RA-001', 'URS-001', 2, 2, 2)], [('URS-002', 'Sin impacto en el producto.')])
+    assert _avisos_sin_riesgo(docs) == []
+    assert tracer.exclusiones_de_ra(docs['ra']) == {'URS-002'}
+
+
+def test_exclusiones_de_ra_nunca_lanza():
+    assert tracer.exclusiones_de_ra(None) == set()
+    assert tracer.exclusiones_de_ra({'secciones': 'x'}) == set()
+    assert tracer.exclusiones_de_ra({'secciones': [{'tipo': 'tabla', 'exclusionesRiesgo': True, 'filas': 5}]}) == set()
+
+
+def test_fuera_de_alcance_no_avisa():
+    urs = urs_doc(['URS-001', 'URS-002'])
+    urs['secciones'].append({'tipo': 'tabla', 'alcanceRequisitos': 'fuera-del-alcance',
+                             'columnas': ['URS-ID', 'Fuente', 'El sistema DEBERÁ...', 'Tipo', 'Criticidad'],
+                             'filas': [['URS-003', 'SOP-PRUEBA 1.1', 'Requisito fuera', 'M', 'BAJA']]})
+    docs = {'urs': urs, 'ra': ra_doc([('RA-001', 'URS-001', 2, 2, 2)])}
+    avisos = _avisos_sin_riesgo(docs)
+    assert len(avisos) == 1 and 'URS-002' in avisos[0].issue and 'URS-003' not in avisos[0].issue
+
+
+def test_sin_ra_no_avisa():
+    assert _avisos_sin_riesgo(_basico(['URS-001', 'URS-002'], [])) == []

@@ -343,6 +343,12 @@ def build_coherence_pack(
         ra_riesgos.update(_riesgos_ra(d))
     ra_fuera = alc.riesgos_fuera_de_alcance(ra_riesgos, fuera_alcance)
     ra_without_tc  = [r for r in all_ra_ids  if r not in ra_with_tc and r not in ra_fuera]
+    # Requisitos en alcance que ningun riesgo traza ni el RA excluye con motivo.
+    from .tracer import exclusiones_de_ra as _exclusiones_ra
+    urs_con_riesgo = {u for d in ra_riesgos.values() for u in d['ursIds']}
+    urs_excluidos_ra = {u for d in grupos.get('ra', []) for u in _exclusiones_ra(d)}
+    urs_without_ra = [u for u in all_urs_ids
+                      if u not in urs_con_riesgo and u not in urs_excluidos_ra and u not in fuera_alcance]
 
     # 4. Detectar referencias cruzadas inválidas en TCs existentes
     reference_errors: list[dict] = []
@@ -446,6 +452,7 @@ def build_coherence_pack(
             'ursOutOfScope': fuera_alcance,
             'ursWithPQ':    sorted(urs_with_pq),
             'ursWithoutPQ': urs_without_pq,
+            'ursWithoutRa': urs_without_ra,
             'raWithTc':     sorted(ra_with_tc),
             'raWithoutTc':  ra_without_tc,
             'raOutOfScope': ra_fuera,

@@ -230,3 +230,19 @@ def test_saltos_de_numeracion_siguen_como_antes():
     p = _pack({'URS': urs_doc(['URS-001', 'URS-003'])})
     assert p['isClean'] is False and p['blockingIssues'] == []
     assert p['sequenceGaps'][0]['missing'] == ['URS-002']
+
+
+def test_pack_urs_without_ra():
+    ra = ra_doc([('RA-001', 'URS-001', 2, 2, 2)])
+    ra['secciones'].append({'tipo': 'tabla', 'exclusionesRiesgo': True, 'columnas': ['URS', 'Motivo'],
+                            'filas': [['URS-003', 'Sin impacto en el producto.']]})
+    docs = {'URS': urs_doc(['URS-001', 'URS-002', 'URS-003']), 'RA': ra}
+    assert _pack(docs)['coverage']['ursWithoutRa'] == ['URS-002']
+    assert _pack({'URS': urs_doc(['URS-001'])})['coverage']['ursWithoutRa'] == ['URS-001']
+
+
+def test_skill_no_dice_rr_6():
+    import pathlib
+    md = (pathlib.Path(__file__).resolve().parents[2] / 'SMART_Validation' / 'claude-desktop-skills' / 'ra-generator.md').read_text(encoding='utf-8')
+    assert 'RR ≤ 6' not in md and 'RR = 6' not in md
+    assert 'exclusionesRiesgo' in md and 'Pres' in md and 'Dres' in md and 'mitigacion' in md
