@@ -1,0 +1,345 @@
+"""Redactor del RA, T9: armado del documento por codigo. Funcion pura sobre lo aceptado por la persona.
+
+El modelo solo aporto el peligro, el control y la mitigacion de cada riesgo; aca el codigo numera `RA-NNN` desde el inventario del pack (de a
+uno, sin saltos ni choques), calcula el nivel y el residual con `redactor_ra_calculo` (una mitigacion que la persona no acepto no baja nada y
+no se escribe), arma las filas que leen el renderer (templates/ra.js), el validador y el motor, y calcula los totales y la conclusion. La tabla
+de exclusiones lleva el numero de fila en la primera celda (nunca el id del URS: el RA no define ids URS) y solo las exclusiones con motivo
+escrito: un marcador sin editar no es una exclusion. El documento no lleva ninguna leyenda sobre IA ni sobre revision humana. Los errores
+llevan un codigo cerrado y nunca repiten texto de los riesgos.
+"""
+import copy
+import re
+
+from . import redactor_base_autoverificar as ab, redactor_frs_documento as fdoc, redactor_frs_urs as fu_urs, redactor_ra_calculo as ca
+from . import redactor_ra_modelo as rm, redactor_ra_tandas as tr
+from .redactor_urs_documento import _lista_texto
+
+RAZONES = ("modo_no_soportado", "sin_items", "item_invalido")
+SEPARADOR_URS = " | "
+TITULO_FMEA = "MATRIZ DE RIESGOS FMEA"
+TITULO_EXCLUSIONES = "REQUISITOS SIN RIESGO FUNCIONAL"
+TITULO_RESUMEN = "RESUMEN DE RESULTADOS"
+TITULO_ACEPTACION = "ACEPTACIÓN FORMAL DEL RIESGO RESIDUAL"
+TEXTO_INFRAESTRUCTURA = "Riesgos de infraestructura: se evalúan en el IRA."
+NOTA_SEVERIDAD = "LA SEVERIDAD NO PUEDE DISMINUIRSE CON MITIGACIÓN, YA QUE ES INHERENTE AL PELIGRO ASOCIADO Y NO ES POSIBLE DE MITIGAR."
+MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
+RR_ACEPTABLE = 8
+_MESES = fdoc._MESES
+_CLAVES_PAQUETE = fdoc._CLAVES_PAQUETE
+_RE_NUM_ID = re.compile(r"RA-(\d{3,4})", re.ASCII)
+_RANGOS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
+_ESCALA_S = (("Muy baja", "Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP."),
+             ("Baja", "Impacto indirecto en el proceso GxP; el resultado auditable queda comprometido parcialmente."),
+             ("Media", "Impacto directo en la validez del reporte, la integridad de datos o una categorización incorrecta, corregible antes de afectar al producto."),
+             ("Alta", "Impacto directo en la calidad del producto o en registros GxP críticos: datos alterados o perdidos pero recuperables, o una decisión "
+                      "de calidad basada en un resultado incorrecto."),
+             ("Muy alta", "Impacto directo en la seguridad del paciente, o pérdida o alteración no recuperable de datos GxP críticos."))
+_ESCALA_P = (("Baja", "El fallo es improbable bajo uso normal."), ("Media", "El fallo puede ocurrir ocasionalmente."),
+             ("Alta", "El fallo es probable o ha ocurrido en sistemas similares."))
+_ESCALA_D = (("Alta detección", "El fallo es obvio e inmediatamente visible para el usuario."),
+             ("Media detección", "El fallo puede pasar desapercibido en algunos casos."),
+             ("Baja detección", "El fallo puede no detectarse hasta impactar un proceso GxP downstream."))
+_ACCION_NIVEL = {"BAJO": "Aceptable. Monitoreo estándar.", "MEDIO": "Mitigación obligatoria. TC dedicado en OQ.",
+                 "ALTO": "Requiere control compensatorio documentado."}
+
+
+class ErrorDocumento(ValueError):
+    """`razon` es un codigo cerrado; el mensaje nunca repite texto de los riesgos ni de las fuentes."""
+
+    def __init__(self, razon: str):
+        super().__init__(razon)
+        self.razon = razon
+
+
+# ── Validacion de la entrada ─────────────────────────────────────────────────
+
+def _entero(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _validar(items: list, urs: dict) -> None:
+    en_alcance = fu_urs.por_id(urs)
+    vistos = set()
+    for i in items:
+        if (not isinstance(i, dict) or not isinstance(i.get("id"), str) or i["id"] in vistos or i.get("clase") not in rm.CLASES
+                or not isinstance(i.get("grupo"), str) or not isinstance(i.get("texto"), str) or not i["texto"].strip()
+                or not isinstance(i.get("origenes"), list) or not rm.campos_ok(i.get("campos"))
+                or not isinstance(i.get("confirmado") if i.get("confirmado") is not None else {}, dict)
+                or any(u not in en_alcance for u in i["campos"]["urs"])):
+            raise ErrorDocumento("item_invalido")
+        vistos.add(i["id"])
+        if i["clase"] == "riesgo":
+            v = ca.valores(i)
+            if any(not _entero(v[k]) or not _RANGOS[k][0] <= v[k] <= _RANGOS[k][1] for k in _RANGOS):
+                raise ErrorDocumento("item_invalido")
+
+
+# ── Numeracion ───────────────────────────────────────────────────────────────
+
+def _numero(inventario) -> int:
+    siguiente = ((inventario or {}).get("RA") or {}).get("nextId") if isinstance(inventario, dict) else None
+    m = _RE_NUM_ID.fullmatch(siguiente if isinstance(siguiente, str) else "")
+    if m is None:
+        raise ErrorDocumento("item_invalido")
+    return int(m.group(1))
+
+
+def _orden(items: list, urs=None) -> list:
+    """Por grupo (en el orden del URS; un grupo que el URS no conoce, despues y por aparicion) y, dentro, por tanda y orden. Las tandas de
+    repesca (R..) quedan con su grupo, despues de las de la pasada original."""
+    pos = {id(it): k for k, it in enumerate(items)}
+
+    def clave(it):
+        t = it.get("tanda")
+        return (str(t).startswith("R"), fdoc._clave_tanda(t), it.get("orden") if _entero(it.get("orden")) else 0, pos[id(it)])
+    rango = dict(fdoc._rango_de_grupos(urs)) if isinstance(urs, dict) else {}
+    for it in sorted(items, key=clave):
+        rango.setdefault(it["grupo"], len(rango))
+    return sorted(items, key=lambda it: (rango[it["grupo"]],) + clave(it))
+
+
+def numerar(items: list, inventario: dict, *, urs=None, ocupados=()) -> dict:
+    """{item_id: «RA-0NN»} de los riesgos vivos, desde nextId de a 1 y sin chocar con `existing` ni con `ocupados`. Las exclusiones no llevan id."""
+    ocupados = set(ocupados or ()) | set(((inventario or {}).get("RA") or {}).get("existing") or [])
+    n = _numero(inventario)
+    ids = {}
+    for it in _orden([i for i in items if i.get("clase") == "riesgo" and i.get("estado") != "descartado"], urs):
+        while f"RA-{n:03d}" in ocupados:
+            n += 1
+        ids[it["id"]] = f"RA-{n:03d}"
+        ocupados.add(ids[it["id"]])
+        n += 1
+    return ids
+
+
+# ── Filas ────────────────────────────────────────────────────────────────────
+
+def _fuente(item: dict, paquete: dict) -> str:
+    """«MAN-X-001 v1 §4.2 pág. 3 | FRS-001»: la columna de fuentes de siempre y los FRS citados; solo origenes que existen."""
+    from . import redactor_perfil_frs as perfil          # el perfil importa el armador del FRS: import local, como en el FRS
+    vivos = [o for o in item.get("origenes") or [] if isinstance(o, dict) and ca._existe(o, paquete)]
+    columna = perfil.columna_fuente([o for o in vivos if o["tipo"] != "frs"], paquete)
+    partes = ([columna] if columna else []) + [o["ref"] for o in vivos if o["tipo"] == "frs" and o["ref"] not in (columna or "")]
+    return " | ".join(partes)
+
+
+def _control(item: dict, paquete: dict) -> str:
+    """El control existente solo se escribe si esta citado (texto y una fuente que existe); con su fuente al final."""
+    if not ca.control_citado(item, paquete):
+        return ""
+    fuente = _fuente(item, paquete)
+    return ca._vigente(item, "control") + (f" (fuente: {fuente})" if fuente else "")
+
+
+def _fila(item: dict, ident: str, paquete: dict, urs: dict) -> dict:
+    v, c = ca.valores(item), ca.calcular(item, paquete)
+    fila = {"id": ident, "urs": SEPARADOR_URS.join(fdoc._ordenar_urs(item["campos"]["urs"], urs)), "peligro": item["texto"].strip(),
+            "S": v["S"], "P": v["P"], "D": v["D"], "control": _control(item, paquete), "RR": c["RR"], "Pres": c["Pres"], "Dres": c["Dres"]}
+    if ca.mitigacion_aceptada(item):
+        fila["mitigacion"] = ca._vigente(item, "mitigacion")
+    return fila
+
+
+def _letra(n: int) -> str:
+    return chr(ord("A") + n) if n < 26 else str(n + 1)
+
+
+def _modulos(riesgos: list, ids: dict) -> list:
+    """[(grupo, [items])] en el orden de los ids (los grupos son contiguos por construccion)."""
+    por_grupo = {}
+    for it in sorted(riesgos, key=lambda i: ids[i["id"]]):
+        por_grupo.setdefault(it["grupo"].strip() or "Otras funciones", []).append(it)
+    return list(por_grupo.items())
+
+
+def _filas_fmea(modulos: list, ids: dict, paquete: dict, urs: dict) -> list:
+    filas = []
+    for k, (grupo, items) in enumerate(modulos):
+        cubiertos = fdoc._ordenar_urs([u for it in items for u in it["campos"]["urs"]], urs)
+        filas.append({"subheader": f"MÓDULO {_letra(k)} — {grupo} ({fdoc._rangos_urs(cubiertos)})"})
+        filas += [_fila(it, ids[it["id"]], paquete, urs) for it in items]
+    return filas
+
+
+def _exclusiones(items: list, urs: dict) -> list:
+    """Las exclusiones vivas con motivo escrito, con el numero de fila en la primera celda; un marcador sin editar no entra."""
+    escritas = [i for i in items if i["clase"] == "exclusion" and i.get("estado") != "descartado" and tr._exclusion_escrita(i)]
+    return [[str(n), SEPARADOR_URS.join(fdoc._ordenar_urs(i["campos"]["urs"], urs)), " ".join(i["texto"].split())] for n, i in enumerate(escritas, 1)]
+
+
+# ── Secciones ────────────────────────────────────────────────────────────────
+
+def _escalas() -> dict:
+    niveles = [{"rango": f"{lo}-{hi}", "nivel": nombre, "accion": _ACCION_NIVEL[nombre]} for nombre, lo, hi in ab.riesgo().ESCALAS["v2"]["niveles"]]
+    return {"tipo": "escalas-fmea",
+            "escalaS": [{"valor": n, "nivel": a, "descripcion": b} for n, (a, b) in enumerate(_ESCALA_S, 1)],
+            "escalaP": [{"valor": n, "nivel": a, "descripcion": b} for n, (a, b) in enumerate(_ESCALA_P, 1)],
+            "escalaD": [{"valor": n, "nivel": a, "descripcion": b} for n, (a, b) in enumerate(_ESCALA_D, 1)],
+            "niveles": niveles,
+            "nota": "Un riesgo con S = 5 nunca queda en BAJO (como mínimo MEDIO). Objetivo de mitigación: todos los riesgos con RI ALTO (≥20) deberán "
+                    "reducirse a RR MEDIO o BAJO. La SEVERIDAD nunca se reduce con mitigación: es propiedad inherente del peligro."}
+
+
+def _centro(texto, negrita=False, relleno=None) -> dict:
+    celda = {"text": str(texto), "alignment": "center"}
+    if negrita:
+        celda["bold"] = True
+    if relleno:
+        celda["fillColor"] = relleno
+    return celda
+
+
+def _resumen(modulos: list, calculos: dict) -> list:
+    filas, total = [], [0, 0, 0, 0]
+    for k, (grupo, items) in enumerate(modulos):
+        cuenta = [len(items), sum(1 for i in items if calculos[i["id"]]["nivel"] == "ALTO"), sum(1 for i in items if calculos[i["id"]]["nivel"] == "MEDIO"),
+                  sum(1 for i in items if calculos[i["id"]]["nivel_residual"] == "ALTO")]
+        total = [a + b for a, b in zip(total, cuenta)]
+        filas.append([f"{_letra(k)} — {grupo}"] + [_centro(c) for c in cuenta])
+    filas.append([{"text": "TOTAL", "bold": True, "fillColor": "#EAF1F8"}] + [_centro(c, True, "#EAF1F8") for c in total])
+    return filas
+
+
+def _listar(ids: list) -> str:
+    return _lista_texto(ids[:20]) + (f" y {len(ids) - 20} más" if len(ids) > 20 else "")
+
+
+def _conclusion(n: int, ri_alto: int, pendientes: list) -> list:
+    p1 = ("Ningún riesgo presenta RI ALTO antes de los controles." if not ri_alto
+          else f"{ri_alto} de los {n} riesgos presentan RI ALTO antes de los controles y se tratan con los controles y las mitigaciones de este documento.")
+    p2 = ("Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas." if not pendientes
+          else f"{len(pendientes)} de los {n} riesgos quedan con RR MEDIO o ALTO tras los controles citados y las mitigaciones aceptadas: "
+               f"{_listar(pendientes)}.")
+    return [p1, p2]
+
+
+def _aceptacion(n: int, pendientes: list, exclusiones: int) -> dict:
+    if pendientes:
+        conclusion = (f"El criterio de aceptación del riesgo residual es BAJO (RR ≤ {RR_ACEPTABLE}). Tras los controles citados y las mitigaciones "
+                      f"aceptadas, {len(pendientes)} de los {n} peligros identificados quedan con riesgo residual MEDIO o ALTO. Se concluye que:")
+        primero = f"Los riesgos {_listar(pendientes)} quedan con riesgo residual MEDIO o ALTO y se aceptan, o no, de forma individual y fundada."
+    else:
+        conclusion = (f"En base al análisis realizado, el riesgo residual de los {n} peligros identificados es BAJO (RR ≤ {RR_ACEPTABLE}) tras los controles "
+                      "citados y las mitigaciones aceptadas. Se concluye que:")
+        primero = f"Ningún riesgo identificado supera RR = {RR_ACEPTABLE} (BAJO) tras mitigación."
+    items = [primero, f"Los {n} riesgos identificados se trazan a casos de prueba de la calificación según su nivel."]
+    if exclusiones:
+        items.append(f"{exclusiones} requisito(s) sin riesgo funcional tienen su motivo escrito en este documento.")
+    return {"tipo": "aceptacion-riesgo-residual", "titulo": TITULO_ACEPTACION, "conclusion": conclusion, "items": items, "firmas": [],
+            "rolesPlaceholder": ["Process Owner", "Gerente QA"]}
+
+
+def _documentos_citados(riesgos: list, paquete: dict) -> list:
+    refs, docs = set(), set()
+    for i in riesgos:
+        refs |= {o["ref"] for o in i["origenes"] if o.get("tipo") == "manual"}
+        h = rm.origenes_heredados(i, paquete)
+        refs |= {o["ref"] for o in h["refs"] if o["tipo"] == "manual"}
+        docs |= set(h["documentos"])
+    return [d for d in paquete.get("documentos") or [] if d.get("documento_id") in docs or any(x["ref"] in refs for x in d["items"])]
+
+
+def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones: list, calculos: dict, modulos: list) -> list:
+    urs = paquete["urs"]
+    codigo_urs = f"{urs['codigo']} v{urs['version']}".strip()
+    grupos = [g for g, _ in modulos]
+    fuera = urs.get("fuera_de_alcance") or []
+    pendientes = [ids[i["id"]] for i in sorted(riesgos, key=lambda x: ids[x["id"]]) if calculos[i["id"]]["nivel_residual"] != "BAJO"]
+    ri_alto = sum(1 for i in riesgos if calculos[i["id"]]["nivel"] == "ALTO")
+    incluido = [f"Módulos del sistema: {_lista_texto(grupos)}." if grupos else "Funcionalidad descrita en el URS del sistema.",
+                f"{len(riesgos)} modo(s) de falla de las funciones del sistema, evaluados con FMEA y trazados a los requisitos de usuario (URS)."]
+    excluido = [TEXTO_INFRAESTRUCTURA]
+    if fuera:
+        excluido.append(f"{len(fuera)} requisito(s) de usuario fuera del alcance del URS de referencia ({fdoc._rangos_urs(fuera)}).")
+    if exclusiones:
+        excluido.append(f"{len(exclusiones)} requisito(s) en alcance sin riesgo funcional, con su motivo en la sección «{TITULO_EXCLUSIONES}».")
+    secs = [
+        {"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [
+            {"texto": f"El presente documento identifica y evalúa los riesgos operativos de {nombre} mediante el análisis de modos de falla y sus efectos "
+                      "(FMEA), conforme a ICH Q9 (R1) y GAMP 5. Cada riesgo está vinculado a uno o más requerimientos de usuario (URS) de origen, de modo "
+                      "que la trazabilidad es bidireccional."},
+            {"texto": "Los controles que se citan son los del sistema, descritos en los documentos fuente del proyecto, o las mitigaciones aceptadas en este "
+                      "documento. Un control que ninguna fuente respalda no reduce el riesgo."}]},
+        {"tipo": "lista-incluido-excluido", "titulo": "ALCANCE", "subIncluido": "2.1 Incluido", "incluido": incluido,
+         "subExcluido": "2.2 Excluido", "excluido": excluido},
+        {"tipo": "texto", "titulo": "METODOLOGÍA FMEA", "bloques": [
+            {"texto": "Para cada función se identifican los modos de falla, se evalúan la severidad (S), la probabilidad (P) y la detectabilidad (D) iniciales, "
+                      "se citan los controles existentes y las mitigaciones, y se recalcula el riesgo residual (RR). El riesgo inicial es RI = S × P × D y el "
+                      "residual RR = S × P residual × D residual."},
+            {"texto": "La severidad es inherente al peligro y no se reduce con mitigación. La probabilidad y la detectabilidad residuales solo bajan con un "
+                      "control existente citado en las fuentes o con una mitigación aceptada."}]},
+        {"tipo": "subseccion", "titulo": "3.1 Escalas de puntuación"},
+        _escalas(),
+        {"tipo": "tabla-fmea", "titulo": TITULO_FMEA,
+         "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P y D representan severidad, probabilidad y detectabilidad en estado inicial. "
+                  "RR es el riesgo residual tras los controles citados y las mitigaciones aceptadas; la línea «P res. · D res.» bajo el RR muestra la "
+                  "probabilidad y la detectabilidad residuales.",
+         "filas": _filas_fmea(modulos, ids, paquete, urs), "notaInferior": NOTA_SEVERIDAD}]
+    if exclusiones:
+        secs.append({"tipo": "tabla", "titulo": TITULO_EXCLUSIONES, "exclusionesRiesgo": True, "columnas": ["N.º", "URS", "Motivo"], "widths": [35, 90, 330],
+                     "intro": "Requisitos de usuario en alcance que no generan un riesgo funcional, con el motivo escrito de cada uno.", "filas": exclusiones})
+    secs += [
+        {"tipo": "tabla", "titulo": TITULO_RESUMEN,
+         "intro": "La siguiente tabla muestra, por módulo, los riesgos evaluados, los que tienen RI ALTO o MEDIO antes de los controles y los que quedan "
+                  "con RR ALTO tras ellos.",
+         "columnas": ["Módulo", "Riesgos evaluados", "RI ALTO (≥20)", "RI MEDIO (9-18)", "RR ALTO"], "widths": [165, 80, 70, 80, 60],
+         "filas": _resumen(modulos, calculos)},
+        {"tipo": "caja-conclusion", "parrafos": _conclusion(len(riesgos), ri_alto, pendientes)},
+        _aceptacion(len(riesgos), pendientes, len(exclusiones))]
+    referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
+    if (paquete.get("frs") or {}).get("existe"):
+        referencias.append(["FRS del paquete de validación", "Especificación de Requerimientos Funcionales"])
+    if (paquete.get("hlra") or {}).get("existe"):
+        referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
+    referencias += [[d["codigo"] + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
+                    for d in _documentos_citados(riesgos, paquete)]
+    referencias += [["ICH Q9(R1)", "Quality Risk Management"], ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],
+                    ["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
+                    ["EU GMP Annex 11", "Computerised Systems"]]
+    secs.append({"tipo": "tabla", "titulo": "REFERENCIAS", "columnas": ["Código / Referencia", "Título"], "widths": [180, 275], "filas": referencias})
+    return secs
+
+
+def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict, confirmaciones=None) -> dict:
+    """{"documento", "ids": {item_id: «RA-0NN»}}. `items`: los riesgos y las exclusiones aceptados o editados (canonicos, con id de fila). Sin
+    `base`: esta version no agrega a un RA existente. Un item descartado no entra. `confirmaciones` se acepta por simetria con los otros
+    redactores: lo confirmado viaja en cada item. No muta ninguna entrada."""
+    if base is not None:
+        raise ErrorDocumento("modo_no_soportado")
+    items = [i for i in copy.deepcopy(list(items or [])) if not (isinstance(i, dict) and i.get("estado") == "descartado")]
+    urs = paquete["urs"]
+    _validar(items, urs)
+    riesgos = [i for i in items if i["clase"] == "riesgo"]
+    if not riesgos:
+        raise ErrorDocumento("sin_items")
+    ids = numerar(riesgos, inventario, urs=urs)
+    modulos = _modulos(riesgos, ids)
+    calculos = {i["id"]: ca.calcular(i, paquete) for i in riesgos}
+    exclusiones = _exclusiones(items, urs)
+    pkg = {"code": "", "systemName": "", "systemVersion": "", "systemSubtitle": "", "client": "", "qmsLabel": "Sistema de Gestión de Calidad GxP",
+           "year": None}
+    pkg.update(meta.get("package") or {})
+    nombre = pkg.get("systemName") or (paquete.get("sistema") or {}).get("nombre") or "el sistema"
+    hay_frs = bool((paquete.get("frs") or {}).get("existe"))
+    doc = {
+        "schemaVersion": "1.0", "type": "RA", "package": pkg,
+        "document": {"code": meta["codigo"], "titleEs": "ANÁLISIS DE RIESGOS OPERATIVO", "titleEn": "RISK ANALYSIS — OPERATIONAL (FMEA)",
+                     "headerTitle": "Análisis de Riesgos Operativo (RA)", "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador",
+                     "processOwner": meta["proceso_owner"], "gampCategory": f"GAMP {paquete['gamp']}", "normativeFramework": MARCO_NORMATIVO,
+                     "escalaRiesgo": "v2",
+                     "extras": {"Documento base (URS)": f"{urs['codigo']} v{urs['version']} — {len(urs.get('requisitos') or [])} requerimientos".strip(),
+                                "Metodología": "FMEA — ICH Q9 R1 — GAMP 5 2da Ed.",
+                                "Total riesgos evaluados": f"{len(riesgos)} riesgos operativos funcionales"}},
+        "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
+        "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""}
+                               for r in ("Validador", "Process Owner", "Jefe de Validaciones", "Gerente QA")],
+        "trazabilidad": {"recibeDe": ["HLRA", "VP", "URS"] + (["FRS"] if hay_frs else []), "alimentaA": ["IRA", "MTR", "POQ"]},
+        "secciones": _secciones(riesgos, ids, paquete, nombre, exclusiones, calculos, modulos)}
+    return {"documento": doc, "ids": ids}
+
+
+def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
+    """Portada de un RA nuevo, desde el URS guardado (codigo RA-<sufijo>, responsable y datos del paquete) y la ficha del proyecto. Nada del modelo."""
+    m = fdoc.meta_de(documentos, pid, usuario, datos_proyecto, ahora)
+    m["codigo"] = ("RA-" + m["codigo"][len("FRS-"):])[:80]
+    return m
