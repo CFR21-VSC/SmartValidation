@@ -50,30 +50,40 @@ def _urs(texto, paquete, origenes, **kw):
     return _hallazgos(ua, paquete, [_it(texto, origenes, **kw)])
 
 
+DET_A = "El analista registra la baja de cada muestra."          # la fuente pone a una persona como sujeto (la senal A lo exige)
 SOP_HUMANO = "El Responsable de calidad debe liberar cada muestra dentro de 48 horas."
 TEXTO_B = "Liberar cada muestra dentro de 48 horas"
 
 
 # ── señal A ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_paso_fuera_del_sistema_sobre_la_funcion_que_cita_da_hallazgo():
-    hs, _ = _urs("Registrar la baja de cada muestra", _paquete(fuera_funciones=["d1:b"]), FUERA_B)
+    hs, _ = _urs("Registrar la baja de cada muestra", _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"]), FUERA_B)
     assert (TAREA, "URS-001") in hs
 
 
 def test_funcion_con_un_paso_dentro_del_sistema_no_da_hallazgo():
-    pq = _paquete(fuera_funciones=["d1:b"], dentro_funciones=["d1:b"])
+    pq = _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"], dentro_funciones=["d1:b"])
     hs, _ = _urs("Registrar la baja de cada muestra", pq, FUERA_B)
     assert not [h for h in hs if h[0] == TAREA]
 
 
-def test_la_senal_a_no_exige_sujeto_humano_en_la_fuente():
-    pq = _paquete({"d1_b": "La baja de cada muestra queda anotada."}, fuera_funciones=["d1:b"])
-    hs, _ = _urs("Registrar la baja de cada muestra", pq, FUERA_B)
+def test_la_senal_a_exige_un_rol_con_verbo_de_persona_en_la_fuente_citada():
+    sin = _paquete({"d1_b": "La baja de cada muestra queda anotada."}, fuera_funciones=["d1:b"])
+    hs, _ = _urs("Registrar la baja de cada muestra", sin, FUERA_B)
+    assert not [h for h in hs if h[0] == TAREA]
+    con = _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"])
+    hs, _ = _urs("Registrar la baja de cada muestra", con, FUERA_B)
     assert (TAREA, "URS-001") in hs
 
 
+def test_interfaz_que_el_manual_dice_con_el_sistema_como_sujeto_en_un_paso_fuera_del_sistema_no_da_hallazgo():
+    pq = _paquete({"d1_b": "El sistema envía cada resultado al equipo externo. El analista recibe el aviso."}, fuera_funciones=["d1:b"])
+    hs, _ = _urs("Enviar cada resultado al equipo externo", pq, FUERA_B)
+    assert not [h for h in hs if h[0] == TAREA]
+
+
 def test_con_un_paso_dentro_del_sistema_citado_o_con_ficha_la_senal_a_calla():
-    pq = _paquete(fuera_funciones=["d1:b"])
+    pq = _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"])
     for og in (FUERA_B + [{"tipo": "mapa", "ref": "P7"}], FUERA_B + [{"tipo": "ficha", "ref": "roles_usuarios"}]):
         hs, _ = _urs("Registrar la baja de cada muestra", pq, og, clase="no_funcional")
         assert not [h for h in hs if h[0] == TAREA], og
@@ -82,7 +92,7 @@ def test_con_un_paso_dentro_del_sistema_citado_o_con_ficha_la_senal_a_calla():
 
 
 def test_si_el_paquete_no_trae_funciones_en_los_pasos_la_senal_a_calla():
-    pq = _paquete(fuera_funciones=["d1:b"])
+    pq = _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"])
     for p in pq["mapa"]["pasos"]:
         p.pop("funciones")
     hs, _ = _urs("Registrar la baja de cada muestra", pq, FUERA_B)
@@ -121,8 +131,8 @@ def test_sop_unico_pero_el_concepto_esta_en_el_manual_da_cita_incompleta_no_tare
 
 
 def test_si_el_concepto_esta_en_una_fuente_que_no_es_de_procedimiento_aunque_no_falte_ninguna_clave_calla():
-    pq = _paquete({"d2_c": SOP_HUMANO, "d1_b": "Liberar cada muestra dentro del plazo desde la aplicación."})
-    hs, _ = _urs(TEXTO_B, pq, SOP_C)
+    pq = _paquete({"d2_c": SOP_HUMANO, "d1_b": "Liberar cada muestra con etiqueta de temperatura desde la aplicación."})
+    hs, _ = _urs(TEXTO_B + " con etiqueta de temperatura", pq, SOP_C)      # lo que el item agrega (etiqueta, temperatura) lo trae el manual, no el SOP
     assert not [h for h in hs if h[0] == TAREA]
 
 
@@ -138,16 +148,39 @@ def test_la_funcion_que_un_paso_dentro_del_sistema_respalda_anula_la_senal_b():
     assert not [h for h in hs if h[0] == TAREA]
 
 
+# ── la precedencia por solapamiento cuenta solo lo que la fuente citada no trae; «modulo» pone al sistema como sujeto ───────────────────
+def test_senal_b_marca_aunque_otra_funcion_del_manual_comparta_vocabulario_con_lo_que_la_cita_ya_trae():
+    detalle = "El analista registra cada muestra con el doble de cantidad."
+    pq = _paquete({"d2_c": detalle, "d1_a": "Alta de cada muestra: registrar la muestra con su cantidad y su doble control."})
+    hs, _ = _urs("Registrar cada muestra con el doble de cantidad", pq, SOP_C)
+    assert (TAREA, "URS-001") in hs and not [h for h in hs if h[0] == CITA]
+
+
+def test_si_el_item_agrega_vocabulario_que_otra_funcion_del_manual_trae_la_precedencia_calla():
+    pq = _paquete({"d2_c": "El analista registra cada muestra recibida.", "d1_a": "Alta de cada muestra: control de temperatura y etiquetado del frasco."})
+    hs, _ = _urs("Registrar cada muestra con control de temperatura y etiquetado", pq, SOP_C)
+    assert not [h for h in hs if h[0] == TAREA]
+
+
+def test_un_procedimiento_que_dice_que_el_operador_registra_en_el_modulo_no_da_hallazgo():
+    pq = _paquete({"d2_c": "El operador registra cada muestra en el módulo de recepción."})
+    hs, _ = _urs("Registrar cada muestra en el módulo de recepción", pq, SOP_C)
+    assert not [h for h in hs if h[0] == TAREA]
+    pq2 = _paquete({"d2_c": "El operador registra cada muestra en el modulo de recepcion."})
+    hs, _ = _urs("Registrar cada muestra en el modulo de recepcion", pq2, SOP_C)
+    assert not [h for h in hs if h[0] == TAREA]
+
+
 # ── lo que no se juzga, la forma del hallazgo y las fallas ─────────────────────────────────────────────────────────────
 def test_punto_abierto_y_descartado_no_se_juzgan():
-    pq = _paquete(fuera_funciones=["d1:b"])
+    pq = _paquete({"d1_b": DET_A}, fuera_funciones=["d1:b"])
     hs, _ = _hallazgos(ua, pq, [_it("Las fuentes difieren sobre la baja de cada muestra", FUERA_B, clase="punto_abierto"),
                                 _it("Registrar la baja de cada muestra", FUERA_B, ident="i2", estado="descartado")], ids={"i1": "URS-001", "i2": "URS-002"})
     assert not [h for h in hs if h[0] == TAREA]
 
 
 def test_hallazgo_sin_correccion_y_sin_texto_en_donde():
-    pq = _paquete({"d1_b": "El CANARIO-7741 anota la baja."}, fuera_funciones=["d1:b"])
+    pq = _paquete({"d1_b": "El analista registra la baja de cada muestra en el CANARIO-7741."}, fuera_funciones=["d1:b"])
     hs, fixes = _urs("Registrar la baja de cada muestra", pq, FUERA_B)
     assert [h for h in hs if h[0] == TAREA] == [(TAREA, "URS-001")] and not [k for k in fixes if k[0] == TAREA]
     assert "canario" not in json.dumps(hs).lower()

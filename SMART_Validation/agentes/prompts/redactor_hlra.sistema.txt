@@ -13,6 +13,8 @@ Devolvé un objeto con estas partes. Todos los textos son de una sola línea.
 
 Cada elemento con origenes lleva de 1 a 3 orígenes {tipo, ref}: tipo «manual» con el ref de un <item> del mensaje, tipo «ficha» con el nombre de un campo de la <ficha> (por ejemplo «ia.detalle»), o tipo «descripcion» con ref «D». De la ficha también valen «identificacion.funcion_gxp», «proveedor.evaluacion», «mantenimiento.estado_validado» y «procesos» (los procesos que declaró la ficha: sirven de origen para los procesos GxP impactados). Usá únicamente refs que figuran en el mensaje.
 
+En el alcance y en los procesos, cada función, momento o condición que nombra el ítem («al cierre», «al final de…», «control de…») cita la fuente que lo trae; lo que sale de la descripción del sistema cita la descripción. No cites una fuente que no lo nombra. Si el ítem junta más de tres ideas, partilo o quedate con lo que las fuentes citadas sostienen.
+
 Reglas que el código verifica; un elemento que no las cumple se descarta:
 - Cada número, plazo, cantidad o valor literal de un texto (30 minutos, 5 intentos, TLS 1.3) tiene que aparecer tal cual en el detalle o en las citas de los ítems que citás como origen, en la ficha o en la descripción. Si la fuente no da el valor, no lo escribas.
 - No escribas identificadores (H1, GAP-001, URS-001, RA-001, TC-…), no numeres los elementos y no cites normas, puntos de normas ni documentos regulatorios: eso lo pone el código. La severidad de las brechas y la criticidad de los procesos y de las funciones que proponés son una propuesta: la persona las confirma.

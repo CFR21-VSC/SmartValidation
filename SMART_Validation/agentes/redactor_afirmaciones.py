@@ -49,7 +49,7 @@ _RE_NUMERO = re.compile(rf"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(%|(?:{_UNIDADES})\b)"
 _RE_ENTRE_MARCAS = re.compile(r"\(([^()]{2,80})\)|«([^»]{2,80})»|\"([^\"]{2,80})\"|“([^”]{2,80})”")
 # Siglas del propio idioma de los documentos GxP (nombres de documentos, fases y marcos): no son terminos que la fuente deba traer.
 PERMITIDAS = frozenset("""urs frs hlra vp ds ra ira rrm mtr piq poq ppq iiq ioq ipq riq roq rpq evra evprot evir ncr vsr iq oq pq gamp gxp
-anmat fda ema cfr gmp tc fc gap nf if""".split())
+anmat fda ema cfr gmp tc fc gap nf if capa oos oot sop poe bpf qa qc""".split())
 _PALABRAS_NUMERO = {"cero": 0, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
                     "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "veinte": 20, "treinta": 30, "sesenta": 60, "cien": 100}
 
@@ -71,7 +71,25 @@ def _numero_en(b: str, texto_n: str, n: str) -> bool:
     return bool(re.search(rf"(?<![\d.,]){re.escape(texto_n)}(?![\d])", b) or re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", b.replace(",", ".")))
 
 
-def claves_sin_fuente(texto, base, extra_permitidos=()) -> list:
+_RE_COORD_ANTES = re.compile(rf"([{_ALFA}][{_ALFA}0-9]+)\s+(?:o|u|y|e)\s+$")
+_RE_COORD_DESPUES = re.compile(rf"\s+(?:o|u|y|e)\s+([{_ALFA}][{_ALFA}0-9]+)(?![A-Za-z0-9áéíóúüñ])")
+
+
+def _coordinada_con_la_fuente(t, m, b, permitidos) -> bool:
+    """¿La sigla esta coordinada («DENTRO o FUERA») con otra etiqueta en mayusculas que si figura en la fuente citada? Es una etiqueta de pantalla."""
+    for v in (_RE_COORD_ANTES.search(t[:m.start()]), _RE_COORD_DESPUES.match(t[m.end():])):
+        if v and (norm(v.group(1)) in permitidos or _en(b, norm(v.group(1)))):
+            return True
+    return False
+
+
+def palabras_comunes(texto) -> set:
+    """Las palabras del texto escritas en minuscula (o solo con inicial mayuscula), normalizadas: una sigla en mayusculas cuya forma comun esta
+    aca («DENTRO» y «dentro») es una palabra, no una sigla."""
+    return {norm(w) for w in re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}", str(texto or "")) if w[1:] == w[1:].lower()}
+
+
+def claves_sin_fuente(texto, base, extra_permitidos=(), comunes=frozenset()) -> list:
     """[(clase, clave)] de los terminos del texto que no figuran en la base: la clase es «sigla», «numero» o «entre_marcas» y la clave es
     interna (la sigla normalizada, el numero con la raiz de su unidad, lo que va entre marcas): sirve para comparar y buscar en otras
     fuentes, nunca para mostrar ni auditar."""
@@ -83,10 +101,10 @@ def claves_sin_fuente(texto, base, extra_permitidos=()) -> list:
         if _RE_ID_PROPIO.match(tok):
             continue
         tn = norm(tok)
-        if tn in permitidos or _en(b, tn):
+        if tn in permitidos or tn in comunes or _en(b, tn) or _coordinada_con_la_fuente(t, m, b, permitidos):
             continue
         partes = [p for p in re.split(r"[-/.]", tn) if p]
-        if len(partes) > 1 and all(p in permitidos or _en(b, p) for p in partes):
+        if len(partes) > 1 and all(p in permitidos or p in comunes or _en(b, p) for p in partes):
             continue
         faltan.append(("sigla", tn))
     for m in _RE_NUMERO.finditer(t):
@@ -377,7 +395,8 @@ def _unidades_con_texto(cache, cfg, paquete) -> list:
         for u in unidades:
             try:
                 falso = {"origenes": [{"tipo": u["tipo"], "ref": u["ref"]}], "campos": {}}
-                lst.append({**u, "tn": norm(cfg.base_t(falso, paquete)), "an": norm(cfg.base_a(falso, paquete))})
+                crudo = cfg.base_t(falso, paquete)
+                lst.append({**u, "tn": norm(crudo), "an": norm(cfg.base_a(falso, paquete)), "pc": palabras_comunes(crudo)})
             except Exception:      # noqa: BLE001 - una fuente que no se puede leer no es candidata
                 continue
         cache[k] = lst
@@ -388,7 +407,7 @@ def _cubre(clave, u) -> bool:
     """¿La unidad trae esta clave (rol, sigla o cifra con la misma unidad)? Es el mismo criterio con que se juzga la base citada."""
     clase, v = clave
     if clase == "actor":
-        return _RE_ACTOR[v][1].search(u["an"]) is not None
+        return all(_RE_ACTOR[k][1].search(u["an"]) is not None for k in v.split("+"))
     tn = u["tn"]
     if clase == "sigla":
         partes = [p for p in re.split(r"[-/.]", v) if p]
@@ -415,12 +434,57 @@ def _rotulo_de_correccion(elegidas) -> str:
     return f"agregar {len(elegidas)} " + ("fuente" if len(elegidas) == 1 else "fuentes")
 
 
+_CLAVES_DE_AREA = ("produccion", "deposito", "mantenimiento", "ingenieria", "sistemas_ti", "laboratorio")
+_CARGOS_DE_AREA = ("jefe", "supervisor", "analista")      # «jefe de deposito», «supervisor de produccion»: el cargo y el area son un solo rol
+
+
+def _fusionar_cargo_y_area(t, claves) -> list:
+    """Las claves de actor que el texto escribe como una sola frase («jefe de deposito») pasan a ser una clave compuesta «jefe+deposito»."""
+    out = list(claves)
+    for area in claves:
+        if area not in _CLAVES_DE_AREA:
+            continue
+        for m in _RE_ACTOR[area][0].finditer(t):
+            primera = m.group(0).split()[0]
+            cargo = next((k for k in _CARGOS_DE_AREA if k in out and re.fullmatch(_ACTORES[k][0], primera)), None)
+            if cargo:
+                out.remove(cargo)
+                out[out.index(area)] = f"{cargo}+{area}"
+                break
+    return out
+
+
+def _actor_con_accion(t, clave) -> bool:
+    """¿El texto (normalizado) pone un verbo de persona o de deber a continuacion del rol?"""
+    return any(_RE_VERBO_DE_PERSONA.search(t[m.end():m.end() + _VENTANA_VERBO])
+               for k in clave.split("+") for m in _RE_ACTOR[k][0].finditer(t))
+
+
+def _es_lista_de_roles(u) -> bool:
+    """¿La unidad solo enumera roles (tres o mas, sin ningun verbo de persona)?"""
+    return sum(1 for _t, b in _RE_ACTOR.values() if b.search(u["an"])) >= 3 and not _RE_VERBO_DE_PERSONA.search(u["an"])
+
+
+def _proponible(c, u, acciones) -> bool:
+    """Una ficha o una lista de roles dicen que el rol existe, no que haga una accion: no se propone para un rol con accion."""
+    return c not in acciones or (u["tipo"] != "ficha" and not _es_lista_de_roles(u))
+
+
+def _palabras_comunes_del_paquete(cache, cfg, paquete) -> set:
+    k = ("comunes", id(cfg))
+    if k not in cache:
+        cache[k] = set().union(*[u["pc"] for u in _unidades_con_texto(cache, cfg, paquete)])
+    return cache[k]
+
+
 def analizar_item(it, paquete, cfg, cache) -> dict | None:
     """Reparte lo que un item agrega y la fuente que cita no trae: {"viejo_t", "viejo_a", "cita", "claves", "fix"}. Cada clave (un rol, una sigla
     o una cifra con unidad) tiene tres destinos: la trae la fuente citada (nada), no la trae ninguna fuente del proyecto (sigue el hallazgo viejo:
     `termino_sin_fuente` o `actor_sin_fuente`) o la trae otra fuente (`cita_incompleta`). `fix` es la correccion estructurada
-    {"a", "aplicar": [("origen", fila_id, tipo, ref)]} y solo existe si cada clave de esas tiene una unica fuente candidata, los tipos son
-    validos para el item y entran en el tope. None si el item no se juzga con este control."""
+    {"a", "aplicar": [("origen", fila_id, tipo, ref)]} y solo existe si cada clave de esas tiene una unica fuente candidata (entre varias del
+    mismo documento ya citado gana la que mas raices comparte con el texto del item; si siguen empatadas, ninguna), la fuente puede respaldar
+    la clave (una ficha o una lista de roles no respaldan a un rol con una accion), los tipos son validos para el item y entran en el tope.
+    None si el item no se juzga con este control."""
     if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in cfg.clases or not isinstance(it.get("texto"), str)
             or es_punto_neutro(it["texto"]) or not isinstance(it.get("origenes") or [], list)):
         return None
@@ -433,17 +497,22 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
     except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item (el control viejo lo senala)
         return None
     permitidos = cfg.permitidos_de(paquete)
+    try:
+        comunes = _palabras_comunes_del_paquete(cache, cfg, paquete) | palabras_comunes(cfg.base_t(it, paquete))
+    except Exception:          # noqa: BLE001
+        return None
     claves, resto_t = [], False
     for p in piezas_t:
-        for clase, clave in claves_sin_fuente(p, base_t, permitidos):
+        for clase, clave in claves_sin_fuente(p, base_t, permitidos, comunes):
             if clase in ("sigla", "numero"):
                 claves.append((clase, clave))
             else:
                 resto_t = True
     for p in piezas_a:
-        claves += [("actor", k) for k in actores_sin_fuente(p, base_a, ignorar)]
+        claves += [("actor", k) for k in _fusionar_cargo_y_area(norm(p), actores_sin_fuente(p, base_a, ignorar))]
     claves = list(dict.fromkeys(claves))
-    res = {"viejo_t": resto_t, "viejo_a": False, "cita": False, "claves": claves, "fix": None}
+    acciones = frozenset(c for c in claves if c[0] == "actor" and any(_actor_con_accion(norm(p), c[1]) for p in piezas_a))
+    res = {"viejo_t": resto_t, "viejo_a": False, "cita": False, "claves": claves, "acciones": acciones, "fix": None}
     if not claves:
         return res
     citados = {(o.get("tipo"), o.get("ref")) for o in it.get("origenes") or [] if isinstance(o, dict)}
@@ -463,19 +532,27 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
     if not res["cita"]:
         return res
     docs_citados = {u["doc"] for u in _unidades_con_texto(cache, cfg, paquete) if (u["tipo"], u["ref"]) in citados and u["doc"]}
+    texto_completo = " ".join([it["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in (cfg.campos_t | cfg.campos_a)])
+    propios_item = _troncos(tokens(norm(texto_completo)))
     elegidas, ambiguas = [], []
     for c, cs in candidatas.items():
+        cs = [u for u in cs if _proponible(c, u, acciones)]
         if not cs:
+            if candidatas[c]:
+                ambiguas.append(c)                                 # solo la trae una fuente que no puede respaldarla: sin correccion
             continue
         if len(cs) > 1:
-            cs = [u for u in cs if u["doc"] in docs_citados]       # en varias fuentes: la unica del mismo documento que ya cita
+            cs = [u for u in cs if u["doc"] in docs_citados]       # en varias fuentes: la del mismo documento que ya cita
+        if len(cs) > 1:                                            # y si son varias: la que mas raices comparte con el texto del item
+            puntos = [len(_troncos(tokens(u["tn"])) & propios_item) for u in cs]
+            cs = [u for u, n in zip(cs, puntos) if n == max(puntos)]
         if len(cs) == 1:
             if (cs[0]["tipo"], cs[0]["ref"]) not in {(e["tipo"], e["ref"]) for e in elegidas}:
                 elegidas.append(cs[0])
         else:
             ambiguas.append(c)
     elegidas_claves = {(e["tipo"], e["ref"]) for e in elegidas}
-    if any(not any((u["tipo"], u["ref"]) in elegidas_claves for u in candidatas[c]) for c in ambiguas):
+    if any(not any((u["tipo"], u["ref"]) in elegidas_claves and _proponible(c, u, acciones) for u in candidatas[c]) for c in ambiguas):
         return res                                                 # una clave en varias fuentes sin una que desempate: sin correccion
     try:
         tipos, maximo = cfg.tipos_de(it), cfg.maximo_de(it)
@@ -516,12 +593,12 @@ def origen_aporta(fila, tipo, ref, paquete, cfg, cache) -> bool:
     if not ev:
         return False
     u = next((u for u in _unidades_con_texto(cache, cfg, paquete) if u["tipo"] == tipo and u["ref"] == ref), None)
-    return u is not None and any(_cubre(c, u) for c in ev["claves"])
+    return u is not None and any(_cubre(c, u) and _proponible(c, u, ev["acciones"]) for c in ev["claves"])
 
 
 # ── Tarea de una persona o regla de un procedimiento redactada como funcion del sistema ──────────────────────────────────────────
 CODIGO_TAREA = "tarea_de_persona_como_funcion"
-_RE_SISTEMA_EN_FUENTE = re.compile(r"(?<![a-z0-9])(?:sistema|aplicacion|software|plataforma|automaticamente)(?![a-z0-9])")
+_RE_SISTEMA_EN_FUENTE = re.compile(r"(?<![a-z0-9])(?:sistema|modulo|aplicacion|software|plataforma|automaticamente)(?![a-z0-9])")
 _RE_VERBO_DE_PERSONA = re.compile(
     r"(?<![a-z0-9])(?:deb\w*|tien\w+\s+que|hay\s+que|(?:realiz|verific|registr|revis|aprueb|aprob|autoriz|liber|firm|complet|control|separ|tom|prepar|"
     r"inform|notific|comunic|asegur|asign|ejecut|efectu|archiv|carg|ingres|etiquet|identific|entreg|solicit|defin|supervis|valid|conserv|guard|"
@@ -581,6 +658,16 @@ def _sujeto_humano_en(oraciones, propios) -> bool:
     return False
 
 
+def _oraciones_de(origenes, paquete, cfg) -> list:
+    out = []
+    for o in origenes:
+        try:
+            out += [x for x in re.split(r"[.;]", norm(cfg.texto_de(o, paquete))) if x.strip()]
+        except Exception:      # noqa: BLE001 - un origen que no se lee no aporta oraciones
+            pass
+    return out
+
+
 def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
     """«A» (el item cita solo funciones que el mapa hace fuera del sistema), «B» (cita solo procedimientos, sin respaldo del sistema, y la fuente
     pone a una persona como sujeto) o None. Calla si es otro tipo de item, si una fuente que no es de procedimiento trae el concepto (esa es
@@ -598,18 +685,14 @@ def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
     if not manuales or any(o["tipo"] == "mapa" and not (pasos.get(o["ref"]) or {}).get("fuera_sistema") for o in origenes):
         return None                                     # un paso dentro del sistema (o desconocido) respalda al item
     senal = None
+    propios = _troncos(tokens(norm(it["texto"])))
     if hay and all(r in fuera and r not in dentro for r in manuales):
-        senal = "A"
+        # La fuente tiene que poner a una persona como sujeto (si dice «el sistema envia…» el paso fuera del sistema es otra cosa: una interfaz).
+        if _sujeto_humano_en(_oraciones_de(origenes, paquete, cfg), propios):
+            senal = "A"
     elif (all(o["tipo"] == "manual" for o in origenes) and all(siglas.get(r, "").upper().startswith("SOP") for r in manuales)
           and not any(r in dentro for r in manuales)):
-        propios = _troncos(tokens(norm(it["texto"])))
-        oraciones = []
-        for o in origenes:
-            try:
-                oraciones += [s for s in re.split(r"[.;]", norm(cfg.texto_de(o, paquete))) if s.strip()]
-            except Exception:      # noqa: BLE001 - un origen que no se lee no aporta oraciones
-                pass
-        if _sujeto_humano_en(oraciones, propios):
+        if _sujeto_humano_en(_oraciones_de(origenes, paquete, cfg), propios):
             senal = "B"
     if senal is None:
         return None
@@ -618,7 +701,13 @@ def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
     ev = analizar_item(it, paquete, cfg.cita, cache)
     if ev and ev["cita"]:
         return None
-    propios = _troncos(tokens(norm(it["texto"])))
+    # Solo cuentan las raices que la fuente citada NO trae: si ya las contiene, la cita no esta incompleta y no hay motivo para callar.
+    propios = set(propios)
+    for o in origenes:
+        try:
+            propios -= _troncos(tokens(norm(cfg.texto_de(o, paquete))))
+        except Exception:      # noqa: BLE001 - un origen que no se lee no resta raices
+            pass
     citados = {(o.get("tipo"), o.get("ref")) for o in origenes}
     try:
         citados |= set(cfg.cita.ya_citados(it, paquete))

@@ -95,13 +95,32 @@ def test_si_no_entra_en_el_tope_de_origenes_no_hay_correccion():
     assert (CITA, "URS-001") in hs and not fixes
 
 
-def test_ficha_solo_se_sugiere_en_no_funcional():
+def test_ficha_solo_se_sugiere_en_no_funcional_y_si_el_rol_no_hace_una_accion():
     pq = _paquete()
     pq["ficha"].pop("interfaces")                                                           # sin otra parte de la ficha que declare los roles
-    hs, fixes = _urs("El analista registra cada alta de muestra", pq)                      # el rol solo esta en la ficha
+    hs, fixes = _urs("Mostrar la lista visible para el analista", pq)                      # el rol solo esta en la ficha
     assert (CITA, "URS-001") in hs and not fixes
-    hs, fixes = _urs("El analista registra cada alta de muestra", pq, clase="no_funcional")
+    hs, fixes = _urs("Mostrar la lista visible para el analista", pq, clase="no_funcional")
     assert fixes[(CITA, "URS-001")] == {"a": "agregar ficha roles usuarios", "aplicar": [("origen", "i1", "ficha", "roles_usuarios")]}
+
+
+def test_la_ficha_no_se_propone_cuando_el_rol_tiene_una_accion_y_el_servidor_tampoco_la_aplica():
+    pq = _paquete()
+    pq["ficha"].pop("interfaces")
+    hs, fixes = _urs("El analista registra cada alta de muestra", pq, clase="no_funcional")
+    assert (CITA, "URS-001") in hs and not fixes                                           # la ficha dice quien existe, no que haga la accion
+    nuevas = _aplicar([_fila("El analista registra cada alta de muestra", clase="no_funcional")], [("origen", "i1", "ficha", "roles_usuarios")], pq)
+    assert nuevas[0]["origenes"] == MANUAL_A
+
+
+def test_una_unidad_que_solo_enumera_roles_no_se_propone_para_un_rol_con_accion():
+    pq = _paquete(d1_b="Perfiles: analista, supervisor, operador y gerente.")
+    hs, fixes = _urs("El supervisor aprueba cada alta de muestra", pq)
+    assert (CITA, "URS-001") in hs and not fixes
+    hs, fixes = _urs("Mostrar la lista visible para el supervisor", pq)                    # sin accion: la lista de roles si trae al rol
+    assert fixes[(CITA, "URS-001")]["aplicar"] == [("origen", "i1", "manual", "d1:b")]
+    nuevas = _aplicar([_fila()], [("origen", "i1", "manual", "d1:b")], pq)
+    assert nuevas[0]["origenes"] == MANUAL_A
 
 
 def test_una_sigla_que_trae_otra_fuente_da_cita_incompleta():
@@ -141,6 +160,56 @@ def test_un_rotulo_con_forma_dudosa_cae_en_un_rotulo_generico():
     pq["documentos"][0]["sigla"] = "man <script>"
     _hs, fixes = _urs("El supervisor aprueba cada alta de muestra", pq)
     assert fixes[(CITA, "URS-001")]["a"] == "agregar 1 fuente"
+
+
+# ── ajustes de la medicion sobre datos reales ────────────────────────────────────────────────────────────────────────
+def test_siglas_genericas_del_dominio_no_cuentan_como_clave_sin_fuente():
+    claves = [c for c in af.claves_sin_fuente("Registrar cada CAPA, OOS y OOT segun el SOP, el POE y las BPF de QA y QC", "") if c[0] == "sigla"]
+    assert claves == []
+    hs, _ = _urs("Registrar cada CAPA y cada OOS segun el SOP", _paquete())
+    assert not [h for h in hs if h[0] in (CITA, TERMINO)]
+
+
+def test_una_palabra_en_mayusculas_que_es_palabra_comun_en_alguna_fuente_no_es_sigla():
+    assert af.claves_sin_fuente("Marcar el estado como DENTRO", "", comunes={"dentro"}) == []
+    assert af.claves_sin_fuente("Marcar el estado como DENTRO", "") == [("sigla", "dentro")]
+    pq = _paquete(d1_b="El valor queda dentro del rango definido.")
+    hs, fixes = _urs("Marcar el estado como DENTRO", pq)
+    assert not [h for h in hs if h[0] in (CITA, TERMINO)] and not fixes
+    pq2 = _paquete(d1_b="Los resultados se envian al equipo ZEBRA por red.")              # una sigla de verdad (solo en mayusculas) sigue dando hallazgo
+    hs, _ = _urs("Enviar cada resultado al equipo ZEBRA", pq2)
+    assert (CITA, "URS-001") in hs
+
+
+def test_una_etiqueta_coordinada_con_otra_que_esta_en_la_fuente_citada_no_es_sigla_sin_fuente():
+    assert af.claves_sin_fuente("Mostrar DENTRO o FUERA", "La pantalla muestra DENTRO") == []
+    assert af.claves_sin_fuente("Mostrar FUERA o DENTRO", "La pantalla muestra DENTRO") == []
+    assert af.claves_sin_fuente("Mostrar DENTRO o FUERA", "") == [("sigla", "dentro"), ("sigla", "fuera")]
+    assert af.claves_sin_fuente("Mostrar FUERA", "La pantalla muestra DENTRO") == [("sigla", "fuera")]
+
+
+def test_entre_varias_candidatas_del_mismo_documento_gana_la_que_mas_comparte_con_el_texto_del_item():
+    pq = _paquete(d1_b="El supervisor aprueba cada baja de muestra.", d1_t="El supervisor revisa la tabla.")
+    _hs, fixes = _urs("El supervisor aprueba cada alta de muestra", pq)
+    assert fixes[(CITA, "URS-001")]["aplicar"] == [("origen", "i1", "manual", "d1:b")]
+
+
+def test_si_tras_el_desempate_siguen_empatadas_no_hay_correccion():
+    pq = _paquete(d1_b="El supervisor aprueba cada baja de muestra.", d1_t="El supervisor aprueba cada baja de muestra.")
+    hs, fixes = _urs("El supervisor aprueba cada alta de muestra", pq)
+    assert (CITA, "URS-001") in hs and not fixes
+
+
+def test_un_cargo_con_su_area_es_una_sola_clave():
+    pq = _paquete(d1_b="El jefe de depósito aprueba cada baja de muestra.", d1_t="El jefe de compras revisa la tabla.")
+    pq["documentos"][0]["items"][2]["detalle"] = "El depósito recibe cada muestra."          # d1:r no se usa: no cuenta
+    pq["documentos"][1]["items"][0]["detalle"] = "El depósito recibe cada muestra."
+    it = _it("El jefe de depósito aprueba cada alta de muestra")
+    ev = af.analizar_item(it, pq, ua.CITA, {})
+    assert len(ev["claves"]) == 1 and ev["cita"]
+    hs, fixes = _urs("El jefe de depósito aprueba cada alta de muestra", pq)
+    assert fixes[(CITA, "URS-001")]["aplicar"] == [("origen", "i1", "manual", "d1:b")]
+    assert (ACTOR, "URS-001") not in hs
 
 
 # ── la correccion: aplicar_origenes valida cada paso con el paquete del propio proyecto ───────────────────────────
