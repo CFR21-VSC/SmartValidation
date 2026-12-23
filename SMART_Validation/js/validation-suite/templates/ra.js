@@ -441,6 +441,22 @@
             const nRI = RI != null ? nivelRiesgo(RI, escala, S) : null;
             const nRR = RR != null ? nivelRiesgo(RR, escala, S) : null;
 
+            // Residuales opcionales (RA nuevos): linea micro bajo el RR y mitigacion bajo el control; sin ellos, la celda es la de siempre.
+            const entero = (v) => (typeof v === 'number' && isFinite(v) && Math.floor(v) === v) || (typeof v === 'string' && /^\d+$/.test(v.trim()));
+            const lineaResidual = (entero(f.Pres) && entero(f.Dres))
+                ? { text: 'P res. ' + parseInt(f.Pres, 10) + ' \u00b7 D res. ' + parseInt(f.Dres, 10), fontSize: T.tamano.micro, alignment: 'center', color: C.text }
+                : null;
+            const mitigacion = (typeof f.mitigacion === 'string') ? f.mitigacion.trim() : '';
+            const celdaControl = tb.vsTd(f.control || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 });
+            const celdaControlFinal = !mitigacion ? celdaControl : {
+                stack: [
+                    { text: f.control || '', fontSize: T.tamano.chico, lineHeight: 1.3 },
+                    { text: 'Mitigaci\u00f3n adicional: ' + mitigacion, fontSize: T.tamano.chico, lineHeight: 1.3, italics: true, margin: [0, 3, 0, 0] }
+                ],
+                fillColor: bg,
+                margin: celdaControl.margin
+            };
+
             body.push([
                 tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
                 tb.vsTd(f.urs || '', { italics: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
@@ -456,11 +472,12 @@
                     fillColor: bg,
                     margin: [2, 4, 2, 4]
                 },
-                tb.vsTd(f.control || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                celdaControlFinal,
                 {
                     stack: [
                         { text: RR != null ? String(RR) : '—', bold: true, fontSize: T.tamano.sub, alignment: 'center' },
-                        nRR ? { text: nRR.nivel, fontSize: T.tamano.micro, bold: true, color: nRR.color, alignment: 'center' } : null
+                        nRR ? { text: nRR.nivel, fontSize: T.tamano.micro, bold: true, color: nRR.color, alignment: 'center' } : null,
+                        lineaResidual
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [2, 4, 2, 4]

@@ -178,6 +178,9 @@ _RA = Esquema('RA', 'ra-generator.md', (
               Campo('RR', 'entero', obligatorio=True),
               Campo('nivel', col=-1, formas=(_FILA,)),      # solo en la fila-lista heredada: la ultima celda es el nivel
               Campo('alcance', formas=(_OBJ,)),            # 'fuera-del-alcance' si el RA declara el riesgo excluido (alcance.py)
+              Campo('Pres', 'entero', formas=(_OBJ,)),      # probabilidad residual (opcional): RR = S x Pres x Dres
+              Campo('Dres', 'entero', formas=(_OBJ,)),      # deteccion residual (opcional)
+              Campo('mitigacion', formas=(_OBJ,)),          # mitigacion adicional de la fila (opcional)
           ),
           descripcion='filas de la matriz FMEA (objetos); la forma de lista de celdas es la heredada'),
 ))

@@ -31,8 +31,8 @@ def test_fixtures_cantidad_de_avisos_por_documento(docs_min):
 
 
 def test_los_avisos_son_menores_y_no_bajan_la_nota_ni_cambian_el_estado():
-    docs = {'urs': urs_doc(['URS-001', 'URS-002']), 'ra': ra_doc([('RA-001', 'URS-001', 1, 1, 1)]),
-            'poq': proto_doc([tc('TC-OQ-001', ['URS-001', 'URS-002'], 'RA-001', 'BAJO')])}
+    docs = {'urs': urs_doc(['URS-001', 'URS-002']), 'ra': ra_doc([('RA-001', 'URS-001', 1, 1, 1), ('RA-002', 'URS-002', 1, 1, 1)]),
+            'poq': proto_doc([tc('TC-OQ-001', ['URS-001', 'URS-002'], 'RA-001', 'BAJO'), tc('TC-OQ-002', ['URS-002'], 'RA-002', 'BAJO')])}
     r = _analizar(docs)
     avisos = _avisos(r)
     assert avisos, 'el documento minimo no completa los campos del esquema: tiene que haber avisos'
@@ -122,4 +122,23 @@ def test_ncr_limitacion_aceptada_es_opcional_y_booleana():
     assert avisos({}) == []
     assert avisos({'limitacionAceptada': True, 'justificacionLimitacion': 'no se corrige', 'controlCompensatorio': 'revision'}) == []
     malos = avisos({'limitacionAceptada': 'si'})
+    assert len(malos) == 1 and malos[0]['tipo'] == TIPO
+
+
+def test_ra_campos_residuales_opcionales():
+    """Pres, Dres y mitigacion de una fila del RA son opcionales, solo de forma objeto, y Pres/Dres son enteros."""
+    campos = {c.nombre: c for lista in ESQUEMAS['RA'].listas for c in lista.campos}
+    for nombre, tipo in (('Pres', 'entero'), ('Dres', 'entero'), ('mitigacion', 'texto')):
+        assert nombre in campos, nombre
+        assert campos[nombre].tipo == tipo and campos[nombre].obligatorio is False
+        assert campos[nombre].formas == ('objeto',)
+
+    def avisos(fila):
+        doc = {'secciones': [{'tipo': 'tabla-fmea', 'filas': [dict(
+            {'id': 'RA-001', 'urs': 'URS-001', 'peligro': 'p', 'S': 3, 'P': 2, 'D': 2, 'control': 'c', 'RR': 6}, **fila)]}]}
+        return [h for h in cp.verificar({'ra': doc})['hallazgos']
+                if h['tipo'] in (FALTANTE, TIPO) and any(n in h['esperado'] for n in ('Pres', 'Dres', 'mitigacion'))]
+    assert avisos({}) == []
+    assert avisos({'Pres': 1, 'Dres': 2, 'mitigacion': 'otra'}) == []
+    malos = avisos({'Pres': 'uno'})
     assert len(malos) == 1 and malos[0]['tipo'] == TIPO
