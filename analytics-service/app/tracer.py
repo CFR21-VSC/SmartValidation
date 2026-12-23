@@ -15,7 +15,7 @@ from typing import Any
 
 from . import alcance as alc
 from . import identificadores as ident
-from .lector import leer
+from .lector import leer, texto as texto_celda
 from .documentos import agrupar_por_tipo, sanear, tipo_de_clave
 from .riesgo import (
     clasificar_riesgo, escala_de_ra, nivel_de_texto, rango_nivel,
@@ -64,21 +64,46 @@ def _extract_urs_rows(urs_doc: dict) -> list[dict]:
     return rows
 
 
+def _cabecera(columnas, claves) -> int | None:
+    """Posicion de la primera columna cuyo encabezado, en minuscula y sin blancos de los bordes, empieza por alguna de `claves`."""
+    if not isinstance(columnas, list):
+        return None
+    for i, h in enumerate(columnas):
+        t = texto_celda(h).lower()
+        if t and any(t.startswith(k) for k in claves):
+            return i
+    return None
+
+
 def exclusiones_de_ra(ra_doc: dict) -> set[str]:
-    """Ids URS (primera columna) de las tablas del RA marcadas `exclusionesRiesgo: true`: requisitos en alcance que el
-    RA excluye del analisis con motivo escrito. Nunca lanza: un documento mal formado da un conjunto vacio."""
+    """Ids URS de las tablas del RA marcadas `exclusionesRiesgo: true`: requisitos en alcance que el RA excluye del analisis con
+    motivo escrito. El URS es la columna de encabezado «URS» (el numero de fila puede ir antes); sin encabezado reconocible, la
+    primera celda con forma de id de URS. Sin motivo (la columna «Motivo» o, sin ella, la celda siguiente) no cuenta.
+    Nunca lanza: un documento mal formado da un conjunto vacio."""
     try:
         salida: set[str] = set()
         for sec in (ra_doc or {}).get('secciones') or []:
             if not isinstance(sec, dict) or sec.get('tipo') != 'tabla' or sec.get('exclusionesRiesgo') is not True:
                 continue
+            col_urs, col_motivo = _cabecera(sec.get('columnas'), ('urs',)), _cabecera(sec.get('columnas'), ('motivo',))
             for fila in sec.get('filas') or []:
-                celda = fila[0] if isinstance(fila, (list, tuple)) and fila else (fila.get('urs') if isinstance(fila, dict) else None)
-                if isinstance(celda, dict):
-                    celda = celda.get('text')
-                i = ident.identificar(celda) if isinstance(celda, str) else None
-                if i and i.familia in ident.FAMILIAS_URS:
-                    salida.add(i.canonico)
+                if isinstance(fila, dict):
+                    celdas, pos_urs, pos_mot = [fila.get('urs'), fila.get('motivo')], 0, 1
+                elif isinstance(fila, (list, tuple)):
+                    celdas, pos_urs, pos_mot = list(fila), col_urs, col_motivo
+                else:
+                    continue
+                if pos_urs is None or pos_urs >= len(celdas):
+                    pos_urs = next((k for k, c in enumerate(celdas) if _id_de(texto_celda(c), ident.FAMILIAS_URS)), None)
+                    if pos_urs is None:
+                        continue
+                urs = _id_de(texto_celda(celdas[pos_urs]), ident.FAMILIAS_URS)
+                if urs is None:
+                    continue
+                if pos_mot is None or pos_mot >= len(celdas):
+                    pos_mot = pos_urs + 1
+                if pos_mot < len(celdas) and texto_celda(celdas[pos_mot]):
+                    salida.add(urs)
         return salida
     except Exception:
         return set()
@@ -371,6 +396,13 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
                     issue=f'{u}: requisito en alcance sin riesgo en el RA ni exclusión con motivo.',
                     severity='MENOR' if _es_nf(u) else 'MAYOR',
                 ))
+    elif ra_docs and all_urs_ids:
+        # RA anterior (o sin la columna de requisitos): no se puede decir que requisito quedo sin riesgo; se avisa una sola vez.
+        coherence.append(CoherenceIssue(
+            docType='RA',
+            issue='El RA no vincula sus riesgos con ningún requisito del URS: no se puede comprobar que cada requisito en alcance tenga riesgo o exclusión con motivo.',
+            severity='MENOR',
+        ))
 
     # ── Gap 1: URS sin ningún TC ──────────────────────────────────────────
     # URS-NF (no funcionales) normalmente se verifican por auditoría de

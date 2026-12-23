@@ -193,7 +193,7 @@ Las escalas estándar son las de `_escala-de-riesgo.md` (escala v2; los rangos d
 
 **Campos opcionales por fila (riesgo residual):** `Pres` y `Dres` (probabilidad y detectabilidad residuales, enteros; `Pres` ≤ `P`, `Dres` ≤ `D`) y `mitigacion` (texto de la mitigación aceptada). Con ellos, `RR = S × Pres × Dres`; sin ellos el RR es el que vino. Bajar `Pres` o `Dres` solo con un control citado (manual, ficha, mapa o FRS) o una mitigación aceptada; `S` nunca baja.
 
-**Tabla de exclusiones:** todo requisito en alcance debe tener un riesgo o figurar en una sección `{"tipo": "tabla", "exclusionesRiesgo": true, "columnas": ["URS", "Motivo"], "filas": [["URS-0XX", "<motivo escrito>"]]}` (primera columna = id URS, segunda = motivo). El motor avisa «requisito en alcance sin riesgo en el RA ni exclusión con motivo» (MAYOR si funcional, MENOR si URS-NF) y el pack lo expone en `coverage.ursWithoutRa`. La tabla no define ids: solo cita los del URS.
+**Tabla de exclusiones:** todo requisito en alcance debe tener un riesgo o figurar en una sección `{"tipo": "tabla", "exclusionesRiesgo": true, "columnas": ["N.º", "URS", "Motivo"], "filas": [["1", "URS-0XX", "<motivo escrito>"]]}` (primera columna = número de fila, para que la tabla no defina ids; el motor lee la columna de encabezado «URS» y exige que el «Motivo» no esté vacío; sin encabezados reconocibles toma la celda con forma de id de URS y la siguiente como motivo). El motor avisa «requisito en alcance sin riesgo en el RA ni exclusión con motivo» (MAYOR si funcional, MENOR si URS-NF) y el pack lo expone en `coverage.ursWithoutRa`. La tabla no define ids: solo cita los del URS.
 
 **Cálculo automático:**
 - El renderer calcula `RI = S × P × D` y lo muestra con su nivel coloreado (BAJO/MEDIO/ALTO).

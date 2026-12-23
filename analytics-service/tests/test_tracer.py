@@ -192,6 +192,39 @@ def test_exclusion_con_motivo_no_avisa():
     assert tracer.exclusiones_de_ra(docs['ra']) == {'URS-002'}
 
 
+def _tabla_excl(columnas, filas):
+    t = {'tipo': 'tabla', 'exclusionesRiesgo': True, 'filas': filas}
+    if columnas is not None:
+        t['columnas'] = columnas
+    return {'secciones': [t]}
+
+
+def test_exclusiones_con_numero_primero_leen_la_columna_urs():
+    doc = _tabla_excl(['N.º', 'URS', 'Motivo'], [['1', 'URS-002', 'Sin impacto.'], [{'text': '2'}, {'text': 'URS-NF-001'}, {'text': 'Se evalua en el IRA'}]])
+    assert tracer.exclusiones_de_ra(doc) == {'URS-002', 'URS-NF-001'}
+
+
+def test_exclusiones_sin_encabezado_usan_la_celda_con_forma_de_id():
+    doc = _tabla_excl(None, [['1', 'URS-002', 'Sin impacto.'], ['URS-003', 'Otro motivo']])
+    assert tracer.exclusiones_de_ra(doc) == {'URS-002', 'URS-003'}
+
+
+def test_exclusion_sin_motivo_no_cuenta():
+    doc = _tabla_excl(['N.º', 'URS', 'Motivo'], [['1', 'URS-002', ''], ['2', 'URS-003', '   '], ['3', 'URS-004', 'Motivo escrito']])
+    assert tracer.exclusiones_de_ra(doc) == {'URS-004'}
+    assert tracer.exclusiones_de_ra(_tabla_excl(None, [['URS-002'], ['1', 'URS-003', ' ']])) == set()
+    docs = _basico(['URS-001', 'URS-002'], [])
+    docs['ra'] = _ra_con_exclusiones([('RA-001', 'URS-001', 2, 2, 2)], [('URS-002', '')])
+    assert len(_avisos_sin_riesgo(docs)) == 1
+
+
+def test_exclusion_con_el_numero_primero_en_el_documento_completo_no_avisa():
+    docs = _basico(['URS-001', 'URS-002'], [])
+    docs['ra'] = ra_doc([('RA-001', 'URS-001', 2, 2, 2)])
+    docs['ra']['secciones'].append(_tabla_excl(['N.º', 'URS', 'Motivo'], [['1', 'URS-002', 'Sin impacto.']])['secciones'][0])
+    assert _avisos_sin_riesgo(docs) == []
+
+
 def test_exclusiones_de_ra_nunca_lanza():
     assert tracer.exclusiones_de_ra(None) == set()
     assert tracer.exclusiones_de_ra({'secciones': 'x'}) == set()
@@ -206,6 +239,27 @@ def test_fuera_de_alcance_no_avisa():
     docs = {'urs': urs, 'ra': ra_doc([('RA-001', 'URS-001', 2, 2, 2)])}
     avisos = _avisos_sin_riesgo(docs)
     assert len(avisos) == 1 and 'URS-002' in avisos[0].issue and 'URS-003' not in avisos[0].issue
+
+
+def _avisos_ra_sin_vinculo(docs):
+    return [c for c in tracer.analyze(docs, None)['coherence'] if c.docType == 'RA' and 'no vincula' in c.issue]
+
+
+def test_ra_que_no_traza_ningun_requisito_avisa_una_sola_vez():
+    docs = _basico(['URS-001', 'URS-002', 'URS-003'], [], riesgos=[('RA-001', '', 2, 2, 2), ('RA-002', '', 1, 1, 1)])
+    avisos = _avisos_ra_sin_vinculo(docs)
+    assert len(avisos) == 1 and avisos[0].severity == 'MENOR'
+    assert _avisos_sin_riesgo(docs) == []           # no uno por requisito
+
+
+def test_ra_que_traza_algun_requisito_no_da_el_aviso_unico():
+    docs = _basico(['URS-001', 'URS-002'], [], riesgos=[('RA-001', 'URS-001', 2, 2, 2)])
+    assert _avisos_ra_sin_vinculo(docs) == [] and len(_avisos_sin_riesgo(docs)) == 1
+
+
+def test_sin_requisitos_o_sin_ra_no_da_el_aviso_unico():
+    assert _avisos_ra_sin_vinculo(_basico(['URS-001'], [])) == []
+    assert _avisos_ra_sin_vinculo({'urs': urs_doc([])}) == []
 
 
 def test_sin_ra_no_avisa():
