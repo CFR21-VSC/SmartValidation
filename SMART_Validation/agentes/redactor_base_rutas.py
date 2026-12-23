@@ -298,17 +298,32 @@ def resumen(t: dict) -> dict:
                       "guardar": t["estado"] == "listo" and not guardado}}
 
 
-def seccion_verificacion(S, perfil, t: dict, filas: list) -> dict | None:
+def _armables(ver, pendientes: list, paquete) -> list:
+    """Las entradas de `ver.items` que entran en un lote de la segunda lectura (lo demas queda sin verificar, a la vista, con su causa)."""
+    out = []
+    for e in ver.items(pendientes, paquete):
+        try:
+            vi.armar_lote([{"id": "i01", "texto": e["texto"], "fuentes": e["fuentes"]}])
+            out.append(e)
+        except ValueError:
+            pass
+    return out
+
+
+def seccion_verificacion(S, perfil, t: dict, filas: list, paquete=None) -> dict | None:
     """Lo que la pantalla necesita saber de la segunda lectura de un trabajo: los conteos por veredicto, cuantos items quedan por verificar
     y si se puede pedir. None si el trabajo no la hizo ni la hace (sin `versiones.verificador`: la pantalla es la de siempre)."""
     ver = getattr(perfil, "verificacion", None)
     if ver is None or not (t.get("versiones") or {}).get("verificador"):
         return None
-    por_verificar = len(alm.filas_por_verificar(filas, ver.clases))
+    pendientes = alm.filas_por_verificar(filas, ver.clases)
+    por_verificar = len(pendientes)
+    # el boton solo se ofrece si hay algo que se pueda armar en un lote (con las fuentes vigentes); sin ellas, el pedido lo explica
+    hay_armable = bool(por_verificar) and (paquete is None or bool(_armables(ver, pendientes, paquete)))
     ultima = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "VERIF"), None)
     habilitada = habilitada_verificacion(S, perfil)
     return {**alm.resumen_verificacion(filas), "activa": True, "habilitada": habilitada, "por_verificar": por_verificar,
-            "puede_verificar": bool(habilitada and por_verificar and t["estado"] == "listo" and t["guardado_en"] is None),
+            "puede_verificar": bool(habilitada and hay_armable and t["estado"] == "listo" and t["guardado_en"] is None),
             "ultima": None if ultima is None else {"resultado": ultima.get("resultado"), "lotes": ultima.get("lotes", 0),
                                                    "costo_usd": ultima.get("costo_usd", 0.0), "causas": ultima.get("causas") or {}}}
 
@@ -701,7 +716,7 @@ class RedactorRutas:
             cobertura = perfil.cobertura(todas, paquete) if paquete is not None else None
             p["filas"] = [perfil.fila_publica(f, paquete) for f in p["filas"]]
             extra = {}
-            sec = seccion_verificacion(S, perfil, t, todas) if getattr(perfil, "verificacion", None) is not None else None
+            sec = seccion_verificacion(S, perfil, t, todas, paquete) if getattr(perfil, "verificacion", None) is not None else None
             if sec is not None:
                 extra["verificacion"] = sec
                 extra["descartados_2l"] = [perfil.fila_publica(f, paquete) for f in todas
@@ -979,13 +994,7 @@ class RedactorRutas:
             return None
         modelo = config.modelo_de(vi.AGENTE)
         pendientes = alm.filas_por_verificar(alm.filas_de(db, t["id"]), ver.clases)
-        armables = []
-        for e in ver.items(pendientes, res["paquete"]):
-            try:
-                vi.armar_lote([{"id": "i01", "texto": e["texto"], "fuentes": e["fuentes"]}])
-                armables.append(e)
-            except ValueError:
-                pass            # lo que no se puede armar queda sin verificar, a la vista, con su causa
+        armables = _armables(ver, pendientes, res["paquete"])        # lo que no se puede armar queda sin verificar, a la vista, con su causa
         if not armables:
             self._send_json(409, {"ok": False, "reason": "nada_que_verificar", "error": MENSAJES_VERIFICACION["nada_que_verificar"]})
             return None
@@ -1133,7 +1142,7 @@ class RedactorRutas:
                 t = alm.obtener(db, pid, tid)
                 filas = alm.filas_de(db, tid)
                 paq = self._red_paquete_vigente(S, db, pid, t) if _pide_paquete_para_pendientes(perfil) else None
-                return self._send_json(200, {"ok": True, "resultado": r, "verificacion": seccion_verificacion(S, perfil, t, filas),
+                return self._send_json(200, {"ok": True, "resultado": r, "verificacion": seccion_verificacion(S, perfil, t, filas, self._red_paquete_vigente(S, db, pid, t)),
                                              "pendientes": alm.pendientes_de_confirmar(db, perfil, tid, paquete=paq), "trabajo": resumen(t)})
         except alm.ErrorRedactor as e:
             cuerpo = ({"ok": False, "campo": e.extra.get("campo", e.razon), "reason": e.razon, "error": e.mensaje} if e.estado == 400

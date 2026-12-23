@@ -607,3 +607,17 @@ def test_r1_descartar_la_arrastrada_es_decision_propia_y_el_origen_que_vuelve_no
     assert not ({"cascada_de", "antes", "antes_por", "antes_en"} & set(c))
     assert decidir_v(srv_v, pid, tid, br["id"], "responder_no").status_code == 200         # el origen vuelve
     assert estado_de(srv_v, tid, v["id"])["estado"] == "descartado"                       # su decision no se pisa
+
+
+def test_r3_el_boton_de_verificar_lo_pendiente_solo_cuenta_lo_que_se_puede_armar(srv_v):
+    pid, tid = hecho(srv_v)
+    inc = por_clase(srv_v, pid, tid, "alcance_incluido")[0]
+    sql_w(srv_v, "UPDATE redactor_items SET texto_editado = ?, estado = 'editado' WHERE id = ?", ("x" * 2100, inc["id"]))      # texto que no entra en un lote
+    v = propuesta(srv_v, pid, tid)["verificacion"]
+    assert v["por_verificar"] == 1 and v["puede_verificar"] is False
+    r = pedir(srv_v, "adm_a", "POST", vr(pid, tid, "estimar"), json={})
+    assert r.status_code == 409 and r.json()["reason"] == "nada_que_verificar"          # el boton no ofrecia lo que el servidor niega
+    # control positivo: un texto que si se arma vuelve a ofrecer el boton
+    sql_w(srv_v, "UPDATE redactor_items SET texto_editado = ? WHERE id = ?", (inc["texto"] + " del servicio", inc["id"]))
+    v = propuesta(srv_v, pid, tid)["verificacion"]
+    assert v["por_verificar"] == 1 and v["puede_verificar"] is True
