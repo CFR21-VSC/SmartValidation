@@ -6,6 +6,7 @@ Devolvé la lista de requisitos y la lista de puntos abiertos (puede estar vací
 - clase: «funcional» en las tandas funcionales y de pasos del proceso; «no_funcional» solo en la tanda no funcional.
 - grupo: exactamente el grupo de la tanda.
 - texto: una sola oración en infinitivo («Registrar…», «Permitir…», «Bloquear…»), de 20 a 300 caracteres, que diga qué debe hacer el sistema. Un requisito por cosa verificable; no partas una lista cerrada de un mismo control en varios requisitos.
+- Un control que impide algo se escribe en infinitivo afirmativo («Impedir…», «Bloquear…»), no con «No» delante.
 - origenes: de 1 a 3 orígenes de donde sale el requisito. Cada uno es {tipo, ref}: tipo «manual» con el ref de un <item> de esta tanda, «mapa» con el id de un <paso> de esta tanda, o «ficha» con el nombre de un campo de la <ficha> (solo en la tanda no funcional). Usá únicamente refs que figuran en el mensaje.
 - carencia: true solo si el requisito corrige o compensa algo que la fuente documenta como faltante o mal («el equipo opera con el sello de calibración vencido», «el préstamo de una herramienta se registra sin firma del encargado»): el origen sigue siendo esa fuente, y en el documento queda como carencia documentada; false en todo otro caso.
 - tipo_propuesto: «M» si el sistema debe cumplirlo sí o sí, «D» si es deseable.

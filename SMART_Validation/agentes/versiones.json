@@ -47,7 +47,8 @@
     "R-URS-INS-0.10": "43cb8ad24445",
     "R-URS-INS-0.11": "0b9c70c42a4b",
     "R-URS-INS-0.12": "06dc780631d9",
-    "R-URS-INS-0.13": "2bd4c51fa668"
+    "R-URS-INS-0.13": "2bd4c51fa668",
+    "R-URS-INS-0.14": "2cb1ab2cb983"
   },
   "redactor_urs.verificacion": {
     "R-URS-VER-0.1": "21df7fc143e6",
@@ -78,7 +79,8 @@
     "R-URS-VER-0.26": "32a22fc0ec83",
     "R-URS-VER-0.27": "812fac533520",
     "R-URS-VER-0.28": "cfa72883459f",
-    "R-URS-VER-0.29": "5924be5c5d39"
+    "R-URS-VER-0.29": "5924be5c5d39",
+    "R-URS-VER-0.30": "831d319d9a7f"
   },
   "redactor_hlra.instrucciones": {
     "R-HLRA-INS-0.1": "02ef28a85dbb",

@@ -241,8 +241,8 @@ def test_versiones_registradas():
     v = mo.versiones_vigentes()
     for pieza, p in (("redactor_urs.instrucciones", v["instrucciones"]), ("redactor_urs.verificacion", v["verificacion"])):
         assert versiones.registrada(pieza, p["legible"], p["huella"]), pieza
-    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.13"
-    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.29"
+    assert v["instrucciones"]["legible"] == mo.VERSION_INSTRUCCIONES == "R-URS-INS-0.14"
+    assert v["verificacion"]["legible"] == mo.VERSION_VERIFICACION == "R-URS-VER-0.30"
     assert mo.huella_instrucciones() == versiones.huella_texto(mo.texto_sistema())
 
 
@@ -591,3 +591,43 @@ def test_la_cantidad_de_usuarios_de_los_roles_de_la_ficha_respalda_una_cifra_con
     ref = [{"tipo": "ficha", "ref": "roles_usuarios"}]
     assert mo._cifras_ok("Gestionar los roles Encargado y Operario con 8 y 12 usuarios respectivamente", ref, pq)
     assert not mo._cifras_ok("Gestionar el rol Encargado con 9 usuarios", ref, pq)
+
+
+def test_un_bloqueo_en_negativo_con_infinitivo_pasa_el_filtro_de_forma():
+    """Medicion 2026-12: «No permitir cerrar…» se descartaba por «forma» y se perdia un control real del manual."""
+    for texto in ("No permitir cerrar la lista de verificación si algún punto está marcado No cumple",
+                  "No admitir el cierre de la lista con puntos sin revisar", "No aceptar un código de muestra repetido en el mismo lote",
+                  "Impedir el cierre de la lista con puntos sin revisar", "Bloquear la cuenta tras intentos fallidos consecutivos",
+                  "Rechazar un código de muestra repetido en el mismo lote", "Evitar el cierre de la lista con puntos sin revisar"):
+        assert _motivos(texto, "Registra el acceso.") == {}, texto
+
+
+def test_el_filtro_de_forma_sigue_descartando_lo_que_no_empieza_con_infinitivo():
+    for texto in ("El sistema debe registrar cada acceso al sistema", "No el sistema registra cada acceso al sistema",
+                  "No se permite cerrar la lista de verificación con puntos sin revisar", "No lugar de almacenamiento para la muestra",
+                  "No primer acceso del usuario al sistema se registra", "No registrado el acceso del usuario al sistema",
+                  "Sin permitir cerrar la lista de verificación con puntos sin revisar", "No no permitir cerrar la lista de verificación"):
+        assert _motivos(texto, "Registra el acceso.") == {"forma": 1}, texto
+
+
+def test_las_instrucciones_piden_el_control_que_impide_algo_en_infinitivo_afirmativo():
+    t = mo.texto_sistema()
+    assert "Un control que impide algo se escribe en infinitivo afirmativo («Impedir…», «Bloquear…»)" in t
+
+
+def _nf_aloj(refs):
+    pq = {**PAQUETE, "ficha": {"instalacion": {"alojamiento": "local", "alojamiento_detalle": "Servidor virtual de la empresa"}}}
+    nf = req("operar sobre un servidor local de la empresa", [], clase="no_funcional", grupo=TANDA_NF["grupo"], tema="disponibilidad")
+    nf["origenes"] = [{"tipo": "ficha", "ref": r} for r in refs]
+    return mo.verificar(json.dumps({"requisitos": [nf], "puntos_abiertos": []}), TANDA_NF, pq)
+
+
+def test_el_requisito_de_alojamiento_cita_el_tipo_y_el_detalle_de_la_ficha():
+    """Medicion 2026-12: afirmaba «local» (campo alojamiento) pero citaba solo alojamiento_detalle."""
+    for refs in (["instalacion.alojamiento_detalle"], ["instalacion.alojamiento"],
+                 ["instalacion.alojamiento_detalle", "instalacion.alojamiento"]):
+        r = _nf_aloj(refs)
+        assert r["descartados"] == {} and len(r["requisitos"]) == 1, refs
+        assert sorted(o["ref"] for o in r["requisitos"][0]["origenes"]) == ["instalacion.alojamiento", "instalacion.alojamiento_detalle"], refs
+    r = _nf_aloj(["instalacion"])
+    assert [o["ref"] for o in r["requisitos"][0]["origenes"]] == ["instalacion"]

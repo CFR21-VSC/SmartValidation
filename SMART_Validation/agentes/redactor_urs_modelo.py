@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.13", "R-URS-VER-0.29"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.14", "R-URS-VER-0.30"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -45,6 +45,7 @@ _CLAVES_REQ = _CLAVES_REQ_BASE | {"carencia"}      # `carencia`: el requisito co
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _RE_CIFRA = re.compile(r"\d+(?:[.,]\d+)*")
 _RE_INFINITIVO = re.compile(r"[a-záéíóúñ]+(?:ar|er|ir|ír)\b")
+_RE_NEGACION_INICIAL = re.compile(r"^no\s+")
 # sustantivos y adjetivos comunes que terminan como un infinitivo pero no lo son
 _NO_INFINITIVOS = frozenset((
     "primer", "tercer", "postrer", "cualquier", "lugar", "mujer", "taller", "hogar", "azúcar", "azucar", "cáncer", "cancer",
@@ -469,7 +470,7 @@ def fuente_norma(origenes: list, paquete: dict, valor_ficha=None, extra: str = "
 
 
 def _es_infinitivo(t: str) -> bool:
-    m = _RE_INFINITIVO.match(t.casefold())
+    m = _RE_INFINITIVO.match(_RE_NEGACION_INICIAL.sub("", t.casefold(), count=1))   # «No permitir…»: un bloqueo en negativo
     return m is not None and m.group(0) not in _NO_INFINITIVOS
 
 
@@ -581,6 +582,21 @@ def descartar_repetidos(requisitos: list, previos, existentes, previas=()) -> tu
     return aceptados, descartados
 
 
+_PAR_ALOJAMIENTO = ("instalacion.alojamiento", "instalacion.alojamiento_detalle")
+
+
+def _completar_alojamiento(origenes: list, paquete: dict) -> list:
+    """Quien cita el tipo de alojamiento o su detalle de la ficha cita los dos (si la ficha trae ambos y hay lugar): la fuente mostrada
+    tiene que decir todo lo que el requisito afirma, no solo el detalle."""
+    citados = {o["ref"] for o in origenes if o["tipo"] == "ficha"}
+    if not citados & set(_PAR_ALOJAMIENTO) or "instalacion" in citados:
+        return origenes
+    for ref in _PAR_ALOJAMIENTO:
+        if ref not in citados and len(origenes) < ORIGENES_MAX and _valor_ficha(paquete.get("ficha") or {}, ref) is not None:
+            origenes.append({"tipo": "ficha", "ref": ref})
+    return origenes
+
+
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
     """{"forma_ok", "requisitos": [Req], "descartados": {motivo: n}}. Un requisito descartado cuenta un solo motivo (el
     primero que falla). Req = lo del esquema, con el texto en una linea, y «tanda»: id de la tanda."""
@@ -632,7 +648,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             descartar("existente")
             continue
         normas.append(limpio)
-        aceptados.append({**r, "texto": limpio, "origenes": [dict(o) for o in r["origenes"]], "tanda": tanda["id"], "carencia": bool(r.get("carencia"))})
+        aceptados.append({**r, "texto": limpio, "origenes": _completar_alojamiento([dict(o) for o in r["origenes"]], paquete), "tanda": tanda["id"], "carencia": bool(r.get("carencia"))})
     # Puntos abiertos: lo que las fuentes dicen distinto. Con la misma verificacion de fuentes que un requisito, sin tipo ni criticidad.
     for k, p in enumerate(crudo.get("puntos_abiertos", [])):
         if not _forma_punto(p):
