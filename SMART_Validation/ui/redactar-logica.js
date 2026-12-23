@@ -897,8 +897,8 @@ export const filaConHallazgoAbierto = (fila) => estadoVerif(fila).abierto || (pr
 export const filaEnPanelAparte = (fila) => !!fila && fila.estado === 'descartado' && ((fila.verif && fila.verif.fuera === true) || (fila.pregunta && fila.pregunta.resp === 'no_se'));
 
 // ¿La pasada en marcha solo verifica (no queda ninguna tanda por redactar)? Entonces no se «cancela»: se detiene y el trabajo sigue listo con lo ya hecho.
-export const pasadaSoloVerifica = (trabajo, verificacion, pidioVerificar) => !!pidioVerificar
-  || (!!trabajo && Number.isInteger(trabajo.tandas_total) && trabajo.tandas_total > 0 && trabajo.tandas_hechas >= trabajo.tandas_total && !!verificacion && verificacion.activa === true);
+// Lo informa el servidor en el estado del trabajo (`solo_verifica`): no depende de nada que la pantalla recuerde y se pierda al recargar.
+export const pasadaSoloVerifica = (trabajo) => !!trabajo && trabajo.solo_verifica === true;
 
 // El resumen que manda el servidor (`verificacion`), solo con enteros no negativos; null si el trabajo no tiene segunda lectura.
 export function resumenVerificacion(v) {

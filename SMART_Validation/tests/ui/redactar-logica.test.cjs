@@ -407,13 +407,12 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(L.salidasDeParcial({ verif: { v: 'sostenido' } }), []);
     assert.deepStrictEqual(L.salidasDeParcial({}), []);
   });
-  caso('pasadaSoloVerifica: sin tandas por redactar y con segunda lectura, o pedida desde la pantalla, se detiene y no se cancela', () => {
-    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 1, tandas_hechas: 1 }, { activa: true }, false), true);
-    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 2, tandas_hechas: 1 }, { activa: true }, false), false);
-    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 1, tandas_hechas: 1 }, null, false), false);
-    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 0, tandas_hechas: 0 }, { activa: true }, false), false);
-    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 2, tandas_hechas: 1 }, null, true), true);
-    assert.strictEqual(L.pasadaSoloVerifica(null, null, false), false);
+  caso('pasadaSoloVerifica: solo lo que informa el servidor (solo_verifica), sin estado local', () => {
+    assert.strictEqual(L.pasadaSoloVerifica({ solo_verifica: true, tandas_total: 1, tandas_hechas: 1 }), true);
+    assert.strictEqual(L.pasadaSoloVerifica({ solo_verifica: false, tandas_total: 1, tandas_hechas: 1 }), false);
+    assert.strictEqual(L.pasadaSoloVerifica({ tandas_total: 1, tandas_hechas: 1 }), false);
+    assert.strictEqual(L.pasadaSoloVerifica({ solo_verifica: 'true' }), false);
+    assert.strictEqual(L.pasadaSoloVerifica(null), false);
   });
   caso('preguntaDeBrecha: abierta, respondida y sin pregunta', () => {
     assert.strictEqual(L.preguntaDeBrecha({ clase: 'funcion' }), null);

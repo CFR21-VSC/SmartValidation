@@ -199,9 +199,12 @@ export async function renderRedactar(ctx) {
   }, 'confirmar');
 
   const cancelar = () => conOcupado(async (f) => {
+    const soloVerifica = pasadaSoloVerifica(f.trabajo);
     const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/cancelar', undefined, f);
     f.trabajo = r.trabajo;
-    avisar('Se pidió cancelar: termina la tanda en curso y queda lo ya redactado.', 'atencion');
+    if (r.resultado === 'detenido') avisar('La verificación se detuvo. El trabajo sigue listo, con todo lo ya redactado y decidido.', 'atencion');
+    else if (soloVerifica) avisar('Se pidió detener la verificación: termina el lote en curso y el trabajo sigue listo.', 'atencion');
+    else avisar('Se pidió cancelar: termina la tanda en curso y queda lo ya redactado.', 'atencion');
     programar();
   }, 'cancelar');
 
@@ -633,7 +636,7 @@ export async function renderRedactar(ctx) {
     const v = estadoVisible(t);
     const activo = intervaloDeConsulta(t) !== null;
     // una pasada que solo verifica (nada por redactar) no se cancela: se detiene y el trabajo sigue listo con todo lo ya hecho y decidido
-    const soloVerifica = pasadaSoloVerifica(t, f.prop && f.prop.verificacion, f.verificando);
+    const soloVerifica = pasadaSoloVerifica(t);
     const hijos = [el('h2', { class: 'sv-redactor__subtitulo', id: 'sv-rur-avance' }, 'Avance'),
       el('p', null, el('span', { class: 'sv-pildora sv-pildora--' + v.tono }, v.rotulo),
         t.cancelando ? (soloVerifica ? ' Deteniendo: termina el lote en curso. El trabajo sigue como estaba.' : ' Cancelando: termina la tanda en curso.') : null,

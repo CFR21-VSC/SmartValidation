@@ -293,6 +293,9 @@ def resumen(t: dict) -> dict:
             "progreso": prog, "descartados": t["descartados"], "creado_por": t["creado_por"], "creado_en": t["creado_en"],
             "actualizado_en": t["actualizado_en"], "terminado_en": t["terminado_en"], "reanudado_por": t["reanudado_por"],
             "guardado": guardado, "guardado_rev": t["guardado_rev"],
+            # la pasada en marcha no tiene tandas por redactar y el trabajo hace la segunda lectura: se detiene, no se cancela (la pantalla lo lee de aca)
+            "solo_verifica": bool(activo_ and (t.get("versiones") or {}).get("verificador") and t["tandas_total"] > 0
+                                  and t["tandas_hechas"] >= t["tandas_total"]),
             "puede": {"cancelar": activo_, "continuar": t["estado"] in alm.CONTINUABLES and not guardado,
                       "revisar": t["estado"] in ("listo", "parcial", "tope", "error", "cancelado") and not guardado,
                       "guardar": t["estado"] == "listo" and not guardado}}

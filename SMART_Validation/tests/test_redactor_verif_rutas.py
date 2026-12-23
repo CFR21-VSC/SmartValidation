@@ -640,3 +640,19 @@ def test_r2_un_veredicto_adverso_sobre_un_item_ya_aceptado_conserva_quien_y_cuan
     assert decidir_v(srv_v, pid, tid, inc["id"], "guardar_igual").status_code == 200
     verif = json.loads(estado_de(srv_v, tid, inc["id"])["confirmado_json"])["_verif"]
     assert verif["antes_por"] == "adm_a" and verif["d"]["salida"] == "guardar_igual"
+
+
+def test_r5_el_servidor_informa_que_la_pasada_solo_verifica_con_un_booleano(srv_v, srv_off):
+    pid, tid = hecho(srv_v)
+    t = propuesta(srv_v, pid, tid)["trabajo"]
+    assert t["solo_verifica"] is False                                                   # listo: no hay pasada en marcha
+    sql_w(srv_v, "UPDATE redactor_trabajos SET estado = 'en_curso' WHERE id = ?", (tid,))       # en_curso sin dueño: el trabajador no lo toma
+    assert propuesta(srv_v, pid, tid)["trabajo"]["solo_verifica"] is True                # sin tandas por redactar y con segunda lectura
+    sql_w(srv_v, "UPDATE redactor_trabajos SET estado = 'en_curso', tandas_hechas = 0 WHERE id = ?", (tid,))
+    assert propuesta(srv_v, pid, tid)["trabajo"]["solo_verifica"] is False               # todavia redacta
+    sql_w(srv_v, "UPDATE redactor_trabajos SET estado = 'listo', tandas_hechas = tandas_total WHERE id = ?", (tid,))
+    pid2 = listo(srv_off)                                                                # sin segunda lectura: el campo sigue siendo falso
+    tid2 = crear(srv_off, pid2)
+    esperar(srv_off, pid2, tid2)
+    sql_w(srv_off, "UPDATE redactor_trabajos SET estado = 'en_curso' WHERE id = ?", (tid2,))
+    assert propuesta(srv_off, pid2, tid2)["trabajo"]["solo_verifica"] is False
