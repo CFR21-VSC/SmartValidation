@@ -209,9 +209,18 @@ def _base_de_item(it, paquete):
     return hm._base_de_origenes(og, paquete) + " " + hm._fuente_norma(og, paquete)
 
 
+CLASES_ACTOR = ("alcance_incluido", "alcance_excluido", "proceso", "funcion", "brecha")      # la conclusion y la estrategia se arman por codigo
+
+
+def _base_de_actores(it, paquete):
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    return _base_de_item(it, paquete) + " " + _af.actores_declarados(og, paquete)
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
-            + _af.hallazgos_de_controles(ctx, _base_de_item))
+            + _af.hallazgos_de_controles(ctx, _base_de_item)
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=CLASES_ACTOR))
 
 
 CODIGO_ROTULO = "rotulo_de_fuente_distinto"

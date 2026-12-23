@@ -62,9 +62,24 @@ def puntos_sin_tema(ctx):
     return _af.hallazgos_de_tema_de_puntos(ctx, _base_de_item)
 
 
+def _base_de_actores(it, paquete):
+    """La base del requisito mas lo que hereda del URS que traza: el texto de las fuentes primarias que cita ese URS y los actores de la ficha y del mapa."""
+    from . import redactor_frs_modelo as fm
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    h = fm.origenes_heredados(it, paquete)
+    textos = []
+    for o in h["refs"]:
+        try:
+            textos.append(fm._texto_del_origen(o, paquete))
+        except Exception:      # noqa: BLE001 - un origen heredado que no se puede leer no aporta texto
+            pass
+    return " ".join([_base_de_item(it, paquete)] + textos + h["piezas"] + [_af.actores_declarados(og + h["refs"], paquete)])
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
-            + _af.hallazgos_de_controles(ctx, _base_de_item))
+            + _af.hallazgos_de_controles(ctx, _base_de_item)
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "interfaz", "desempeno", "error")))
 
 
 def _tablas(ctx, titulo=None, col0=None):

@@ -161,6 +161,91 @@ def hallazgos_de_controles(ctx, base_de) -> list:
     return out
 
 
+# ── Actor (rol o area) que el item agrega y la fuente que cita no nombra ─────────────────────────────────────────────────────
+CODIGO_ACTOR = "actor_sin_fuente"
+_ART = r"(?:el|un|los|unos|del|al|cada|otro|otros|dicho)"
+# Contexto que vuelve «area» a un sustantivo corriente (produccion, mantenimiento, sistemas...): sin el, «mantenimiento del sistema» no es un actor.
+_AREA = (r"(?:areas?|departamentos?|sectores?|sector|equipos?|personal|gerencias?|jefaturas?|jefes?|servicios?|divisiones?|direcciones?|coordinaciones?|"
+         r"responsables?|supervisor(?:es|a|as)?|tecnicos?|analistas?)\s+de(?:l|\s+la|\s+los|\s+las)?\s+")
+# clave -> (patron en el texto del item, patron en la fuente). Sobre texto normalizado (sin acentos ni mayusculas). El de la fuente es mas amplio:
+# cualquier variante de la misma raiz la habilita. Lista cerrada; la aprueba el dueño.
+_ACTORES = {
+    "analista": (r"analistas?", r"analistas?"),
+    "supervisor": (r"supervisor(?:es|a|as)?", r"supervis\w*"),
+    "operador": (r"operador(?:es|a|as)?", r"operador(?:es|a|as)?"),
+    "operario": (r"operari[oa]s?", r"operari[oa]s?"),
+    "administrador": (r"administrador(?:es|a|as)?", r"administrador(?:es|a|as)?"),
+    "auditor": (r"auditor(?:es|a|as)?", r"auditor(?:es|a|as)?"),
+    "revisor": (r"revisor(?:es|a|as)?", r"revisor(?:es|a|as)?"),
+    "aprobador": (r"aprobador(?:es|a|as)?", r"aprobador(?:es|a|as)?"),
+    "tecnico": (rf"(?<!director )(?<!directora )(?<!directores )(?<!directoras )(?:{_ART}\s+)tecnic[oa]s?", r"tecnic[oa]s?"),
+    "jefe": (r"jef[ea]s?", r"jef[ea]s?"),
+    "gerente": (r"gerentes?", r"gerentes?"),
+    "direccion_tecnica": (r"director(?:es|a|as)?\s+tecnic[oa]s?|direccion\s+tecnica", r"director(?:es|a|as)?\s+tecnic[oa]s?|direccion\s+tecnica"),
+    "farmaceutico": (rf"{_ART}\s+farmaceuticos?|farmaceutic[oa]s?\s+(?:responsable|director|directora|de turno|a cargo)", r"farmaceutic[oa]s?"),
+    "responsable": (r"responsables?\s+de(?:l|\s+la|\s+los|\s+las)?\s+[a-z]+", r"responsables?"),
+    "inspector": (r"inspector(?:es|a|as)?", r"inspector(?:es|a|as)?"),
+    "verificador": (r"verificador(?:es|a|as)?(?!\s+de\b)", r"verificador(?:es|a|as)?"),
+    "usuario_clave": (r"usuarios?\s+claves?", r"usuarios?\s+claves?"),
+    "calidad_qc": (r"control(?:es)?\s+de\s+(?:la\s+)?calidad|qc", r"control(?:es)?\s+de\s+(?:la\s+)?calidad|qc"),
+    "calidad_qa": (r"garantia\s+de\s+(?:la\s+)?calidad|aseguramiento\s+de\s+(?:la\s+)?calidad|qa", r"garantia\s+de\s+(?:la\s+)?calidad|aseguramiento\s+de\s+(?:la\s+)?calidad|qa"),
+    "produccion": (rf"{_AREA}produccion", r"produccion"),
+    "deposito": (rf"{_AREA}(?:depositos?|almacen(?:es)?)", r"depositos?|almacen(?:es)?"),
+    "mantenimiento": (rf"{_AREA}mantenimiento", r"mantenimiento"),
+    "ingenieria": (rf"{_AREA}ingenieria", r"ingenieri[ao]\w*|ingenier[oa]s?"),
+    "sistemas_ti": (rf"{_AREA}(?:sistemas|ti|tecnologias?\s+de\s+(?:la\s+)?informacion)", r"sistemas|ti|tecnologias?\s+de\s+(?:la\s+)?informacion"),
+    "asuntos_regulatorios": (r"asuntos\s+regulatorios", r"asuntos\s+regulatorios"),
+    "laboratorio": (rf"{_AREA}laboratorios?", r"laboratorios?"),
+    "proveedor": (r"proveedor(?:es|a|as)?", r"proveedor(?:es|a|as)?"),
+}
+_LIM = r"(?<![a-z0-9-])(?:{})(?![a-z0-9-])"
+_RE_ACTOR = {k: (re.compile(_LIM.format(t)), re.compile(_LIM.format(b))) for k, (t, b) in _ACTORES.items()}
+ACTORES = tuple(_ACTORES)
+
+
+def actores_sin_fuente(texto, base) -> list:
+    """Claves cerradas (de `ACTORES`) de los actores (roles o areas) que el texto nombra y la base (el texto de las fuentes que cita el item) no
+    nombra en ninguna variante de genero ni numero. Palabra completa, sin acentos ni mayusculas; «QA» es garantia o aseguramiento de la calidad,
+    «QC» es control de calidad. «Usuario», «el sistema», «personal» y «la empresa» no son actores, ni «responsable» sin «de <algo>». No devuelve
+    ningun fragmento del texto."""
+    t, b = norm(texto), norm(base)
+    return [k for k, (en_texto, en_base) in _RE_ACTOR.items() if en_texto.search(t) and not en_base.search(b)]
+
+
+def actores_declarados(origenes, paquete) -> str:
+    """Los actores que declaran la ficha (`roles_usuarios`) y el mapa (el «quien» de cada paso) cuando el item cita la ficha o el mapa."""
+    partes = []
+    tipos = {o.get("tipo") for o in origenes or [] if isinstance(o, dict)}
+    try:
+        if "ficha" in tipos:
+            partes += [str(r.get("rol") or "") for r in (paquete.get("ficha") or {}).get("roles_usuarios") or [] if isinstance(r, dict)]
+        if "mapa" in tipos:
+            partes += [str(p.get("quien") or "") for p in (paquete.get("mapa") or {}).get("pasos") or [] if isinstance(p, dict)]
+    except (AttributeError, TypeError):
+        pass
+    return " ".join(x for x in partes if x)
+
+
+def hallazgos_de_actores(ctx, base_de, *, campos_texto, clases) -> list:
+    """[(actor_sin_fuente, donde)]: items de las `clases` (los que afirman algo del sistema o del proceso) con algun actor ausente de las fuentes que
+    citan. `base_de(item, paquete)` da esa base (cada tipo la arma con sus fuentes y lo que hereda). Los puntos abiertos y los descartados no se miran."""
+    out = []
+    paquete = ctx["paquete"]
+    sistema = str((paquete.get("sistema") or {}).get("nombre") or "") if isinstance(paquete, dict) else ""
+    for it in ctx["items"] or []:
+        if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in clases or not isinstance(it.get("texto"), str)
+                or es_punto_neutro(it["texto"])):
+            continue
+        piezas = [it["texto"]] + [v for k, v in (it.get("campos") or {}).items() if isinstance(v, str) and k in campos_texto]
+        try:
+            base = base_de(it, paquete) + " " + sistema
+        except Exception:          # noqa: BLE001 - sin poder leer sus fuentes no se juzga el item
+            continue
+        if any(actores_sin_fuente(p, base) for p in piezas):
+            out.append((CODIGO_ACTOR, str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}:{it.get('orden', 0)}")))
+    return out
+
+
 # ── Carencia sin marcar: el requisito pide lo contrario de algo que la fuente documenta como ausente ──────────────────────────────
 CODIGO_CARENCIA = "carencia_sin_marcar"
 FRASE_CARENCIA = "Surge de una carencia documentada"

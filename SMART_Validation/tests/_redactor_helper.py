@@ -83,7 +83,7 @@ def sembrar_hlra(s, pid, *, descripcion=True, categoria="GAMP 4", gampi=True, co
                 "huella_archivo, autorizado_por, autorizado_en, autorizacion_texto, autorizacion_version, creado_en) "
                 "VALUES (?, ?, 'MAN-LIMS-001', 'man-lims-001', 'Manual', 'm.pdf', 3, 10, ?, 'adm', 1.0, 'x', 'v', 1.0)", (d1, pid, "h" * 64))
             its = [{"id": f"L-{k}", "clave": f"aaaa00000000000{k}", "tipo": "funciones", "nombre": f"Función {k}", "modulo": f"Módulo {k}",
-                    "pagina": k, "paginas": [k], "seccion": f"{k}.1", "detalle": f"Detalle inventado de la función {k}.",
+                    "pagina": k, "paginas": [k], "seccion": f"{k}.1", "detalle": f"Detalle inventado de la función {k}." + (" El proveedor del servicio aloja la infraestructura." if k == 3 else ""),
                     "citas": [{"pagina": k, "cita": f"El sistema permite la función {k}."}], "apariciones": []} for k in range(1, 4)]
             dep = {"resultado": "depurado", "items": its, "modulos": [], "declaraciones": {}}
             lev = uuid.uuid4().hex

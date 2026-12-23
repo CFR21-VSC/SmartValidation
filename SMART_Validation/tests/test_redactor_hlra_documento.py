@@ -44,7 +44,7 @@ def brecha(i, tema="auditoria", sev="mayor", propuesta=None):
 
 
 def items_base(n_brechas=1):
-    its = [item(1, "alcance_incluido", "Registro de muestras y control de acceso"), item(2, "alcance_excluido", "Infraestructura del proveedor"),
+    its = [item(1, "alcance_incluido", "Registro de muestras y control de acceso"), item(2, "alcance_excluido", "Infraestructura externa del servicio"),
            item(3, "proceso", "Recepción de muestras", {"funcion_sistema": "Registra cada muestra recibida con código", "criticidad_propuesta": "alta"},
                 {"criticidad_proceso": "Alta"}),
            funcion(4, "Control de acceso"), funcion(5, "Registro de muestras", "ALTO", "Garantiza la trazabilidad de cada muestra")]

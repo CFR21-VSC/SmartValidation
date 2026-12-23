@@ -94,9 +94,15 @@ def _base_de_item(it, paquete):
     return " ".join(partes + [um.fuente_norma(og, paquete)])
 
 
+def _base_de_actores(it, paquete):
+    og = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
+    return _base_de_item(it, paquete) + " " + _af.actores_declarados(og, paquete)
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
-            + _af.hallazgos_de_controles(ctx, _base_de_item))
+            + _af.hallazgos_de_controles(ctx, _base_de_item)
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "no_funcional")))
 
 
 def puntos_sin_tema(ctx):

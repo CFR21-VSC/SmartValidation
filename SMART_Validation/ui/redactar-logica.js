@@ -44,6 +44,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
   gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse',
   termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control del sistema (impedir, bloquear o restringir) que la fuente no dice',
+  actor_sin_fuente: 'un actor (rol o área) que la fuente que cita no nombra',
   conclusion_con_juicio: 'una conclusión que afirma viabilidad o aptitud o recomienda algo', estrategia_con_juicio: 'una estrategia que afirma viabilidad o aptitud o recomienda algo',
   ref_mapa_ambigua: 'una cita del mapa sin proceso cuando hay varios procesos', ref_mapa_inexistente: 'una cita a un paso del mapa que no existe',
   mencion_sin_cita: 'un texto que nombra una función o una brecha que no cita entre sus orígenes',

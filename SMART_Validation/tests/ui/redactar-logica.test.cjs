@@ -364,13 +364,15 @@ const UI = path.join(RAIZ, 'ui');
   });
   caso('textoHallazgoAutoverificacion: los codigos nuevos de 2.x y de procesos tienen frase propia y sin texto del servidor', () => {
     for (const c of ['termino_sin_fuente', 'control_sin_fuente', 'conclusion_con_juicio', 'estrategia_con_juicio', 'ref_mapa_ambigua', 'ref_mapa_inexistente',
-      'origen_en_punto_abierto', 'carencia_sin_marcar', 'punto_sin_tema_comun', 'mencion_sin_cita', 'proceso_no_incluido_citado', 'transversal_sin_paso_de_proceso', 'paso_de_otro_proceso', 'proceso_sin_requisitos', 'proceso_no_reflejado', 'rotulo_de_fuente_distinto']) {
+      'origen_en_punto_abierto', 'carencia_sin_marcar', 'punto_sin_tema_comun', 'mencion_sin_cita', 'proceso_no_incluido_citado', 'transversal_sin_paso_de_proceso', 'paso_de_otro_proceso', 'proceso_sin_requisitos', 'proceso_no_reflejado', 'rotulo_de_fuente_distinto', 'actor_sin_fuente']) {
       const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'URS-007' });
       assert.notStrictEqual(t.split(' (')[0], 'una inconsistencia', c);
       assert.ok(t.endsWith('(URS-007)'));
     }
     assert.strictEqual(L.textoCorreccion({ codigo: 'rotulo_de_fuente_distinto', donde: 'GAP-001', correccion: 'manual' }), 'Se reemplaza el tipo de documento por «manual», el de la fuente citada.');
     assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'rotulo_de_fuente_distinto', donde: 'GAP-001' }, true), ['volver', 'guardar_igual']);
+    assert.deepStrictEqual(L.salidasDeHallazgo({ codigo: 'actor_sin_fuente', donde: 'URS-007' }, true), ['volver', 'guardar_igual']);
+    assert.strictEqual(L.textoHallazgoAutoverificacion({ codigo: 'actor_sin_fuente', donde: 'URS-007' }), 'un actor (rol o área) que la fuente que cita no nombra (URS-007)');
     assert.strictEqual(L.CLASES.punto_abierto, 'Punto abierto');
     assert.deepStrictEqual(L.descartesPorMotivo({ punto_sin_dos_fuentes: 1 }).map((x) => x.texto), ['punto abierto con menos de dos fuentes distintas']);
     assert.deepStrictEqual(L.descartesPorMotivo({ juicio_de_aptitud: 1 }).map((x) => x.texto), ['afirmaba viabilidad o aptitud, o recomendaba']);
