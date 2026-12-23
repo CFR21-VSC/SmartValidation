@@ -68,6 +68,11 @@ def normalizar_hallazgos(x):
     return out
 
 
+def correcciones_aplicadas(pedidas, restan) -> int:
+    """Cuantas de las correcciones pedidas dejaron efectivamente de ser hallazgo (las pedidas que siguen en `restan` no se dan por aplicadas)."""
+    return len(set(pedidas) - set(restan))
+
+
 def _seguro_donde(d) -> str:
     """`donde` es un id, un numero de seccion o «seccion fila»: lo que no tiene esa forma se manda como «0»."""
     return d if isinstance(d, str) and _DONDE.fullmatch(d) else "0"
@@ -197,7 +202,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
             return [fx for fx in fixes_ if not (fx["aplicar"] and all(p[0] == "origen" for p in fx["aplicar"]))]
         aplicar = a_aplicar(hallazgos, fixes)
         if aplicar:
-            antes, items_v, agregados, pedidos_n = hallazgos, filas, 0, len(aplicar)
+            antes, items_v, agregados = hallazgos, filas, 0
+            pedidos = {clave(h) for h in hallazgos if clave(h) in pedidas and (h["codigo"], h["donde"]) in fixes}
             pasos_origen = [p for fx in aplicar for p in fx["aplicar"] if p[0] == "origen"]
             if pasos_origen:
                 # La fuente que se suma vale solo para armar y verificar: el trabajo guardado (filas, huella de revision) no cambia.
@@ -219,9 +225,10 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
                 hallazgos, fixes = verificar(armado["documento"], items_v)
             restan = {clave(h) for h in hallazgos}
             quedaron = [h for h in antes if clave(h) not in restan]
-            if aplicar or agregados:        # una correccion que no se pudo aplicar no se da por hecha: el hallazgo sigue a la vista
+            aplicadas = correcciones_aplicadas(pedidos, restan)
+            if aplicadas:        # una correccion que no se pudo aplicar no se da por hecha: el hallazgo sigue a la vista y no se asienta
                 asientos.append((f"{perfil.agente}_autoverificacion_corregida",
-                                 f"Trabajo {tid}: se aplico la correccion propuesta a {pedidos_n} hallazgo(s) de autoverificacion del {perfil.tipo}"
+                                 f"Trabajo {tid}: se aplico la correccion propuesta a {aplicadas} hallazgo(s) de autoverificacion del {perfil.tipo}"
                                  + (f" ({conteo(quedaron)})" if quedaron else "") + (f"; se sumaron {agregados} fuente(s) citada(s)" if agregados else "") + "."))
     aceptada = []
     if hallazgos:

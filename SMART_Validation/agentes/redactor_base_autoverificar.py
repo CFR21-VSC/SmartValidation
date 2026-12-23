@@ -168,19 +168,21 @@ def hallazgos_de_verificacion(items, clases=()) -> list:
     return out
 
 
-def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil) -> list:
+def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil, cache=None) -> list:
     """Copia de las filas del trabajo con las fuentes que los pasos ("origen", fila_id, tipo, ref) suman a cada item; las filas que se pasan
     no se tocan y lo que se guarda en el trabajo no cambia: la correccion vale solo para armar y verificar el documento. Cada paso se
     vuelve a validar aca con el paquete del propio proyecto, sin confiar en quien lo calculo: la fila existe, el tipo es valido para ese item,
     la fuente existe en el paquete, no esta ya citada (ni heredada), cabe en el tope y trae algo de lo que a la fila le falta. Un paso que
-    no valida se omite (el hallazgo sigue). Nunca lanza."""
+    no valida se omite (el hallazgo sigue). Tampoco se aplica una fuente que es postura de un punto abierto de las filas ni un paso de otro proceso.
+    `cache`: el de la verificacion (las raices de cada unidad se calculan una vez). Nunca lanza."""
     from . import redactor_afirmaciones as af
     cfg = getattr(getattr(perfil, "autoverificacion", None), "cita", None)
     nuevas = [dict(f) for f in filas or []]
     if cfg is None:
         return nuevas
     por_id = {f.get("id"): f for f in nuevas if isinstance(f, dict)}
-    cache = {}
+    cache = {} if cache is None else cache
+    en_punto = af.origenes_en_punto(nuevas)
     for p in pasos or []:
         try:
             if not (isinstance(p, tuple) and len(p) == 4 and p[0] == "origen" and isinstance(p[2], str) and isinstance(p[3], str)):
@@ -196,7 +198,7 @@ def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil) -> list:
                 continue
             if not any(u["tipo"] == tipo and u["ref"] == ref for u in af._unidades_con_texto(cache, cfg, paquete)):
                 continue        # la fuente no existe en el paquete de este proyecto
-            if not af.origen_aporta(fila, tipo, ref, paquete, cfg, cache):
+            if not af.origen_aporta(fila, tipo, ref, paquete, cfg, cache, en_punto):
                 continue
             fila["origenes"] = existentes + [{"tipo": tipo, "ref": ref}]
         except Exception:      # noqa: BLE001 - un paso que no se puede validar no se aplica

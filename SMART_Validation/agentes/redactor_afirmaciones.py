@@ -5,6 +5,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable
 
+from . import mapeador_refs as _refs
+
 
 def texto_de_verificacion(tipo: str) -> str:
     """El codigo de las reglas de autoverificacion de un tipo (`urs`, `frs`, `hlra`) y de las reglas compartidas: lo cubre la huella de
@@ -75,10 +77,10 @@ _RE_COORD_ANTES = re.compile(rf"([{_ALFA}][{_ALFA}0-9]+)\s+(?:o|u|y|e)\s+$")
 _RE_COORD_DESPUES = re.compile(rf"\s+(?:o|u|y|e)\s+([{_ALFA}][{_ALFA}0-9]+)(?![A-Za-z0-9áéíóúüñ])")
 
 
-def _coordinada_con_la_fuente(t, m, b, permitidos) -> bool:
-    """¿La sigla esta coordinada («DENTRO o FUERA») con otra etiqueta en mayusculas que si figura en la fuente citada? Es una etiqueta de pantalla."""
+def _coordinada_con_la_fuente(t, m, b) -> bool:
+    """¿La sigla esta coordinada («DENTRO o FUERA») con otra etiqueta en mayusculas que si figura en la fuente citada (una sigla permitida no basta)? Es una etiqueta de pantalla."""
     for v in (_RE_COORD_ANTES.search(t[:m.start()]), _RE_COORD_DESPUES.match(t[m.end():])):
-        if v and (norm(v.group(1)) in permitidos or _en(b, norm(v.group(1)))):
+        if v and _en(b, norm(v.group(1))):
             return True
     return False
 
@@ -101,7 +103,7 @@ def claves_sin_fuente(texto, base, extra_permitidos=(), comunes=frozenset()) -> 
         if _RE_ID_PROPIO.match(tok):
             continue
         tn = norm(tok)
-        if tn in permitidos or tn in comunes or _en(b, tn) or _coordinada_con_la_fuente(t, m, b, permitidos):
+        if tn in permitidos or tn in comunes or _en(b, tn) or _coordinada_con_la_fuente(t, m, b):
             continue
         partes = [p for p in re.split(r"[-/.]", tn) if p]
         if len(partes) > 1 and all(p in permitidos or p in comunes or _en(b, p) for p in partes):
@@ -396,7 +398,8 @@ def _unidades_con_texto(cache, cfg, paquete) -> list:
             try:
                 falso = {"origenes": [{"tipo": u["tipo"], "ref": u["ref"]}], "campos": {}}
                 crudo = cfg.base_t(falso, paquete)
-                lst.append({**u, "tn": norm(crudo), "an": norm(cfg.base_a(falso, paquete)), "pc": palabras_comunes(crudo)})
+                tn = norm(crudo)
+                lst.append({**u, "tn": tn, "an": norm(cfg.base_a(falso, paquete)), "tr": frozenset(_troncos(tokens(tn)))})
             except Exception:      # noqa: BLE001 - una fuente que no se puede leer no es candidata
                 continue
         cache[k] = lst
@@ -466,24 +469,61 @@ def _es_lista_de_roles(u) -> bool:
 
 
 def _proponible(c, u, acciones) -> bool:
-    """Una ficha o una lista de roles dicen que el rol existe, no que haga una accion: no se propone para un rol con accion."""
-    return c not in acciones or (u["tipo"] != "ficha" and not _es_lista_de_roles(u))
+    """Una ficha o una lista de roles dicen que el rol existe, no que haga una accion: no se propone para un rol con accion. `acciones` es
+    {clave de rol con accion: raices de contenido del item distintas del rol}: la fuente tiene ademas que compartir al menos una (la accion
+    o su objeto); un parrafo que solo nombra al rol no completa una cita que le atribuye una accion."""
+    return c not in acciones or (u["tipo"] != "ficha" and not _es_lista_de_roles(u) and bool(u["tr"] & acciones[c]))
 
 
-def _palabras_comunes_del_paquete(cache, cfg, paquete) -> set:
-    k = ("comunes", id(cfg))
-    if k not in cache:
-        cache[k] = set().union(*[u["pc"] for u in _unidades_con_texto(cache, cfg, paquete)])
-    return cache[k]
+def origenes_en_punto(items) -> frozenset:
+    """{(tipo, ref)} que un punto abierto del documento da por contradictorios: ninguna correccion suma una fuente que ya es una postura."""
+    out = set()
+    for i in items or []:
+        if isinstance(i, dict) and i.get("clase") in CLASES_DE_PUNTO and i.get("estado") != "descartado":
+            out |= claves_de_origen(i.get("origenes"))
+    return frozenset(out)
 
 
-def analizar_item(it, paquete, cfg, cache) -> dict | None:
+def _procesos_del_item(citados, paquete):
+    """None si el proyecto no tiene varios procesos; si los tiene, los procesos del item: el de cada paso del mapa que cita o hereda y los
+    duenios de cada funcion de manual que cita (puede quedar vacio: sin proceso conocido ningun paso se propone)."""
+    procesos = paquete.get("procesos") if isinstance(paquete, dict) else None
+    if not isinstance(procesos, list) or len(procesos) < 2:
+        return None
+    duenios = {}
+    for p in procesos:
+        if isinstance(p, dict) and isinstance(p.get("funciones"), list):
+            for r in p["funciones"]:
+                duenios.setdefault(r, set()).add(p.get("codigo"))
+    out = set()
+    for tipo, ref in citados:
+        if tipo == "mapa":
+            c = _refs.canonica(ref)
+            if c:
+                out.add(_refs.partes(c)[0])
+        elif tipo == "manual":
+            out |= duenios.get(ref, set())
+    return out
+
+
+def _admite(u, en_punto, procesos_item) -> bool:
+    """¿La unidad puede proponerse como fuente a sumar? No si es postura de un punto abierto ni si es un paso de otro proceso del proyecto."""
+    if (u["tipo"], u["ref"]) in en_punto:
+        return False
+    if procesos_item is not None and u["tipo"] == "mapa":
+        c = _refs.canonica(u["ref"])
+        return bool(c) and _refs.partes(c)[0] in procesos_item
+    return True
+
+
+def analizar_item(it, paquete, cfg, cache, en_punto=frozenset()) -> dict | None:
     """Reparte lo que un item agrega y la fuente que cita no trae: {"viejo_t", "viejo_a", "cita", "claves", "fix"}. Cada clave (un rol, una sigla
-    o una cifra con unidad) tiene tres destinos: la trae la fuente citada (nada), no la trae ninguna fuente del proyecto (sigue el hallazgo viejo:
-    `termino_sin_fuente` o `actor_sin_fuente`) o la trae otra fuente (`cita_incompleta`). `fix` es la correccion estructurada
+    o una cifra con unidad) tiene tres destinos: la trae la fuente citada (nada), no la trae ninguna fuente que el item pueda citar (sigue el
+    hallazgo viejo: `termino_sin_fuente` o `actor_sin_fuente`) o la trae otra fuente (`cita_incompleta`). `fix` es la correccion estructurada
     {"a", "aplicar": [("origen", fila_id, tipo, ref)]} y solo existe si cada clave de esas tiene una unica fuente candidata (entre varias del
     mismo documento ya citado gana la que mas raices comparte con el texto del item; si siguen empatadas, ninguna), la fuente puede respaldar
-    la clave (una ficha o una lista de roles no respaldan a un rol con una accion), los tipos son validos para el item y entran en el tope.
+    la clave (una ficha, una lista de roles o un parrafo que solo nombra al rol no respaldan a un rol con una accion), no es postura de un
+    punto abierto (`en_punto`) ni un paso de otro proceso, los tipos son validos para el item y entran en el tope.
     None si el item no se juzga con este control."""
     if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in cfg.clases or not isinstance(it.get("texto"), str)
             or es_punto_neutro(it["texto"]) or not isinstance(it.get("origenes") or [], list)):
@@ -498,7 +538,7 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
         return None
     permitidos = cfg.permitidos_de(paquete)
     try:
-        comunes = _palabras_comunes_del_paquete(cache, cfg, paquete) | palabras_comunes(cfg.base_t(it, paquete))
+        comunes = palabras_comunes(cfg.base_t(it, paquete))      # solo las de las fuentes que el item cita
     except Exception:          # noqa: BLE001
         return None
     claves, resto_t = [], False
@@ -511,16 +551,31 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
     for p in piezas_a:
         claves += [("actor", k) for k in _fusionar_cargo_y_area(norm(p), actores_sin_fuente(p, base_a, ignorar))]
     claves = list(dict.fromkeys(claves))
-    acciones = frozenset(c for c in claves if c[0] == "actor" and any(_actor_con_accion(norm(p), c[1]) for p in piezas_a))
+    texto_completo = " ".join([it["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in (cfg.campos_t | cfg.campos_a)])
+    propios_item = _troncos(tokens(norm(texto_completo)))
+    acciones = {}
+    for c in claves:
+        if c[0] == "actor" and any(_actor_con_accion(norm(p), c[1]) for p in piezas_a):
+            del_rol = set()
+            for k in c[1].split("+"):
+                for m in _RE_ACTOR[k][0].finditer(norm(texto_completo)):
+                    del_rol |= _troncos(tokens(m.group(0)))
+            acciones[c] = frozenset(propios_item - del_rol)
     res = {"viejo_t": resto_t, "viejo_a": False, "cita": False, "claves": claves, "acciones": acciones, "fix": None}
     if not claves:
         return res
     citados = {(o.get("tipo"), o.get("ref")) for o in it.get("origenes") or [] if isinstance(o, dict)}
+    herencia_ok = True
     try:
         citados |= set(cfg.ya_citados(it, paquete))
+    except Exception:          # noqa: BLE001 - sin saber que hereda el item no se le propone nada (el servidor tampoco lo aplicaria)
+        herencia_ok = False
+    try:
+        tipos, maximo = cfg.tipos_de(it), cfg.maximo_de(it)
     except Exception:          # noqa: BLE001
-        pass
-    unidades = [u for u in _unidades_con_texto(cache, cfg, paquete) if (u["tipo"], u["ref"]) not in citados]
+        tipos, maximo = None, None
+    todas = _unidades_con_texto(cache, cfg, paquete)
+    unidades = [u for u in todas if (u["tipo"], u["ref"]) not in citados and (tipos is None or u["tipo"] in tipos)]     # solo las que el item puede citar
     candidatas = {c: [u for u in unidades if _cubre(c, u)] for c in claves}
     for c, cs in candidatas.items():
         if cs:
@@ -531,12 +586,12 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
             res["viejo_t"] = True
     if not res["cita"]:
         return res
-    docs_citados = {u["doc"] for u in _unidades_con_texto(cache, cfg, paquete) if (u["tipo"], u["ref"]) in citados and u["doc"]}
-    texto_completo = " ".join([it["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in (cfg.campos_t | cfg.campos_a)])
-    propios_item = _troncos(tokens(norm(texto_completo)))
+    procesos_item = _procesos_del_item(citados, paquete)
+    res["admite"] = lambda u: _admite(u, en_punto, procesos_item)
+    docs_citados = {u["doc"] for u in todas if (u["tipo"], u["ref"]) in citados and u["doc"]}
     elegidas, ambiguas = [], []
     for c, cs in candidatas.items():
-        cs = [u for u in cs if _proponible(c, u, acciones)]
+        cs = [u for u in cs if _proponible(c, u, acciones) and res["admite"](u)]
         if not cs:
             if candidatas[c]:
                 ambiguas.append(c)                                 # solo la trae una fuente que no puede respaldarla: sin correccion
@@ -544,7 +599,7 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
         if len(cs) > 1:
             cs = [u for u in cs if u["doc"] in docs_citados]       # en varias fuentes: la del mismo documento que ya cita
         if len(cs) > 1:                                            # y si son varias: la que mas raices comparte con el texto del item
-            puntos = [len(_troncos(tokens(u["tn"])) & propios_item) for u in cs]
+            puntos = [len(u["tr"] & propios_item) for u in cs]
             cs = [u for u, n in zip(cs, puntos) if n == max(puntos)]
         if len(cs) == 1:
             if (cs[0]["tipo"], cs[0]["ref"]) not in {(e["tipo"], e["ref"]) for e in elegidas}:
@@ -554,12 +609,9 @@ def analizar_item(it, paquete, cfg, cache) -> dict | None:
     elegidas_claves = {(e["tipo"], e["ref"]) for e in elegidas}
     if any(not any((u["tipo"], u["ref"]) in elegidas_claves and _proponible(c, u, acciones) for u in candidatas[c]) for c in ambiguas):
         return res                                                 # una clave en varias fuentes sin una que desempate: sin correccion
-    try:
-        tipos, maximo = cfg.tipos_de(it), cfg.maximo_de(it)
-    except Exception:          # noqa: BLE001
-        return res
     propios = [o for o in it.get("origenes") or [] if isinstance(o, dict)]
-    if (elegidas and isinstance(it.get("id"), str) and all(e["tipo"] in tipos for e in elegidas) and len(propios) + len(elegidas) <= maximo):
+    if (herencia_ok and tipos is not None and elegidas and isinstance(it.get("id"), str) and all(e["tipo"] in tipos for e in elegidas)
+            and len(propios) + len(elegidas) <= maximo):
         res["fix"] = {"a": _rotulo_de_correccion(elegidas), "aplicar": [("origen", it["id"], e["tipo"], e["ref"]) for e in elegidas]}
     return res
 
@@ -569,7 +621,10 @@ def evaluar_cita(ctx, it, cfg):
     cache = ctx.setdefault("_cita", {})
     k = ("item", id(cfg), id(it))
     if k not in cache:
-        cache[k] = analizar_item(it, ctx["paquete"], cfg, cache)
+        k_punto = ("en_punto", id(ctx["items"]))
+        if k_punto not in cache:
+            cache[k_punto] = origenes_en_punto(ctx["items"])
+        cache[k] = analizar_item(it, ctx["paquete"], cfg, cache, cache[k_punto])
     return cache[k]
 
 
@@ -587,13 +642,16 @@ def hallazgos_de_cita(ctx, cfg) -> list:
     return out
 
 
-def origen_aporta(fila, tipo, ref, paquete, cfg, cache) -> bool:
-    """¿La fuente (tipo, ref) trae alguna de las claves que a la fila le faltan en las fuentes que ya cita?"""
-    ev = analizar_item(fila, paquete, cfg, cache)
+def origen_aporta(fila, tipo, ref, paquete, cfg, cache, en_punto=frozenset()) -> bool:
+    """¿La fuente (tipo, ref) trae alguna de las claves que a la fila le faltan en las fuentes que ya cita, y puede proponerse (no es postura de
+    un punto abierto ni un paso de otro proceso)?"""
+    ev = analizar_item(fila, paquete, cfg, cache, en_punto)
     if not ev:
         return False
     u = next((u for u in _unidades_con_texto(cache, cfg, paquete) if u["tipo"] == tipo and u["ref"] == ref), None)
-    return u is not None and any(_cubre(c, u) and _proponible(c, u, ev["acciones"]) for c in ev["claves"])
+    admite = ev.get("admite")
+    return (u is not None and (admite is None or admite(u))
+            and any(_cubre(c, u) and _proponible(c, u, ev["acciones"]) for c in ev["claves"]))
 
 
 # ── Tarea de una persona o regla de un procedimiento redactada como funcion del sistema ──────────────────────────────────────────
@@ -645,14 +703,23 @@ def _sigla_por_ref(paquete) -> dict:
     return out
 
 
+_RE_SIGLA_PROCEDIMIENTO = re.compile(r"(?:SOP|POE|PNO|PON|POS|INS|IT)(?:[-\d].*)?")
+
+
+def _es_procedimiento(sigla) -> bool:
+    """¿La sigla del documento es la de un procedimiento? El paquete trae solo la sigla (MAN, SOP, SOP-<tipo> o DOC, por el prefijo del
+    codigo), no el tipo del documento: lista cerrada exacta (SOP, POE, PNO, PON, POS, INS, IT), sola o seguida de guion o digito. «DOC» no."""
+    return isinstance(sigla, str) and _RE_SIGLA_PROCEDIMIENTO.fullmatch(sigla.strip().upper()) is not None
+
+
 def _sujeto_humano_en(oraciones, propios) -> bool:
     """¿Alguna oracion de la fuente que comparte contenido con el item tiene un rol con un verbo de deber o de accion a continuacion y ninguna
     palabra que ponga al sistema como sujeto?"""
     for o in oraciones:
         if len(_troncos(tokens(o)) & propios) < 2 or _RE_SISTEMA_EN_FUENTE.search(o):
             continue
-        for _k, (_t, en_base) in _RE_ACTOR.items():
-            for m in en_base.finditer(o):
+        for _k, (en_texto, _b) in _RE_ACTOR.items():        # el patron estricto del rol: «la aprobacion del lote» no es una persona
+            for m in en_texto.finditer(o):
                 if _RE_VERBO_DE_PERSONA.search(o[m.end():m.end() + _VENTANA_VERBO]):
                     return True
     return False
@@ -661,10 +728,7 @@ def _sujeto_humano_en(oraciones, propios) -> bool:
 def _oraciones_de(origenes, paquete, cfg) -> list:
     out = []
     for o in origenes:
-        try:
-            out += [x for x in re.split(r"[.;]", norm(cfg.texto_de(o, paquete))) if x.strip()]
-        except Exception:      # noqa: BLE001 - un origen que no se lee no aporta oraciones
-            pass
+        out += [x for x in re.split(r"[.;]", norm(cfg.texto_de(o, paquete))) if x.strip()]      # si un origen no se lee, sube: el item da autoverificacion_fallo
     return out
 
 
@@ -690,7 +754,7 @@ def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
         # La fuente tiene que poner a una persona como sujeto (si dice «el sistema envia…» el paso fuera del sistema es otra cosa: una interfaz).
         if _sujeto_humano_en(_oraciones_de(origenes, paquete, cfg), propios):
             senal = "A"
-    elif (all(o["tipo"] == "manual" for o in origenes) and all(siglas.get(r, "").upper().startswith("SOP") for r in manuales)
+    elif (all(o["tipo"] == "manual" for o in origenes) and all(_es_procedimiento(siglas.get(r, "")) for r in manuales)
           and not any(r in dentro for r in manuales)):
         if _sujeto_humano_en(_oraciones_de(origenes, paquete, cfg), propios):
             senal = "B"
@@ -704,23 +768,19 @@ def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
     # Solo cuentan las raices que la fuente citada NO trae: si ya las contiene, la cita no esta incompleta y no hay motivo para callar.
     propios = set(propios)
     for o in origenes:
-        try:
-            propios -= _troncos(tokens(norm(cfg.texto_de(o, paquete))))
-        except Exception:      # noqa: BLE001 - un origen que no se lee no resta raices
-            pass
-    citados = {(o.get("tipo"), o.get("ref")) for o in origenes}
-    try:
-        citados |= set(cfg.cita.ya_citados(it, paquete))
-    except Exception:          # noqa: BLE001
-        pass
+        k = ("tr_origen", id(cfg), o["tipo"], o["ref"])
+        if k not in cache:
+            cache[k] = frozenset(_troncos(tokens(norm(cfg.texto_de(o, paquete)))))      # si un origen no se lee, sube: autoverificacion_fallo
+        propios -= cache[k]
+    citados = {(o.get("tipo"), o.get("ref")) for o in origenes} | set(cfg.cita.ya_citados(it, paquete))
     for u in _unidades_con_texto(cache, cfg.cita, paquete):
         if (u["tipo"], u["ref"]) in citados or u["tipo"] == "ficha":
             continue
-        if u["tipo"] == "manual" and (siglas.get(u["ref"], "").upper().startswith("SOP") or (u["ref"] in fuera and u["ref"] not in dentro)):
+        if u["tipo"] == "manual" and (_es_procedimiento(siglas.get(u["ref"], "")) or (u["ref"] in fuera and u["ref"] not in dentro)):
             continue
         if u["tipo"] == "mapa" and (pasos.get(u["ref"]) or {}).get("fuera_sistema"):
             continue
-        if len(_troncos(tokens(u["tn"])) & propios) >= 2:
+        if len(u["tr"] & propios) >= 2:
             return None
     return senal
 

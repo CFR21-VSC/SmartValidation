@@ -98,8 +98,8 @@ def test_si_no_entra_en_el_tope_de_origenes_no_hay_correccion():
 def test_ficha_solo_se_sugiere_en_no_funcional_y_si_el_rol_no_hace_una_accion():
     pq = _paquete()
     pq["ficha"].pop("interfaces")                                                           # sin otra parte de la ficha que declare los roles
-    hs, fixes = _urs("Mostrar la lista visible para el analista", pq)                      # el rol solo esta en la ficha
-    assert (CITA, "URS-001") in hs and not fixes
+    hs, fixes = _urs("Mostrar la lista visible para el analista", pq)                      # el rol solo esta en la ficha, que un funcional no puede citar
+    assert (ACTOR, "URS-001") in hs and not [h for h in hs if h[0] == CITA] and not fixes
     hs, fixes = _urs("Mostrar la lista visible para el analista", pq, clase="no_funcional")
     assert fixes[(CITA, "URS-001")] == {"a": "agregar ficha roles usuarios", "aplicar": [("origen", "i1", "ficha", "roles_usuarios")]}
 
@@ -173,7 +173,7 @@ def test_siglas_genericas_del_dominio_no_cuentan_como_clave_sin_fuente():
 def test_una_palabra_en_mayusculas_que_es_palabra_comun_en_alguna_fuente_no_es_sigla():
     assert af.claves_sin_fuente("Marcar el estado como DENTRO", "", comunes={"dentro"}) == []
     assert af.claves_sin_fuente("Marcar el estado como DENTRO", "") == [("sigla", "dentro")]
-    pq = _paquete(d1_b="El valor queda dentro del rango definido.")
+    pq = _paquete(d1_a="El valor queda dentro del rango definido.")                        # la palabra comun tiene que estar en la fuente que el item cita
     hs, fixes = _urs("Marcar el estado como DENTRO", pq)
     assert not [h for h in hs if h[0] in (CITA, TERMINO)] and not fixes
     pq2 = _paquete(d1_b="Los resultados se envian al equipo ZEBRA por red.")              # una sigla de verdad (solo en mayusculas) sigue dando hallazgo
@@ -323,7 +323,8 @@ def test_hlra_una_brecha_solo_cita_items_de_manual():
     it = th.item(1, "brecha", "El supervisor no documenta el respaldo", {"titulo": "Respaldo sin documentar"})
     it["origenes"] = [{"tipo": "manual", "ref": "d1:i3"}]
     ctx = {"paquete": pq, "ids": {"i1": "GAP-001"}, "items": [it], "fixes": {}}
-    assert (CITA, "GAP-001") in ha.terminos(ctx) and not ctx["fixes"]
+    hs = ha.terminos(ctx)
+    assert (ACTOR, "GAP-001") in hs and not [h for h in hs if h[0] == CITA] and not ctx["fixes"]      # la descripcion no es citable por una brecha: hallazgo viejo
 
 
 def test_los_tres_perfiles_declaran_el_control_y_el_guardado_lo_conoce():
