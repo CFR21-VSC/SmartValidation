@@ -37,9 +37,26 @@ def test_hereda_pasos_del_mapa_y_el_manual_del_urs_sin_duplicar():
     assert h == {"refs": [], "piezas": [], "documentos": []}
 
 
-def test_hereda_ficha_roles_pero_no_interfaces_como_ref():
+def test_hereda_ficha_roles_e_interfaces_como_ref():
     h = mod.origenes_heredados(item(), con_fuente("Ficha: roles | Ficha: interfaces"))
-    assert h["refs"] == [{"tipo": "ficha", "ref": "roles_usuarios"}] and h["piezas"] == ["Ficha: interfaces"]
+    assert h["refs"] == [{"tipo": "ficha", "ref": "roles_usuarios"}, {"tipo": "ficha", "ref": "interfaces.1"}] and h["piezas"] == []
+
+
+def test_hereda_ficha_instalacion_si_la_ficha_la_tiene_y_la_inexistente_queda_como_texto():
+    p = con_fuente("Ficha: instalación | Ficha: IA | Ficha: inventada")
+    h = mod.origenes_heredados(item(), p)
+    assert h["refs"] == [] and h["piezas"] == ["Ficha: instalación", "Ficha: IA", "Ficha: inventada"]        # la ficha del paquete no las trae
+    p["ficha"]["instalacion"] = {"entorno": "servidor del laboratorio"}
+    h = mod.origenes_heredados(item(), p)
+    assert h["refs"] == [{"tipo": "ficha", "ref": "instalacion"}] and h["piezas"] == ["Ficha: IA", "Ficha: inventada"]
+    p2 = con_fuente("Ficha: interfaces")
+    p2["ficha"].pop("interfaces")
+    assert mod.origenes_heredados(item(), p2) == {"refs": [], "piezas": ["Ficha: interfaces"], "documentos": []}
+
+
+def test_la_herencia_de_ficha_no_repite_lo_que_el_requisito_ya_cita():
+    h = mod.origenes_heredados(item(origenes=[{"tipo": "ficha", "ref": "interfaces.1"}]), con_fuente("Ficha: interfaces | Ficha: roles"))
+    assert h["refs"] == [{"tipo": "ficha", "ref": "roles_usuarios"}]
 
 
 def test_pieza_manual_con_un_solo_candidato_se_resuelve_a_ref():

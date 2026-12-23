@@ -160,11 +160,16 @@ def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
 
 # ── Verificacion ─────────────────────────────────────────────────────────
 
+_GRUPOS_FICHA_SIN_ITEM = ("instalacion", "ia")      # partes de la ficha que no se parten en items: el ref es el grupo entero
+
+
 def _ficha_valor(paquete: dict, ref: str):
     """El valor de la ficha de un ref `interfaces.N` (la interfaz con ese ref) o `roles_usuarios`; None si no existe."""
     ficha = paquete.get("ficha") or {}
     if ref == "roles_usuarios":
         return ficha.get("roles_usuarios") or None
+    if ref in _GRUPOS_FICHA_SIN_ITEM:
+        return ficha.get(ref) or None
     return next((i for i in ficha.get("interfaces") or [] if i.get("ref") == ref), None)
 
 
@@ -186,6 +191,22 @@ _RE_PIEZA_MANUAL = re.compile(r"^(?P<sigla>.+?)(?: §(?P<sec>\d[\d.]*))?(?: \(p�
 _RE_PIEZA_DE_FUENTE = re.compile(r"^(?:Ficha: .+|Mapa .+|.+ §\S+(?: \(pág\. \d+\))?|.+ pág\. \d+)$")      # una cita de documento, ficha o mapa (no la normativa ni la carencia)
 
 
+def _refs_de_ficha(grupo: str, paquete: dict) -> list:
+    """Los refs validos de una parte de la ficha del paquete: `roles_usuarios`, todos los `interfaces.N` (el URS no distingue cual), o el grupo
+    entero (`instalacion`, `ia`). [] si esa parte no esta en el paquete."""
+    if grupo == "interfaces":
+        return [i["ref"] for i in (paquete.get("ficha") or {}).get("interfaces") or [] if i.get("ref") and _ficha_valor(paquete, i["ref"]) is not None]
+    return [grupo] if grupo in ("roles_usuarios",) + _GRUPOS_FICHA_SIN_ITEM and _ficha_valor(paquete, grupo) is not None else []
+
+
+def _resolver_ficha(pieza: str, paquete: dict) -> tuple:
+    """Una pieza «Ficha: <parte>» del URS a los refs de esa parte de la ficha; si no existe en el paquete, vuelve como texto."""
+    rotulo = pieza[len("Ficha: "):]
+    grupos = [g for g, r in udo.FICHA_ROTULO.items() if r == rotulo]
+    refs = _refs_de_ficha(grupos[0], paquete) if grupos else []
+    return ([{"tipo": "ficha", "ref": r} for r in refs], None, []) if refs else ([], pieza, [])
+
+
 def _resolver_pieza(pieza: str, paquete: dict) -> tuple:
     """([{tipo, ref}], texto|None, [documento_id]): una pieza de la columna «Fuente» del URS («MAN §4.2 (pág. 37)», «Mapa P7», «Ficha: roles»)
     resuelta a los items que cita. Lo que no se resuelve a un item unico vuelve como texto (con el codigo del documento si su sigla es unica)."""
@@ -197,9 +218,7 @@ def _resolver_pieza(pieza: str, paquete: dict) -> tuple:
             return [{"tipo": "mapa", "ref": c} for c in citados], None, []
         return [], pieza, []
     if pieza.startswith("Ficha: "):
-        if pieza == "Ficha: " + udo.FICHA_ROTULO["roles_usuarios"] and _ficha_valor(paquete, "roles_usuarios") is not None:
-            return [{"tipo": "ficha", "ref": "roles_usuarios"}], None, []
-        return [], pieza, []                       # «Ficha: interfaces» no es un ref valido (el valido es interfaces.N)
+        return _resolver_ficha(pieza, paquete)
     m = _RE_PIEZA_MANUAL.match(pieza)
     mios = [d for d in docs if str(d.get("sigla")) == m.group("sigla")] if m else []
     if not mios:
