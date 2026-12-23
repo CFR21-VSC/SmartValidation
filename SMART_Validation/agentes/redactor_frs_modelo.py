@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.26"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.27"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -455,6 +455,27 @@ def _fuentes_del_punto_urs(fuente, paquete: dict) -> list:
             claves.add(("txt", m.group("sigla"), m.group("sec"), m.group("p1") or m.group("p2")))
         salida.append(frozenset(claves))
     return salida
+
+
+def _fuentes_de_origenes(origenes: list, paquete: dict) -> list:
+    """Una lista de formas equivalentes por cada origen del FRS (como `_fuentes_del_origen`); el origen que no se lee se salta, no tira el resto."""
+    out = []
+    for o in origenes or []:
+        try:
+            out.append(_fuentes_del_origen(o, paquete))
+        except Exception:      # noqa: BLE001 - un origen ilegible no aporta fuentes
+            pass
+    return out
+
+
+def _mismas_fuentes(a: list, b: list) -> bool:
+    """¿Dos listas de fuentes (cada una, un conjunto de formas equivalentes) nombran las mismas fuentes, sin importar el formato ni el orden?"""
+    return bool(a) and bool(b) and all(any(x & y for y in b) for x in a) and all(any(x & y for x in a) for y in b)
+
+
+def _solo_de_manual(claves) -> set:
+    """Las formas de fuentes de documento: sin el mapa ni la ficha, que comparten muchos requisitos."""
+    return {k for k in claves if k[0] not in ("mapa", "ficha") and not (k[0] == "txt" and len(k) == 2 and str(k[1]).startswith(("Mapa ", "Ficha: ")))}
 
 
 def _ya_en_urs(origenes: list, paquete: dict) -> bool:

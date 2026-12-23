@@ -103,6 +103,37 @@ def test_actores_declarados_solo_si_el_item_cita_la_ficha_o_el_mapa():
     assert af.actores_declarados(None, {}) == ""
 
 
+@pytest.mark.parametrize("texto,fuente", [
+    ("El aprobador firma el informe", "Quien aprueba el informe lo firma."), ("El aprobador firma el informe", "Los jefes aprueban el informe."),
+    ("El aprobador firma el informe", "Informe aprobado por el jefe de area."), ("El aprobador firma el informe", "Requiere aprobacion de la jefatura."),
+    ("El aprobador firma el informe", "La aprobacion por parte del jefe es obligatoria."),
+    ("El revisor controla el informe", "El jefe revisa el informe."), ("El revisor controla el informe", "Los jefes revisan el informe."),
+    ("El revisor controla el informe", "Pasa por revision por el jefe."),
+    ("El verificador controla el lote", "El jefe verifica el lote."), ("El verificador controla el lote", "Los jefes verifican el lote."),
+    ("El auditor controla el registro", "El jefe audita el registro."), ("El auditor controla el registro", "Los jefes auditan el registro.")])
+def test_el_verbo_equivalente_en_la_fuente_habilita_al_actor(texto, fuente):
+    assert af.actores_sin_fuente(texto, fuente) == []
+
+
+def test_el_verbo_de_un_actor_no_habilita_a_otro():
+    assert af.actores_sin_fuente("El revisor controla el informe", "El jefe aprueba el informe.") == ["revisor"]
+    assert af.actores_sin_fuente("El aprobador firma el informe", "El jefe revisa el informe.") == ["aprobador"]
+    assert af.actores_sin_fuente("El auditor controla el registro", "El jefe verifica el registro.") == ["auditor"]
+
+
+@pytest.mark.parametrize("texto", [
+    "Un aprobador no definido firma el informe", "Informe sin aprobador definido", "El documento no define quien aprueba el informe",
+    "No se define quien aprueba el informe", "No esta definido el aprobador del informe", "El revisor no esta definido", "Sin revisor asignado",
+    "No se define quien revisa el informe", "No define quien verifica el lote", "El auditor no esta identificado"])
+def test_declarar_que_el_actor_no_esta_definido_no_es_hallazgo(texto):
+    assert af.actores_sin_fuente(texto, "El informe se emite al cierre del lote.") == []
+
+
+def test_declarar_un_actor_no_definido_no_exime_a_los_otros_actores():
+    assert af.actores_sin_fuente("El aprobador no esta definido y el supervisor firma", "El informe se emite.") == ["supervisor"]
+    assert af.actores_sin_fuente("El aprobador firma y el aprobador no esta definido", "El informe se emite.") == ["aprobador"]
+
+
 def test_el_hallazgo_no_copia_texto():
     ctx = {"paquete": {}, "ids": {"i1": "URS-007"}, "items": [{"id": "i1", "clase": "funcional", "orden": 1, "estado": "aceptado",
                                                               "texto": "El supervisor ZETA aprueba", "campos": {}}]}
@@ -224,6 +255,13 @@ def test_hlra_conclusion_y_estrategia_no_se_miran(clase):
 
 def test_hlra_actor_en_el_impacto_de_una_funcion():
     assert _hlra("funcion", "Control de acceso", DESC, campos={"impacto": "El auditor no puede verificar quien ingreso"}) == [(COD, "FC-01")]
+
+
+def test_hlra_el_control_de_una_brecha_no_se_mira_pero_el_resto_si():
+    assert _hlra("brecha", "El respaldo no esta documentado", DESC, campos={"control": "El supervisor verifica el respaldo"}) == []
+    assert _hlra("brecha", "El respaldo no esta documentado", DESC, campos={"impacto": "El supervisor no puede verificar el respaldo"}) == [(COD, "FC-01")]
+    assert _hlra("brecha", "El supervisor no documenta el respaldo", DESC, campos={"control": "Documentar"}) == [(COD, "FC-01")]
+    assert _hlra("funcion", "Control de acceso", DESC, campos={"funcion_sistema": "El supervisor controla el acceso"}) == [(COD, "FC-01")]
 
 
 # ── de punta a punta por los perfiles: codigo, id, sin correccion ───────────────────────────────────────────────

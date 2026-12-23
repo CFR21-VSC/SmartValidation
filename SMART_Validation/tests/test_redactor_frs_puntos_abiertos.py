@@ -378,3 +378,32 @@ def test_ya_en_urs_con_dos_versiones_del_documento_en_el_paquete():
     assert mod._ya_en_urs(_orig("d1:i1", "d1:i2"), p) is True
     assert mod._ya_en_urs(_orig("d2:i1", "d2:i2"), p) is True
     assert mod._ya_en_urs(_orig("d1:i1", "d2:i2"), _con_abiertos("MAN §4.2 (pág. 3) | MAN §9.9 (pág. 20)")) is False
+
+
+# ── _puntos_heredados y _urs_en_punto_abierto: el mismo desencuentro de formato (URS «MAN §4.2 (pág. 3)», FRS «MAN-X-001 v1 §4.2 pág. 3») ──
+
+def _item_con_origenes(*refs, clase="funcional"):
+    return {"clase": clase, "estado": "propuesto", "texto": "Texto de prueba del requisito.", "origenes": _orig(*refs), "campos": {}}
+
+
+def test_puntos_heredados_compara_las_fuentes_del_frs_con_las_del_urs_en_forma_canonica():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    # el requisito del FRS cita el item por origen: su columna sale «MAN-X-001 v1 §4.2 pág. 3» y el punto del URS dice «MAN §4.2 (pág. 3)»
+    heredados = dfr._puntos_heredados([_item_con_origenes("d1:i1")], [], p)
+    assert [h["texto"] for h in heredados] == ["Punto abierto numero 0"]
+    assert dfr._puntos_heredados([_item_con_origenes("d1:i1")], [], _con_abiertos("MAN §9.9 (pág. 20) | MAN §8.1 (pág. 11)")) == []
+
+
+def test_puntos_heredados_no_repite_el_punto_que_la_tanda_ya_declaro_con_las_mismas_fuentes():
+    p = _con_abiertos("MAN §4.2 (pág. 3) | MAN §4.5 (pág. 6)")
+    propio = [{"texto": "Las fuentes difieren sobre otra cosa del sistema.", "origenes": _orig("d1:i1", "d1:i2")}]
+    assert dfr._puntos_heredados([_item_con_origenes("d1:i1")], propio, p) == []
+
+
+def test_urs_en_punto_abierto_compara_las_fuentes_del_frs_con_las_del_urs_en_forma_canonica():
+    p = copy.deepcopy(PAQUETE_C)
+    p["urs"]["puntos_abiertos"] = []
+    punto_frs = _item_con_origenes("d1:i1", "d1:i2", clase=af.CLASE_PUNTO)
+    sin = [{"id": "URS-X", "tipo": "D", "criticidad": "MEDIO", "fuente": "MAN §4.2 (pág. 3)"},
+           {"id": "URS-Y", "tipo": "D", "criticidad": "MEDIO", "fuente": "MAN §9.9 (pág. 20)"}]
+    assert [r["id"] for r in dfr._urs_en_punto_abierto(sin, [punto_frs], p)] == ["URS-X"]

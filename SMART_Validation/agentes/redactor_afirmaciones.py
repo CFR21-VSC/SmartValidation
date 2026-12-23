@@ -175,9 +175,9 @@ _ACTORES = {
     "operador": (r"operador(?:es|a|as)?", r"operador(?:es|a|as)?"),
     "operario": (r"operari[oa]s?", r"operari[oa]s?"),
     "administrador": (r"administrador(?:es|a|as)?", r"administrador(?:es|a|as)?"),
-    "auditor": (r"auditor(?:es|a|as)?", r"auditor(?:es|a|as)?"),
-    "revisor": (r"revisor(?:es|a|as)?", r"revisor(?:es|a|as)?"),
-    "aprobador": (r"aprobador(?:es|a|as)?", r"aprobador(?:es|a|as)?"),
+    "auditor": (r"auditor(?:es|a|as)?", r"auditor(?:es|a|as)?|auditan?|auditad[oa]s?\s+por"),
+    "revisor": (r"revisor(?:es|a|as)?", r"revisor(?:es|a|as)?|revisan?|revisad[oa]s?\s+por|revision\s+por"),
+    "aprobador": (r"aprobador(?:es|a|as)?", r"aprob\w*|aprueb\w*"),
     "tecnico": (rf"(?<!director )(?<!directora )(?<!directores )(?<!directoras )(?:{_ART}\s+)tecnic[oa]s?", r"tecnic[oa]s?"),
     "jefe": (r"jef[ea]s?", r"jef[ea]s?"),
     "gerente": (r"gerentes?", r"gerentes?"),
@@ -185,7 +185,7 @@ _ACTORES = {
     "farmaceutico": (rf"{_ART}\s+farmaceuticos?|farmaceutic[oa]s?\s+(?:responsable|director|directora|de turno|a cargo)", r"farmaceutic[oa]s?"),
     "responsable": (r"responsables?\s+de(?:l|\s+la|\s+los|\s+las)?\s+[a-z]+", r"responsables?"),
     "inspector": (r"inspector(?:es|a|as)?", r"inspector(?:es|a|as)?"),
-    "verificador": (r"verificador(?:es|a|as)?(?!\s+de\b)", r"verificador(?:es|a|as)?"),
+    "verificador": (r"verificador(?:es|a|as)?(?!\s+de\b)", r"verificador(?:es|a|as)?|verifican?|verificad[oa]s?\s+por"),
     "usuario_clave": (r"usuarios?\s+claves?", r"usuarios?\s+claves?"),
     "calidad_qc": (r"control(?:es)?\s+de\s+(?:la\s+)?calidad|qc", r"control(?:es)?\s+de\s+(?:la\s+)?calidad|qc"),
     "calidad_qa": (r"garantia\s+de\s+(?:la\s+)?calidad|aseguramiento\s+de\s+(?:la\s+)?calidad|qa", r"garantia\s+de\s+(?:la\s+)?calidad|aseguramiento\s+de\s+(?:la\s+)?calidad|qa"),
@@ -201,6 +201,14 @@ _ACTORES = {
 _LIM = r"(?<![a-z0-9-])(?:{})(?![a-z0-9-])"
 _RE_ACTOR = {k: (re.compile(_LIM.format(t)), re.compile(_LIM.format(b))) for k, (t, b) in _ACTORES.items()}
 ACTORES = tuple(_ACTORES)
+# Lo que el item dice para declarar justo que el actor NO esta definido («un aprobador no definido», «sin revisor asignado», «no esta definido el
+# aprobador»): no es un actor que el item agrega. Se quita del texto antes de buscar al actor; el resto del texto se sigue mirando.
+_SIN_DEFINIR = r"(?:definid|identificad|asignad|designad|especificad)\w*"
+_RE_ACTOR_INDEFINIDO = {k: re.compile(
+    rf"(?<![a-z0-9-])(?:(?:{t})\s+(?:\w+\s+)?(?:no\s+(?:esta\s+|ha\s+sido\s+|fue\s+)?{_SIN_DEFINIR}|sin\s+(?:definir|asignar|identificar|designar))"
+    rf"|sin\s+(?:(?:{t})\s+{_SIN_DEFINIR})"
+    rf"|no\s+(?:esta\s+|ha\s+sido\s+)?{_SIN_DEFINIR}\s+(?:(?:el|la|un|una)\s+)?(?:{t})"
+    rf"|no\s+se\s+(?:define|asigna|identifica|designa|especifica)\s+(?:(?:el|la|un|una)\s+)?(?:{t}))(?![a-z0-9-])") for k, (t, _b) in _ACTORES.items()}
 
 
 def actores_sin_fuente(texto, base) -> list:
@@ -209,7 +217,14 @@ def actores_sin_fuente(texto, base) -> list:
     «QC» es control de calidad. «Usuario», «el sistema», «personal» y «la empresa» no son actores, ni «responsable» sin «de <algo>». No devuelve
     ningun fragmento del texto."""
     t, b = norm(texto), norm(base)
-    return [k for k, (en_texto, en_base) in _RE_ACTOR.items() if en_texto.search(t) and not en_base.search(b)]
+    out = []
+    for k, (en_texto, en_base) in _RE_ACTOR.items():
+        if not en_texto.search(t):
+            continue
+        t_k = _RE_ACTOR_INDEFINIDO[k].sub(" ", t)       # «un aprobador no definido» declara que no hay actor, no lo agrega
+        if en_texto.search(t_k) and not en_base.search(b):
+            out.append(k)
+    return out
 
 
 def actores_declarados(origenes, paquete) -> str:

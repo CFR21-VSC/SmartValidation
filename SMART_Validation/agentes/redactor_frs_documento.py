@@ -145,23 +145,20 @@ def urs_cubiertos(items: list) -> set:
     return {u for i in _vivos(items) if i.get("clase") in ("funcional", "interfaz") for u in (i.get("campos") or {}).get("urs_origen") or []}
 
 
-def _piezas_de_manual(fuente: str) -> set:
-    return {p for p in _piezas(fuente) if not p.startswith(("Mapa ", "Ficha: "))}      # el mapa y la ficha los comparten muchos requisitos
-
-
 def _urs_en_punto_abierto(sin: list, items: list, paquete: dict) -> list:
-    """Los URS sin FRS cuya fuente de manual es la de un punto abierto (los del URS guardado o los que este FRS redacto)."""
-    from . import redactor_perfil_frs as perfil
+    """Los URS sin FRS cuya fuente de manual es la de un punto abierto (los del URS guardado o los que este FRS redacto). Se compara en forma
+    canonica (item, sigla + seccion + pagina), no por el texto de la columna: el URS escribe «MAN §4.2 (pág. 3)» y el FRS «MAN-X-001 v1 §4.2 pág. 3»."""
     piezas = set()
     for p in (paquete.get("urs") or {}).get("puntos_abiertos") or []:
-        piezas |= _piezas_de_manual(p.get("fuente"))
+        piezas |= _de_manual(mod._fuentes_del_punto_urs(p.get("fuente"), paquete))
     for i in items:
         if isinstance(i, dict) and i.get("clase") in af.CLASES_DE_PUNTO and i.get("estado") != "descartado":
-            try:
-                piezas |= _piezas_de_manual(perfil.columna_fuente(i.get("origenes") or [], paquete))
-            except Exception:      # noqa: BLE001
-                pass
-    return [r for r in sin if _piezas_de_manual(r.get("fuente")) & piezas] if piezas else []
+            piezas |= _de_manual(mod._fuentes_de_origenes(i.get("origenes") or [], paquete))
+    return [r for r in sin if _de_manual(mod._fuentes_del_punto_urs(r.get("fuente"), paquete)) & piezas] if piezas else []
+
+
+def _de_manual(fuentes) -> set:
+    return mod._solo_de_manual(set().union(*fuentes)) if fuentes else set()
 
 
 def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> dict:
@@ -337,18 +334,10 @@ def _filas_puntos(puntos: list, paquete: dict) -> list:
     return [[" ".join(p["texto"].split()), p["fuente"] if "fuente" in p else perfil.columna_fuente(p["origenes"], paquete)] for p in puntos]
 
 
-_RE_PIEZA_DE_FUENTE = re.compile(r"^(?:Ficha: .+|Mapa .+|.+ §\S+(?: \(pág\. \d+\))?|.+ pág\. \d+)$")
-
-
-def _piezas(fuente: str) -> set:
-    """Las citas de documentos, ficha o mapa de una columna «Fuente» (sin la cita normativa ni la marca de carencia)."""
-    return {p.strip() for p in str(fuente or "").split(" | ") if _RE_PIEZA_DE_FUENTE.match(p.strip())}
-
-
 def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
     """Los puntos abiertos del URS guardado cuyas fuentes el FRS tambien usa (por sus propios origenes o por los de los URS que cita): el FRS
-    los declara, sin preguntarle al modelo. Un punto que la tanda ya redacto (mismo texto) no se repite."""
-    from . import redactor_perfil_frs as perfil
+    los declara, sin preguntarle al modelo. Un punto que la tanda ya redacto (mismo texto) no se repite. Las fuentes se comparan en forma
+    canonica, como en `_urs_en_punto_abierto`."""
     urs = paquete.get("urs") or {}
     del_urs = urs.get("puntos_abiertos") or []
     if not del_urs:
@@ -356,25 +345,17 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
     usadas = set()
     por_id = fu_urs.por_id(urs)
     for i in items:
-        try:
-            usadas |= _piezas(perfil.columna_fuente(i.get("origenes") or [], paquete))
-        except Exception:      # noqa: BLE001 - un origen ilegible no aporta fuentes
-            pass
+        usadas = usadas.union(*mod._fuentes_de_origenes(i.get("origenes") or [], paquete))
         for u in (i.get("campos") or {}).get("urs_origen") or []:
-            usadas |= _piezas((por_id.get(u) or {}).get("fuente"))
+            usadas = usadas.union(*mod._fuentes_del_punto_urs((por_id.get(u) or {}).get("fuente"), paquete))
     propios = [" ".join(p["texto"].split()) for p in puntos]
-    conjuntos = set()          # el mismo conjunto de fuentes es el mismo punto: el de este FRS y los del URS entre si
-    for p in puntos:
-        try:
-            conjuntos.add(frozenset(_piezas(perfil.columna_fuente(p.get("origenes") or [], paquete))))
-        except Exception:      # noqa: BLE001
-            pass
+    conjuntos = [mod._fuentes_de_origenes(p.get("origenes") or [], paquete) for p in puntos]      # el mismo conjunto de fuentes es el mismo punto
     out = []
     for p in del_urs:
-        piezas = frozenset(_piezas(p.get("fuente")))
-        if (piezas & usadas and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios)
-                and not (piezas and piezas in conjuntos)):
-            conjuntos.add(piezas)
+        fuentes = mod._fuentes_del_punto_urs(p.get("fuente"), paquete)
+        if any(f & usadas for f in fuentes) and not any(mod.um._parecido(" ".join(p["texto"].split()), t) for t in propios) \
+                and not any(mod._mismas_fuentes(fuentes, c) for c in conjuntos):
+            conjuntos.append(fuentes)
             out.append({"texto": p["texto"], "origenes": [], "fuente": p["fuente"]})
     return out
 

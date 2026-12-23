@@ -13,6 +13,7 @@ from . import redactor_procesos_verificar as _pv
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("funcion_sistema", "impacto", "control", "titulo"))
+CAMPOS_TEXTO_ACTOR = CAMPOS_TEXTO - {"control"}      # el control de una brecha es la propuesta del agente, no una afirmacion de la fuente
 CAMPOS_NO_TEXTO = frozenset(("criticidad", "criticidad_propuesta", "verif_oq", "severidad", "tema", "contradiccion", "factor", "nivel", "referencia"))
 CLAVES_DE_ESTRUCTURA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia",
                                   "conclusion", "texto", "origenes", "proceso", "funcion", "descripcion", "S", "P", "D", "valor", "justificacion", "tipo", "ref"))
@@ -220,7 +221,7 @@ def _base_de_actores(it, paquete):
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
-            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=CLASES_ACTOR))
+            + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO_ACTOR, clases=CLASES_ACTOR))
 
 
 CODIGO_ROTULO = "rotulo_de_fuente_distinto"
