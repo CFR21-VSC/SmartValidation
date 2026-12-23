@@ -629,7 +629,7 @@ def con_derivados(perfil, filas: list, paquete=None) -> list:
 
 
 def _campos_exigidos(perfil, item) -> list:
-    return [c for c in perfil.campos_item if c.se_exige_a(item["clase"])]
+    return [c for c in perfil.campos_item if c.se_exige_a(item["clase"], item.get("campos"))]
 
 
 def _faltan_de_item(perfil, item) -> list:
@@ -647,7 +647,7 @@ def _pendientes(perfil, filas: list, confirmaciones: dict, paquete=None) -> dict
     vivos = [f for f in filas if f["estado"] != "descartado"]
     out = {"sin_decidir": sum(1 for f in vivos if f["estado"] == "propuesto")}
     for c in perfil.campos_item:
-        out[f"sin_{c.nombre}"] = sum(1 for f in vivos if c.se_exige_a(f["clase"]) and c.nombre not in f["confirmado"])
+        out[f"sin_{c.nombre}"] = sum(1 for f in vivos if c.se_exige_a(f["clase"], f.get("campos")) and c.nombre not in f["confirmado"])
     for c in _campos_doc(perfil, paquete):
         out[f"sin_doc_{c.nombre}"] = 0 if c.nombre in confirmaciones and c.valido(confirmaciones[c.nombre], paquete) else 1
     return out

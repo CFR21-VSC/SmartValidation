@@ -126,3 +126,43 @@ def test_perfil_urs_armar_da_el_mismo_documento():
     esperado = doc.armar(reqs, PAQUETE, inventario=inv(), base=None, meta=META)
     obtenido = pu.PERFIL.armar(items, PAQUETE, inventario=inv(), base=None, meta=META, confirmaciones={})
     assert obtenido["documento"] == esperado["documento"] and obtenido["ids"] == esperado["ids"]
+
+
+# ── campo que se exige solo bajo una condicion (exige_campo) ─────────────────────────────────────────────────────
+from agentes import redactor_base_almacen as _alm  # noqa: E402
+
+_COND = CampoConfirmar("Pres", "P residual", "entero", minimo=1, maximo=3, exige_campo="mitigacion")
+
+
+def _fila(campos, confirmado=None, clase="funcion"):
+    return {"id": "i1", "clase": clase, "estado": "propuesto", "campos": campos, "confirmado": confirmado or {}}
+
+
+def test_exige_campo_vacio_no_pide():
+    assert _COND.se_exige_a("funcion", {}) is False and _COND.se_exige_a("funcion", {"mitigacion": ""}) is False
+    assert _COND.se_exige_a("funcion", {"mitigacion": "   "}) is False and _COND.se_exige_a("funcion", None) is False
+    assert _COND.se_exige_a("funcion", {"mitigacion": 5}) is False
+    perfil = Perfil(tipo="FRS", agente="redactor_urs", documento="FRS", campos_item=(_COND,))
+    assert _alm._pendientes(perfil, [_fila({"mitigacion": ""})], {})["sin_Pres"] == 0
+    assert _alm._campos_exigidos(perfil, _fila({})) == []
+
+
+def test_exige_campo_con_texto_pide():
+    assert _COND.se_exige_a("funcion", {"mitigacion": "Doble verificacion"}) is True
+    perfil = Perfil(tipo="FRS", agente="redactor_urs", documento="FRS", campos_item=(_COND,))
+    assert _alm._pendientes(perfil, [_fila({"mitigacion": "Doble verificacion"})], {})["sin_Pres"] == 1
+    assert _alm._pendientes(perfil, [_fila({"mitigacion": "x"}, {"Pres": 1})], {})["sin_Pres"] == 0
+    assert [c.nombre for c in _alm._campos_exigidos(perfil, _fila({"mitigacion": "x"}))] == ["Pres"]
+    con_clase = CampoConfirmar("Pres", "P", "entero", minimo=1, maximo=3, clases=("otra",), exige_campo="mitigacion")
+    assert con_clase.se_exige_a("funcion", {"mitigacion": "x"}) is False       # la clase sigue valiendo
+
+
+def test_sin_exige_campo_el_comportamiento_es_el_de_siempre():
+    c = CampoConfirmar("S", "S", "entero", minimo=1, maximo=5, clases=("funcion",))
+    assert c.se_exige_a("funcion") is True and c.se_exige_a("funcion", {}) is True and c.se_exige_a("otra") is False
+    assert CampoConfirmar("S", "S", "entero").se_exige_a("lo_que_sea", {"x": 1}) is True
+
+
+def test_publico_trae_exige_campo():
+    assert _COND.publico()["exige_campo"] == "mitigacion"
+    assert CampoConfirmar("S", "S", "entero").publico()["exige_campo"] == ""

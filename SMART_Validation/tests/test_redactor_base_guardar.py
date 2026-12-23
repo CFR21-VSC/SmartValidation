@@ -538,3 +538,93 @@ def test_un_documento_aprobado_sigue_rechazado_aunque_se_corrija_la_cita(db):
     r = m.guardar(db, tid, perfil=_perfil_cita(), paquete=_PAQ_CITA, corregir=[("cita_incompleta", "funcion-0")])
     assert r["status"] == 409 and r["reason"] == "documento_aprobado"
     assert not [e for e in m.eventos if e[2].endswith("_corregida")]
+
+
+# ── paso de correccion por item: ("item", fila_id, clave, valor), validado por el perfil ─────────────────────────────
+import copy as _copy  # noqa: E402
+
+
+def _filas_item():
+    return [{"id": "i1", "clase": "funcion", "origenes": [{"tipo": "manual", "ref": "a:b"}], "campos": {"control": "viejo"},
+             "confirmado": {"S": 3, "P": 2}, "estado": "aceptado", "texto": "t1"},
+            {"id": "i2", "clase": "funcion", "origenes": [], "campos": {}, "confirmado": {}, "estado": "aceptado", "texto": "t2"}]
+
+
+def _perfil_items(validador):
+    return dataclasses.replace(PERFIL, autoverificacion=_av.Declaracion(items=validador))
+
+
+def test_claves_item_cierran_la_lista():
+    assert _av.CLAVES_ITEM == ("S", "P", "D", "Pres", "Dres", "urs", "control", "mitigacion")
+
+
+def test_aplicar_items_no_muta_y_omite_invalidos():
+    filas = _filas_item()
+    antes = _copy.deepcopy(filas)
+    visto = []
+
+    def ok(fila, clave, valor, paquete):
+        visto.append((fila["id"], clave))
+        return clave != "D"
+    pasos = [("item", "i1", "P", 1), ("item", "i1", "control", "nuevo"), ("item", "i2", "Pres", 1), ("item", "i2", "D", 1),
+             ("item", "i9", "S", 4), ("item", "i1", "inventada", 1), ("origen", "i1", "manual", "x:y"), ("item", "i1", "S"), "basura", None]
+    nuevas = _av.aplicar_items(filas, pasos, {"p": 1}, _perfil_items(ok))
+    assert filas == antes                                           # las filas que se pasan no se tocan
+    assert nuevas[0]["confirmado"] == {"S": 3, "P": 1} and nuevas[0]["campos"] == {"control": "nuevo"}
+    assert nuevas[1]["confirmado"] == {"Pres": 1} and nuevas[1]["campos"] == {}
+    assert ("i1", "inventada") not in visto and ("i9", "S") not in visto          # ni se consulta lo que ya es invalido por forma
+    assert nuevas[0]["origenes"] == antes[0]["origenes"]
+    nuevas[0]["confirmado"]["S"] = 9
+    assert filas[0]["confirmado"]["S"] == 3
+
+
+def test_aplicar_items_sin_validador_no_aplica():
+    filas = _filas_item()
+    pasos = [("item", "i1", "P", 1)]
+    for perfil in (PERFIL, dataclasses.replace(PERFIL, autoverificacion=_av.Declaracion()), _perfil_items(lambda *a: False)):
+        assert _av.aplicar_items(filas, pasos, {}, perfil) == filas
+    def roto(*a):
+        raise RuntimeError("TEXTO LIBRE")
+    assert _av.aplicar_items(filas, pasos, {}, _perfil_items(roto)) == filas       # nunca lanza
+    assert _av.aplicar_items(None, None, None, None) == []
+
+
+def _perfil_calculo_item(validador):
+    """Armador que escribe el valor P de la primera fila; el calculo marca `p_alto` si es mayor que 1 y propone ("item", fila, "P", 1)."""
+    def armar(items, paquete, *, inventario, base, meta, confirmaciones):
+        d = _armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones)
+        d["documento"]["p_de_filas"] = [(f.get("confirmado") or {}).get("S") for f in items]
+        d["ids"] = {}
+        return d
+
+    def calculo(ctx):
+        out = []
+        for i, f in enumerate(ctx["items"]):
+            if (f.get("confirmado") or {}).get("S") != 1:
+                out.append(("s_alto", f["id"]))
+        return out
+    return dataclasses.replace(PERFIL, armar=armar, autoverificacion=_av.Declaracion(calculos=(calculo,), items=validador))
+
+
+def test_guardar_con_paso_item_rearma_y_asienta_una_vez(db):
+    tid = listo(db, revisiones={"URS": 3})
+    ids = [f["id"] for f in ba.filas_de(db, tid)]
+    perfil = _perfil_calculo_item(lambda fila, clave, valor, paquete: clave == "S" and valor == 1)
+    original = _av.verificar
+
+    def con_fixes(p, doc, **kw):
+        h, fx = original(p, doc, **kw)
+        return h, {**fx, **{(x["codigo"], x["donde"]): {"a": "1", "aplicar": [("item", x["donde"], "S", 1)]} for x in h}}
+    m = Mundo(arriba=rev(3))
+    import unittest.mock as _mock
+    with _mock.patch.object(bg.av, "verificar", con_fixes):
+        r = m.guardar(db, tid, perfil=perfil)
+        assert r["status"] == 422 and {h["codigo"] for h in r["hallazgos"]} == {"s_alto"} and m.escrito == []
+        antes = [f["confirmado"] for f in ba.filas_de(db, tid)]
+        r2 = m.guardar(db, tid, perfil=perfil, corregir=[("s_alto", ids[0]), ("s_alto", ids[1])])
+    assert r2["ok"] is True and "autoverificacion_aceptada" not in r2
+    assert m.payloads[0]["p_de_filas"] == [1, 1]                                     # el documento sale rearmado con el valor corregido
+    assert [f["confirmado"] for f in ba.filas_de(db, tid)] == antes                  # lo guardado en el trabajo no cambia
+    corregida = [e for e in m.eventos if e[2].endswith("_autoverificacion_corregida")]
+    assert len(corregida) == 1 and "t1" not in corregida[0][4]                       # el asiento no lleva texto libre
+    assert [e[2] for e in m.eventos].count("redactor_urs_guardar") == 1

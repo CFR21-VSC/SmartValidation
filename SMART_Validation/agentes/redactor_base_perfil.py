@@ -44,6 +44,7 @@ class CampoConfirmar:
     clases: tuple = ()             # solo campos de item: a que clases de item se exige ((): a todas)
     multiple: bool = False         # tipo "opcion": el valor es una lista de opciones
     mensaje: str = ""              # texto del 400 cuando el valor no vale (vacio: el generico con el rotulo)
+    exige_campo: str = ""          # solo campos de item: se exige unicamente si `campos[exige_campo]` es un texto no vacio ("": siempre)
 
     @property
     def dinamico(self) -> bool:
@@ -74,12 +75,18 @@ class CampoConfirmar:
             return (self.minimo is None or valor >= self.minimo) and (self.maximo is None or valor <= self.maximo)
         return False
 
-    def se_exige_a(self, clase) -> bool:
-        return not self.clases or clase in self.clases
+    def se_exige_a(self, clase, campos=None) -> bool:
+        if self.clases and clase not in self.clases:
+            return False
+        if not self.exige_campo:
+            return True
+        valor = campos.get(self.exige_campo) if isinstance(campos, dict) else None
+        return isinstance(valor, str) and bool(valor.strip())
 
     def publico(self, paquete=None) -> dict:
         return {"nombre": self.nombre, "rotulo": self.rotulo, "tipo": self.tipo, "opciones": list(self.opciones_de(paquete)),
-                "minimo": self.minimo, "maximo": self.maximo, "clases": list(self.clases), "multiple": self.multiple}
+                "minimo": self.minimo, "maximo": self.maximo, "clases": list(self.clases), "multiple": self.multiple,
+                "exige_campo": self.exige_campo}
 
 
 @dataclass(frozen=True)

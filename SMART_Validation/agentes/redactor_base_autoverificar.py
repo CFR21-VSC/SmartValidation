@@ -58,6 +58,7 @@ class Declaracion:
     menciones: tuple = ()           # ((regex con un grupo numerico, titulo esperado de la seccion),) para «seccion N» de un texto fijo
     ignorables: tuple = ()          # regex de textos fijos con digitos que NO son afirmaciones (solo para la prueba de «frases sin declarar»)
     cita: object = None             # redactor_afirmaciones.Cita: como se leen y se agregan las fuentes de un item (la correccion de cita_incompleta)
+    items: Callable | None = None   # (fila, clave, valor, paquete) -> bool: valida un paso ("item", fila_id, clave, valor); None = ningun paso item vale
 
 
 def _h(codigo, donde):
@@ -201,6 +202,36 @@ def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil, cache=None
             if not af.origen_aporta(fila, tipo, ref, paquete, cfg, cache, en_punto):
                 continue
             fila["origenes"] = existentes + [{"tipo": tipo, "ref": ref}]
+        except Exception:      # noqa: BLE001 - un paso que no se puede validar no se aplica
+            continue
+    return nuevas
+
+
+CLAVES_ITEM = ("S", "P", "D", "Pres", "Dres", "urs", "control", "mitigacion")
+_CLAVES_CONFIRMADAS = CLAVES_ITEM[:5]       # van a `confirmado` de la fila; el resto, a `campos`
+
+
+def aplicar_items(filas: list, pasos: list, paquete: dict, perfil) -> list:
+    """Copia de las filas con los pasos ("item", fila_id, clave, valor) aplicados: S, P, D, Pres y Dres van a `confirmado`; urs, control y
+    mitigacion, a `campos`. Las filas que se pasan no se tocan y lo guardado en el trabajo no cambia: vale solo para armar y verificar.
+    Cada paso lo valida el perfil (`autoverificacion.items`, con el paquete del propio proyecto): sin validador, o si no valida, se omite
+    (el hallazgo sigue). Nunca lanza."""
+    nuevas = [dict(f) for f in filas or [] if isinstance(f, dict)]
+    decl = getattr(perfil, "autoverificacion", None)
+    valida = getattr(decl, "items", None)
+    if valida is None:
+        return nuevas
+    por_id = {f.get("id"): f for f in nuevas}
+    for p in pasos or []:
+        try:
+            if not (isinstance(p, tuple) and len(p) == 4 and p[0] == "item" and isinstance(p[2], str) and p[2] in CLAVES_ITEM):
+                continue
+            _i, fid, clave, valor = p
+            fila = por_id.get(fid)
+            if fila is None or valida(fila, clave, valor, paquete) is not True:
+                continue
+            donde = "confirmado" if clave in _CLAVES_CONFIRMADAS else "campos"
+            fila[donde] = {**(fila.get(donde) if isinstance(fila.get(donde), dict) else {}), clave: valor}
         except Exception:      # noqa: BLE001 - un paso que no se puede validar no se aplica
             continue
     return nuevas

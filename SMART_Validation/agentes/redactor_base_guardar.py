@@ -198,8 +198,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         def a_aplicar(hs, fx):
             return [fx[(h["codigo"], h["donde"])] for h in hs if clave(h) in pedidas and (h["codigo"], h["donde"]) in fx]
 
-        def de_documento(fixes_):      # lo que se corrige sobre el documento (las fuentes que se suman se aplican antes, sobre las filas)
-            return [fx for fx in fixes_ if not (fx["aplicar"] and all(p[0] == "origen" for p in fx["aplicar"]))]
+        def de_documento(fixes_):      # lo que se corrige sobre el documento (las fuentes y los datos de fila se aplican antes, sobre las filas)
+            return [fx for fx in fixes_ if not (fx["aplicar"] and all(p[0] in ("origen", "item") for p in fx["aplicar"]))]
         aplicar = a_aplicar(hallazgos, fixes)
         if aplicar:
             antes, items_v, agregados = hallazgos, filas, 0
@@ -209,7 +209,14 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
                 # La fuente que se suma vale solo para armar y verificar: el trabajo guardado (filas, huella de revision) no cambia.
                 items_v = av.aplicar_origenes(filas, pasos_origen, paquete, perfil)
                 agregados = sum(len(f.get("origenes") or []) for f in items_v) - sum(len(f.get("origenes") or []) for f in filas)
-            if agregados:
+            pasos_item = [p for fx in aplicar for p in fx["aplicar"] if p[0] == "item"]
+            cambiaron = False
+            if pasos_item:
+                # El dato de fila que se corrige vale solo para armar y verificar: el servidor lo calculo y lo revalida el perfil.
+                con_items = av.aplicar_items(items_v, pasos_item, paquete, perfil)
+                cambiaron = con_items != items_v
+                items_v = con_items
+            if agregados or cambiaron:
                 try:
                     armado = armar(items_v, base)
                 except Exception as e:
