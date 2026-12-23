@@ -1,0 +1,32 @@
+{
+  "_nota": "Pisos de severidad del RA (decision del dueno 2026-12-22). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra). Archivo propio del RA: lo revisa Federico antes de liberar.",
+  "temas": {
+    "farmacovigilancia": {
+      "piso": 4,
+      "grupos": [
+        ["farmacovigilancia", "evento adverso", "eventos adversos", "reaccion adversa", "reacciones adversas"]
+      ]
+    },
+    "microbiologico": {
+      "piso": 4,
+      "grupos": [
+        ["microbiologico", "microbiologica", "microbiologia", "microbiano", "microbiana", "ufc"],
+        ["monitoreo", "monitorizacion", "recuento", "muestreo", "control ambiental", "grado a", "grado b"]
+      ]
+    },
+    "alarmas": {
+      "piso": 4,
+      "grupos": [
+        ["alarma"],
+        ["temperatura", "humedad", "cadena de frio", "monitoreo"]
+      ]
+    },
+    "capacitacion": {
+      "piso": 4,
+      "grupos": [
+        ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud"],
+        ["personal", "usuario", "operador", "analista", "empleado", "colaborador"]
+      ]
+    }
+  }
+}
