@@ -519,6 +519,138 @@ def origen_aporta(fila, tipo, ref, paquete, cfg, cache) -> bool:
     return u is not None and any(_cubre(c, u) for c in ev["claves"])
 
 
+# ── Tarea de una persona o regla de un procedimiento redactada como funcion del sistema ──────────────────────────────────────────
+CODIGO_TAREA = "tarea_de_persona_como_funcion"
+_RE_SISTEMA_EN_FUENTE = re.compile(r"(?<![a-z0-9])(?:sistema|aplicacion|software|plataforma|automaticamente)(?![a-z0-9])")
+_RE_VERBO_DE_PERSONA = re.compile(
+    r"(?<![a-z0-9])(?:deb\w*|tien\w+\s+que|hay\s+que|(?:realiz|verific|registr|revis|aprueb|aprob|autoriz|liber|firm|complet|control|separ|tom|prepar|"
+    r"inform|notific|comunic|asegur|asign|ejecut|efectu|archiv|carg|ingres|etiquet|identific|entreg|solicit|defin|supervis|valid|conserv|guard|"
+    r"retir|rotul|calibr|limpi)(?:a|an|ar|ara|aran|e|en)(?![a-z0-9]))")
+_VENTANA_VERBO = 40
+
+
+@dataclass(frozen=True)
+class Tarea:
+    """Lo que un tipo de documento aporta al control de tarea de persona: la `Cita` del tipo (clases, unidades, tipos de origen y lo que ya
+    hereda), `origenes_de(fila, paquete)` -> los origenes que respaldan al item (los que cita mas los que hereda) y `texto_de(origen, paquete)` ->
+    el texto de un origen (el detalle y las citas del item de manual)."""
+    cita: Cita
+    origenes_de: Callable
+    texto_de: Callable
+
+
+def funciones_fuera_del_sistema(paquete):
+    """(hay, fuera, dentro): `hay` si los pasos del mapa traen sus funciones (el FRS no las trae); `fuera` y `dentro` son los refs de items de
+    manual que figuran en las funciones de algun paso fuera del sistema y de algun paso dentro. Lo que una persona hace fuera del sistema es
+    `fuera - dentro`."""
+    fuera, dentro, hay = set(), set(), False
+    pasos = (paquete.get("mapa") or {}).get("pasos") if isinstance(paquete, dict) and isinstance(paquete.get("mapa"), dict) else None
+    for p in pasos if isinstance(pasos, list) else []:
+        if not isinstance(p, dict) or not isinstance(p.get("funciones"), list):
+            continue
+        hay = True
+        (fuera if p.get("fuera_sistema") else dentro).update(r for r in p["funciones"] if isinstance(r, str))
+    return hay, fuera, dentro
+
+
+def refs_solo_fuera_del_sistema(paquete) -> set:
+    """Los refs de items de manual cuya funcion solo figura en pasos fuera del sistema (la marca que ve el modelo del URS)."""
+    _hay, fuera, dentro = funciones_fuera_del_sistema(paquete)
+    return fuera - dentro
+
+
+def _sigla_por_ref(paquete) -> dict:
+    out = {}
+    for d in paquete.get("documentos") or [] if isinstance(paquete, dict) else []:
+        for i in d.get("items") or [] if isinstance(d, dict) else []:
+            if isinstance(i, dict) and isinstance(i.get("ref"), str):
+                out[i["ref"]] = str(d.get("sigla") or "")
+    return out
+
+
+def _sujeto_humano_en(oraciones, propios) -> bool:
+    """¿Alguna oracion de la fuente que comparte contenido con el item tiene un rol con un verbo de deber o de accion a continuacion y ninguna
+    palabra que ponga al sistema como sujeto?"""
+    for o in oraciones:
+        if len(_troncos(tokens(o)) & propios) < 2 or _RE_SISTEMA_EN_FUENTE.search(o):
+            continue
+        for _k, (_t, en_base) in _RE_ACTOR.items():
+            for m in en_base.finditer(o):
+                if _RE_VERBO_DE_PERSONA.search(o[m.end():m.end() + _VENTANA_VERBO]):
+                    return True
+    return False
+
+
+def tarea_de_persona(it, paquete, cfg, cache) -> str | None:
+    """«A» (el item cita solo funciones que el mapa hace fuera del sistema), «B» (cita solo procedimientos, sin respaldo del sistema, y la fuente
+    pone a una persona como sujeto) o None. Calla si es otro tipo de item, si una fuente que no es de procedimiento trae el concepto (esa es
+    `cita_incompleta`) o si el paquete no trae lo que la senal necesita."""
+    if (not isinstance(it, dict) or it.get("estado") == "descartado" or it.get("clase") not in cfg.cita.clases or not isinstance(it.get("texto"), str)
+            or es_punto_neutro(it["texto"])):
+        return None
+    origenes = [o for o in cfg.origenes_de(it, paquete) if isinstance(o, dict) and isinstance(o.get("ref"), str)]
+    if not origenes or any(o.get("tipo") not in ("manual", "mapa") for o in origenes):
+        return None                                     # sin fuentes, o con la ficha: la ficha no es un procedimiento
+    hay, fuera, dentro = funciones_fuera_del_sistema(paquete)
+    siglas = _sigla_por_ref(paquete)
+    pasos = {p.get("id"): p for p in (paquete.get("mapa") or {}).get("pasos") or [] if isinstance(p, dict)}
+    manuales = [o["ref"] for o in origenes if o["tipo"] == "manual"]
+    if not manuales or any(o["tipo"] == "mapa" and not (pasos.get(o["ref"]) or {}).get("fuera_sistema") for o in origenes):
+        return None                                     # un paso dentro del sistema (o desconocido) respalda al item
+    senal = None
+    if hay and all(r in fuera and r not in dentro for r in manuales):
+        senal = "A"
+    elif (all(o["tipo"] == "manual" for o in origenes) and all(siglas.get(r, "").upper().startswith("SOP") for r in manuales)
+          and not any(r in dentro for r in manuales)):
+        propios = _troncos(tokens(norm(it["texto"])))
+        oraciones = []
+        for o in origenes:
+            try:
+                oraciones += [s for s in re.split(r"[.;]", norm(cfg.texto_de(o, paquete))) if s.strip()]
+            except Exception:      # noqa: BLE001 - un origen que no se lee no aporta oraciones
+                pass
+        if _sujeto_humano_en(oraciones, propios):
+            senal = "B"
+    if senal is None:
+        return None
+    # La Familia de cita va primero: si una fuente que no es de procedimiento (ni de lo que el mapa hace fuera) trae el concepto, el
+    # item esta mal citado, no es una tarea de persona.
+    ev = analizar_item(it, paquete, cfg.cita, cache)
+    if ev and ev["cita"]:
+        return None
+    propios = _troncos(tokens(norm(it["texto"])))
+    citados = {(o.get("tipo"), o.get("ref")) for o in origenes}
+    try:
+        citados |= set(cfg.cita.ya_citados(it, paquete))
+    except Exception:          # noqa: BLE001
+        pass
+    for u in _unidades_con_texto(cache, cfg.cita, paquete):
+        if (u["tipo"], u["ref"]) in citados or u["tipo"] == "ficha":
+            continue
+        if u["tipo"] == "manual" and (siglas.get(u["ref"], "").upper().startswith("SOP") or (u["ref"] in fuera and u["ref"] not in dentro)):
+            continue
+        if u["tipo"] == "mapa" and (pasos.get(u["ref"]) or {}).get("fuera_sistema"):
+            continue
+        if len(_troncos(tokens(u["tn"])) & propios) >= 2:
+            return None
+    return senal
+
+
+def hallazgos_de_tarea(ctx, cfg) -> list:
+    """[(tarea_de_persona_como_funcion, donde)]: items que redactan como funcion del sistema lo que una persona hace o lo que dice un
+    procedimiento. Sin correccion (reescribir un requisito es contenido): solo volver a editar o guardar igual. Si el calculo de un item
+    falla, el item da `autoverificacion_fallo`: no se saltea en silencio."""
+    out = []
+    cache = ctx.setdefault("_cita", {})
+    for it in ctx["items"] or []:
+        try:
+            if tarea_de_persona(it, ctx["paquete"], cfg, cache):
+                out.append((CODIGO_TAREA, _donde_de(ctx, it)))
+        except Exception:      # noqa: BLE001
+            out.append((CODIGO_FALLO, _donde_de(ctx, it)))
+    return out
+
+
 # ── Carencia sin marcar: el requisito pide lo contrario de algo que la fuente documenta como ausente ──────────────────────────────
 CODIGO_CARENCIA = "carencia_sin_marcar"
 FRASE_CARENCIA = "Surge de una carencia documentada"

@@ -102,12 +102,27 @@ CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_act
                 tipos_de=lambda fila: ("manual", "mapa", "ficha"), ya_citados=_heredados, maximo_de=_maximo)
 
 
+def _origenes_de(fila, paquete):
+    """Lo que el requisito cita mas lo que hereda del URS que traza (el FRS no trae las funciones de los pasos: se apoya en lo heredado)."""
+    from . import redactor_frs_modelo as fm
+    return [o for o in fila.get("origenes") or [] if isinstance(o, dict)] + fm.origenes_heredados(fila, paquete)["refs"]
+
+
+def _texto_de_origen(o, paquete):
+    from . import redactor_frs_modelo as fm
+    return fm._texto_del_origen(o, paquete)
+
+
+TAREA = _af.Tarea(cita=CITA, origenes_de=_origenes_de, texto_de=_texto_de_origen)
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO,
                                       cita=CITA)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
             + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=CLASES_CITA, cita=CITA)
-            + _af.hallazgos_de_cita(ctx, CITA))
+            + _af.hallazgos_de_cita(ctx, CITA)
+            + _af.hallazgos_de_tarea(ctx, TAREA))
 
 
 def _tablas(ctx, titulo=None, col0=None):

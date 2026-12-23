@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.12", "R-URS-VER-0.28"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.13", "R-URS-VER-0.29"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -138,6 +138,7 @@ def _por_ref(paquete: dict) -> dict:
 def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     por_ref = _por_ref(paquete)
     pasos = {p["id"]: p for p in paquete["mapa"]["pasos"]}
+    fuera = af.refs_solo_fuera_del_sistema(paquete)       # funciones que el proceso hace solo fuera del sistema: el modelo lo tiene que saber
     partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
               f'<grupos>\n{_sanear(tanda["grupo"])}\n</grupos>']
     for d in paquete["documentos"]:
@@ -149,8 +150,9 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
             i = por_ref[r][1]
             cuerpo = [_sanear(i["nombre"]), _sanear(i["detalle"])]
             cuerpo += [f'<cita pagina="{_pag(c.get("pagina"))}">{_sanear(c["cita"])}</cita>' for c in i["citas"]]
+            marca = ' fuera_sistema="si"' if r in fuera else ""
             partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
-                          f'pagina="{_pag(i.get("pagina"))}">\n' + "\n".join(cuerpo) + "\n</item>")
+                          f'pagina="{_pag(i.get("pagina"))}"{marca}>\n' + "\n".join(cuerpo) + "\n</item>")
         partes.append("</fuente>")
     for pid in tanda["pasos"]:
         p = pasos.get(pid)

@@ -123,12 +123,25 @@ CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_act
                 tipos_de=_tipos_citables, ya_citados=lambda fila, pq: (), maximo_de=_maximo)
 
 
+def _origenes_de(fila, _paquete):
+    return [o for o in fila.get("origenes") or [] if isinstance(o, dict)]
+
+
+def _texto_de_origen(o, paquete):
+    from . import redactor_urs_modelo as um
+    return um._texto_del_origen(o, paquete)
+
+
+TAREA = _af.Tarea(cita=CITA, origenes_de=_origenes_de, texto_de=_texto_de_origen)
+
+
 def terminos(ctx):
     return (_af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO,
                                       cita=CITA)
             + _af.hallazgos_de_controles(ctx, _base_de_item)
             + _af.hallazgos_de_actores(ctx, _base_de_actores, campos_texto=CAMPOS_TEXTO, clases=("funcional", "no_funcional"), cita=CITA)
-            + _af.hallazgos_de_cita(ctx, CITA))
+            + _af.hallazgos_de_cita(ctx, CITA)
+            + _af.hallazgos_de_tarea(ctx, TAREA))
 
 
 def puntos_sin_tema(ctx):
