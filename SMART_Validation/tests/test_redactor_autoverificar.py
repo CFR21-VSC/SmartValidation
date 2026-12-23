@@ -656,16 +656,17 @@ def test_conclusion_con_juicio_de_viabilidad_es_hallazgo_con_correccion_propuest
     hallazgos_, fixes = av.verificar(H.PERFILES["HLRA"], c["documento"], **kw)
     assert ("conclusion_con_juicio", "CONCLUSION") in {(h["codigo"], h["donde"]) for h in hallazgos_}
     fx = fixes[("conclusion_con_juicio", "CONCLUSION")]
-    assert fx["aplicar"] == [("texto", "El sistema es viable de validar porque sus funciones críticas son verificables.", av_neutra())]
+    assert fx["a"] == "conclusion calculada" and fx["aplicar"] == [("texto", "El sistema es viable de validar porque sus funciones críticas son verificables.", fx["aplicar"][0][2])]
+    assert fx["aplicar"][0][2].startswith("Las fuentes relevadas describen") and not av_tiene_juicio(fx["aplicar"][0][2])
     corregido = av.aplicar_correcciones(c["documento"], [fx])
     assert not [h for h in H.verificar(c, doc=corregido) if h["codigo"] == "conclusion_con_juicio"]
     limpio = H.caso_hlra(th.items_base(1) + [th.item(23, "conclusion", "El sistema aplica un enfoque proporcional al riesgo y respaldo documentado.")])
     assert "conclusion_con_juicio" not in {h["codigo"] for h in H.verificar(limpio)}
 
 
-def av_neutra():
+def av_tiene_juicio(t):
     from agentes import redactor_afirmaciones as af
-    return af.FRASE_NEUTRA
+    return af.tiene_juicio(t)
 
 
 # ── 2.2: terminos que el item agrega y las fuentes que cita no traen ───────────────────────────────────────────
@@ -765,7 +766,7 @@ def test_mencion_sin_cita_una_conclusion_que_nombra_una_funcion_que_no_cita_es_h
     hs, fx = _hallazgos(c)
     assert [(h["codigo"], h["donde"]) for h in hs if h["codigo"] == "mencion_sin_cita"] == [("mencion_sin_cita", "CONCLUSION")]
     f = fx[("mencion_sin_cita", "CONCLUSION")]
-    assert f["a"] == "frase neutra del codigo"
+    assert f["a"] == "conclusion calculada"
     corregido = av.aplicar_correcciones(c["documento"], [f])
     assert json.dumps(corregido, ensure_ascii=False).count("Control de acceso y registro de eventos") == 0
     hs2, _ = _hallazgos({**c, "documento": corregido})

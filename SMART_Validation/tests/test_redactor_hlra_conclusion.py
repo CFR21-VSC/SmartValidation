@@ -421,3 +421,15 @@ def test_ruta_una_cifra_inventada_en_la_conclusion_editada_sigue_rechazandose(sr
     c = next(f for f in propuesta(srv, pid, tid)["filas"] if f["clase"] == "conclusion")
     r = decidir(srv, pid, tid, [c["id"]], "editar", texto=c["texto"].replace("describen 2", "describen 9"))
     assert r.status_code == 400 and r.json()["reason"] == "cifra_sin_origen", r.text
+
+
+def test_dos_hallazgos_sobre_la_misma_conclusion_editada_se_corrigen_siempre_con_la_calculada_en_cualquier_orden():
+    its = th.items_base(2)
+    c = _editada("El sistema es viable de validar y tiene 5 brechas relevadas en las fuentes del análisis.")
+    codigos, fx, _ = _codigos(c)
+    claves = [("conclusion_con_juicio", "CONCLUSION"), ("conclusion_conteo", "CONCLUSION")]
+    assert "conclusion_con_juicio" in codigos and "conclusion_conteo" in codigos and all(k in fx for k in claves)
+    calculada = do.armar_conclusion(its, c["paquete"])["texto"]
+    for orden in (claves, claves[::-1]):
+        corregido = av.aplicar_correcciones(c["documento"], [fx[k] for k in orden])
+        assert next(s for s in corregido["secciones"] if s["tipo"] == "caja-conclusion")["parrafos"][1] == calculada, orden

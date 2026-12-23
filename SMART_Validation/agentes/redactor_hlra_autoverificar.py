@@ -112,15 +112,23 @@ def calculos(ctx):
     return out
 
 
+def _fix_conclusion(ctx, viejos):
+    """La correccion de cualquier hallazgo sobre el texto de la conclusion es siempre la conclusion que calcula el codigo: dos correcciones
+    distintas sobre el mismo texto se pisarian y ganaria la ultima."""
+    from . import redactor_hlra_documento as hd
+    calculada = hd.armar_conclusion([i for i in ctx["items"] or [] if isinstance(i, dict)], ctx["paquete"])["texto"]
+    return {"a": FIX_CONCLUSION, "aplicar": [("texto", t, calculada) for t in viejos]}
+
+
 def juicios(ctx):
     """2.1: ni la conclusion ni la estrategia afirman viabilidad, aptitud o recomiendan (lo decide la persona). La conclusion tiene correccion
-    propuesta: la frase de plantilla del codigo; la estrategia no (una vineta menos cambia el documento)."""
+    propuesta: la conclusion que calcula el codigo; la estrategia no (una vineta menos cambia el documento)."""
     out = []
     for s, _c in _secs(ctx, "caja-conclusion"):
         malos = [t for t in s.get("parrafos") or [] if isinstance(t, str) and _af.tiene_juicio(t)]
         if malos:
             out.append(("conclusion_con_juicio", "CONCLUSION"))
-            ctx["fixes"][("conclusion_con_juicio", "CONCLUSION")] = {"a": "frase neutra del codigo", "aplicar": [("texto", t, _af.FRASE_NEUTRA) for t in malos]}
+            ctx["fixes"][("conclusion_con_juicio", "CONCLUSION")] = _fix_conclusion(ctx, malos)
     for s, _c in _secs(ctx, "texto", "ESTRATEGIA DE VALIDACIÓN"):
         if any(isinstance(t, str) and _af.tiene_juicio(t) for b in s.get("bloques") or [] if isinstance(b, dict) for t in [b.get("texto"), *(b.get("bullets") or [])]):
             out.append(("estrategia_con_juicio", "ESTRATEGIA"))
@@ -129,7 +137,7 @@ def juicios(ctx):
 
 def menciones_sin_cita(ctx):
     """La conclusion y el alcance solo nombran funciones o brechas que sus origenes respaldan: si el texto nombra una (por su nombre o titulo) y
-    ninguno de sus origenes es de esa funcion o brecha, es una mencion sin cita. La conclusion tiene correccion (la frase de plantilla)."""
+    ninguno de sus origenes es de esa funcion o brecha, es una mencion sin cita. La conclusion tiene correccion (la que calcula el codigo)."""
     nombrados = []
     for it in ctx["items"] or []:
         if isinstance(it, dict) and it.get("estado") != "descartado" and it.get("clase") in ("funcion", "brecha"):
@@ -148,7 +156,7 @@ def menciones_sin_cita(ctx):
             donde = "CONCLUSION" if it["clase"] == "conclusion" else "ALCANCE"
             out.append(("mencion_sin_cita", donde))
             if donde == "CONCLUSION":
-                ctx["fixes"][("mencion_sin_cita", donde)] = {"a": "frase neutra del codigo", "aplicar": [("texto", it["texto"], _af.FRASE_NEUTRA)]}
+                ctx["fixes"][("mencion_sin_cita", donde)] = _fix_conclusion(ctx, [it["texto"]])
     return sorted(set(out))
 
 
