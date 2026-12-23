@@ -15,7 +15,7 @@ from . import config, lector_descripcion as ld, redactor_base_modelo as bm, reda
 from . import redactor_afirmaciones as af, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_hlra", "HLRA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.34"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-HLRA-INS-0.10", "R-HLRA-VER-0.35"
 SEVERIDADES = ("menor", "mayor", "critico", "info")
 CRIT_FUNCION, CRIT_PROCESO = ("critica", "alta", "media"), ("alta", "media", "baja")
 NOTA_PISO_PROVEEDOR = "Nivel mínimo Media por regla para un desarrollo a medida (GAMP 5): el código subió la propuesta."

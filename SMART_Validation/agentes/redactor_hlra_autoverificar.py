@@ -152,6 +152,45 @@ def menciones_sin_cita(ctx):
     return sorted(set(out))
 
 
+_RE_ID_CITADO = re.compile(r"(?<![a-z0-9])(fc|gap)-(\d{1,4})(?![a-z0-9])")
+_RE_CONTEO = re.compile(r"(?<![a-z0-9])(\d+|" + "|".join(_af._PALABRAS_NUMERO) + r")\s+(funcion(?:es)?|brechas?|interfaz|interfaces)(?![a-z0-9])")
+FIX_CONCLUSION = "conclusion calculada"
+
+
+def conclusion_editada(ctx):
+    """Una conclusion que la persona edito se respeta, pero tiene que seguir diciendo la verdad del documento: no cita un FC o GAP que no
+    esta, sus cantidades de funciones, brechas e interfaces coinciden con las del documento y no quedo desactualizada (los items que entran
+    cambiaron despues de editarla). Cada hallazgo tiene como salida volver a la conclusion que calcula el codigo (o guardar igual)."""
+    from . import redactor_hlra_documento as hd
+    items = [i for i in ctx["items"] or [] if isinstance(i, dict)]
+    out = []
+    en_doc = {t for s, _c in _secs(ctx, "caja-conclusion") for t in s.get("parrafos") or [] if isinstance(t, str)}
+    for it in items:
+        if it.get("clase") != "conclusion" or it.get("estado") == "descartado" or not (it.get("estado") == "editado" or it.get("editado")) \
+                or not isinstance(it.get("texto"), str) or it["texto"] not in en_doc:       # ya corregida: no se repite
+            continue
+        hallados = set()
+        guardada = (it.get("confirmado") or {}).get("_concl")
+        if isinstance(guardada, dict) and isinstance(guardada.get("h"), str) and guardada["h"] != hd.huella_conclusion(items):
+            hallados.add("conclusion_desactualizada")
+        t = _af.norm(it["texto"])
+        presentes = {(m.group(1), int(m.group(2))) for ident in ctx["ids"].values() for m in [_RE_ID_CITADO.fullmatch(str(ident).lower())] if m}
+        if any((fam, int(n)) not in presentes for fam, n in _RE_ID_CITADO.findall(t)):
+            hallados.add("conclusion_cita_inexistente")
+        vivos = hd._vivos(items)
+        reales = {"f": sum(1 for i in vivos if i.get("clase") == "funcion"), "b": sum(1 for i in vivos if i.get("clase") == "brecha"),
+                  "i": len(hd.interfaces_de(ctx["paquete"]))}
+        for m in _RE_CONTEO.finditer(t):
+            n = int(m.group(1)) if m.group(1).isdigit() else _af._PALABRAS_NUMERO[m.group(1)]
+            if n != reales[m.group(2)[0]]:
+                hallados.add("conclusion_conteo")
+        for codigo in hallados:
+            out.append((codigo, "CONCLUSION"))
+            calculada = hd.armar_conclusion(items, ctx["paquete"])["texto"]
+            ctx["fixes"][(codigo, "CONCLUSION")] = {"a": FIX_CONCLUSION, "aplicar": [("texto", it["texto"], calculada)]}
+    return sorted(set(out))
+
+
 def _base_de_item(it, paquete):
     """El texto de las fuentes que cita el item (manual, ficha, descripcion o proceso) y los nombres propios de esas fuentes."""
     from . import redactor_hlra_modelo as hm
@@ -210,5 +249,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FC", 1), ("GAP", 1)),
     refs={"FC": None, "GAP": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, menciones_sin_cita, terminos, _pv.hlra), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, juicios, menciones_sin_cita, conclusion_editada, terminos, _pv.hlra), completitud=(completitud,),
     ignorables=(r"^\d+$", r"\b4 etapas CAPA", r"\b(?:S|P|D) \(1-\d\)|^1-\d$", r"\b1-[35]\b", r"\b\d{1,2} documentos"))

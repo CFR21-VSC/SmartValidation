@@ -7,6 +7,7 @@ el estado de los 20 documentos (triada inseparable), el indice S x P x D y el ni
 inventa: lo que falta sale como «—» o vacio. Los errores llevan un codigo cerrado y nunca repiten texto de las fuentes.
 """
 import copy
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -326,14 +327,37 @@ def _plural(n: int, uno: str, varios: str) -> str:
     return f"{n} {uno if n == 1 else varios}"
 
 
+def _vivos(items: list) -> list:
+    """Lo que entra o puede entrar al documento: todo item que no esta descartado ni fuera de alcance."""
+    return [i for i in items if isinstance(i, dict) and i.get("estado") not in ("descartado", "fuera_alcance")]
+
+
+def interfaces_de(paquete) -> list:
+    """Las interfaces de la ficha que tienen nombre (lo que la conclusion nombra y cuenta)."""
+    ficha = (paquete or {}).get("ficha") if isinstance(paquete, dict) else None
+    return [f for f in (ficha or {}).get("interfaces") or [] if isinstance(f, dict) and isinstance(f.get("nombre"), str) and f["nombre"].strip()]
+
+
+def nombre_de_brecha(i: dict) -> str:
+    return (i.get("campos") or {}).get("titulo") or i.get("texto")
+
+
+def huella_conclusion(items: list) -> str:
+    """Huella del conjunto de funciones y brechas vigentes con el nombre con que figuran: cambia si entra o sale una o si se renombra. La guarda
+    la persona al editar la conclusion; si despues cambia, la conclusion editada quedo desactualizada."""
+    cuerpo = [[i["clase"], i.get("id"), i.get("texto") if i["clase"] == "funcion" else nombre_de_brecha(i)] for i in _vivos(items)
+              if i.get("clase") in ("funcion", "brecha")]
+    return hashlib.sha256(json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def armar_conclusion(items: list, paquete: dict) -> dict:
     """{"texto", "origenes"}: la conclusion con plantilla fija a partir de lo que el documento ya tiene aceptado (cantidad y nombres de las
     funciones criticas, de las brechas y de las interfaces de la ficha). Sin juicio; los origenes son la union de los de lo que nombra."""
-    vivos = [i for i in items if i.get("estado") not in ("descartado", "fuera_alcance")]
+    vivos = _vivos(items)
     funciones = [i for i in vivos if i.get("clase") == "funcion"]
     brechas = [i for i in vivos if i.get("clase") == "brecha"]
-    interfaces = [f for f in (paquete.get("ficha") or {}).get("interfaces") or [] if isinstance(f, dict) and isinstance(f.get("nombre"), str) and f["nombre"].strip()]
-    nombres = {"f": [i["texto"] for i in funciones], "b": [(i.get("campos") or {}).get("titulo") or i["texto"] for i in brechas],
+    interfaces = interfaces_de(paquete)
+    nombres = {"f": [i["texto"] for i in funciones], "b": [nombre_de_brecha(i) for i in brechas],
                "i": [f["nombre"].strip() for f in interfaces]}
 
     def texto(tope):
@@ -449,7 +473,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         _sec_documentos(estados, codigo[len("HLRA-"):]),
         {"tipo": "caja-conclusion", "titulo": "CONCLUSIÓN", "parrafos": [
             f"El sistema {nombre} queda categorizado como GAMP {gamp} — {cat['nombre']}.",
-            *[x["texto"] if x.get("estado") == "editado" else armar_conclusion(items, paquete)["texto"] for x in por_clase.get("conclusion", [])[:1]],
+            *[x["texto"] if x.get("estado") == "editado" or x.get("editado") else armar_conclusion(items, paquete)["texto"] for x in por_clase.get("conclusion", [])[:1]],
             f"El IRO calculado es {s} × {p} × {d} = {indice}, con nivel de riesgo {nivel}.",
             (f"Se identificaron {len(brechas)} brecha(s), cada una con su control compensatorio." if brechas
              else "No se identificaron brechas en las fuentes del análisis.")]},

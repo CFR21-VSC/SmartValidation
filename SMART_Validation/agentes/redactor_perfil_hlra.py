@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
 from . import redactor_hlra_autoverificar as autov, redactor_urs_documento as udoc, redactor_verif_hlra as vh
-from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
+from .redactor_base_perfil import CampoConfirmar, Derivado, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "HLRA"
 CRITICIDADES = ("CRITICO", "ALTO", "MEDIO")
@@ -118,6 +118,8 @@ def fila_publica(item: dict, paquete) -> dict:
         fila["verif"] = verif
     if pregunta is not None:
         fila["pregunta"] = pregunta
+    if isinstance(item.get("derivado"), dict):      # la conclusion: la arma el codigo, o la edito la persona y puede haber quedado desactualizada
+        fila["derivado"] = {"editada": bool(item["derivado"].get("editada")), "desactualizada": bool(item["derivado"].get("desactualizada"))}
     cascada = ((item.get("confirmado") or {}).get("_verif") or {}).get("cascada_de")
     if isinstance(cascada, str) and item.get("estado") == "descartado":
         fila["cascada_de"] = cascada      # se descarto junto con otro item: la pantalla dice de cual y su salida es la de ese item
@@ -224,4 +226,4 @@ PERFIL = Perfil(
     esquema_calificado=lambda: mod.esquema_salida(True), mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, autoverificacion=autov.DECLARACION, verificacion=vh.VERIFICACION, meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, autoverificacion=autov.DECLARACION, verificacion=vh.VERIFICACION, derivado=Derivado("conclusion", doc.armar_conclusion, doc.huella_conclusion), meta_de=doc.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)

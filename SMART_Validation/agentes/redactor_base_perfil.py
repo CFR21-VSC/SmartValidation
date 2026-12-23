@@ -104,6 +104,16 @@ class Verificacion:
     estimar: Callable = None       # (paquete, modelo_verificador, saldo_usd) -> {"estimado_usd", "techo_usd", "lotes", "items_estimados"}; None = no suma costo
 
 
+@dataclass(frozen=True)
+class Derivado:
+    """Una clase de item cuyo texto arma el codigo con los demas items (p. ej. la conclusion del HLRA): lo que se muestra y se guarda
+    siempre sale de los items vigentes. `calcular(filas, paquete)` -> {"texto", "origenes"}; `huella(filas)` -> str: cambia cuando cambia
+    el conjunto de items que ese texto nombra (la usa la persona al editarlo para saber despues si quedo desactualizado)."""
+    clase: str
+    calcular: Callable
+    huella: Callable
+
+
 _TODAS = {"3": "si", "4": "si", "5": "si"}
 MATRIZ_APLICA = {"URS": dict(_TODAS), "HLRA": dict(_TODAS), "RA": dict(_TODAS), "IRA": dict(_TODAS),
                  "FRS": {"3": "no", "4": "si", "5": "si"}, "DS": {"3": "no", "4": "opcional", "5": "si"}}
@@ -195,4 +205,5 @@ class Perfil:
     avisos_cruzados: object = None         # callable(meta {tipo: {rev,estado,actualizado_en}|None|{ambiguo}}) -> [codigos]; mira documento + vecinos
     autoverificacion: object = None        # Declaracion de redactor_base_autoverificar: lo que este tipo aporta a la autoverificacion (None = solo las genericas)
     verificacion: object = None            # Verificacion: lo que este tipo aporta a la segunda lectura de items (None = no se verifica)
+    derivado: object = None                # Derivado: una clase de item que arma el codigo con los otros (None = ninguna)
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

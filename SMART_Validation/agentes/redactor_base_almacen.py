@@ -592,6 +592,42 @@ def filas_de(db, trabajo_id) -> list:
         f"SELECT {_COLS_ITEM} FROM redactor_items WHERE trabajo_id = ? ORDER BY tanda, orden", (trabajo_id,)).fetchall()]
 
 
+CLAVE_DERIVADO = "_concl"      # dentro de confirmado_json: {"h": huella de los items vigentes cuando la persona edito el texto derivado}
+
+
+def con_derivados(perfil, filas: list, paquete=None) -> list:
+    """Las filas tal como las ve la persona: el texto de la clase que arma el codigo (la conclusion del HLRA) sale SIEMPRE de los items
+    vigentes (los que no estan descartados), asi que cambia solo cuando una decision, la segunda lectura, un arrastre o una recuperacion
+    cambian ese conjunto. Una fila editada por la persona conserva su texto y lleva `derivado = {"editada", "desactualizada"}`: queda
+    desactualizada si los items vigentes cambiaron desde que la edito. Sin paquete no se puede calcular el texto (las interfaces salen de
+    la ficha): se deja el guardado. No toca la base."""
+    der = getattr(perfil, "derivado", None)
+    if der is None:
+        return filas
+    try:
+        huella = der.huella(filas)
+    except Exception:
+        return filas
+    salida = []
+    for f in filas:
+        if f["clase"] != der.clase:
+            salida.append(f)
+            continue
+        if f["editado"] or f["estado"] == "editado":
+            h = (f["confirmado"].get(CLAVE_DERIVADO) or {}).get("h") if isinstance(f["confirmado"].get(CLAVE_DERIVADO), dict) else None
+            salida.append({**f, "derivado": {"editada": True, "desactualizada": isinstance(h, str) and h != huella}})
+            continue
+        if paquete is None:
+            salida.append(f)
+            continue
+        try:
+            c = der.calcular(filas, paquete)
+            salida.append({**f, "texto": c["texto"], "texto_original": c["texto"], "origenes": c["origenes"], "derivado": {"editada": False, "desactualizada": False}})
+        except Exception:
+            salida.append(f)
+    return salida
+
+
 def _campos_exigidos(perfil, item) -> list:
     return [c for c in perfil.campos_item if c.se_exige_a(item["clase"])]
 
@@ -632,7 +668,7 @@ def propuesta(db, perfil, project_id, trabajo_id, *, grupo=None, tanda=None, des
     if t is None:
         return {"filas": [], "total": 0, "total_filtrado": 0, "desde": desde, "limite": limite, "grupos": [], "estados": {},
                 "pendientes": _pendientes(perfil, [], {}, paquete), "confirmaciones": {}, "propuesta_doc": {}}
-    todas = filas_de(db, trabajo_id)
+    todas = con_derivados(perfil, filas_de(db, trabajo_id), paquete)
     grupos, orden_grupos, estados = {}, [], {e: 0 for e in ESTADOS_ITEM}
     for r in todas:
         g = grupos.get(r["grupo"])
@@ -1109,6 +1145,8 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
             cur = db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
                              "WHERE id = ? AND trabajo_id = ?",
                              (_json(_anotar_decision(conf, "quitado", usuario, t_ahora)), usuario, t_ahora, f["id"], trabajo_id))
+            if cur.rowcount:       # lo que depende de lo quitado (las viñetas que lo nombran) se va con el, como en las otras salidas de quitar
+                _arrastrar(db, trabajo_id, perfil, f, filas_de(db, trabajo_id), usuario, t_ahora)
         else:
             nuevo = _ESTADO_POR_DECISION[decision]
             confirmado = {**f["confirmado"], **confirmar}
@@ -1116,6 +1154,9 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
                 confirmado["campos"] = {**(confirmado.get("campos") if isinstance(confirmado.get("campos"), dict) else {}), **campos}
             if decision == "editar":
                 confirmado = _anotar_decision(confirmado, "corregido", usuario, t_ahora)
+                der = getattr(perfil, "derivado", None)
+                if der is not None and f["clase"] == der.clase:     # lo que vio al editar: si despues cambian los items, el texto quedo desactualizado
+                    confirmado[CLAVE_DERIVADO] = {"h": der.huella(filas_de(db, trabajo_id))}
             cur = db.execute(
                 "UPDATE redactor_items SET estado = ?, texto_editado = COALESCE(?, texto_editado), confirmado_json = ?, "
                 "decidido_por = ?, decidido_en = ? WHERE id = ? AND trabajo_id = ?",
