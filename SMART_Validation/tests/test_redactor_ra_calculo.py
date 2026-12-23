@@ -1,0 +1,116 @@
+"""Redactor del RA, T7: nivel, residual y mitigacion calculados por codigo. Datos inventados; sin proveedor."""
+import pytest
+
+from _ra_helper import paquete
+from agentes import redactor_base_autoverificar as ab, redactor_ra_calculo as ca
+
+
+def _p():
+    p = paquete()
+    p["documentos"] = [{"documento_id": "d1", "codigo": "MAN-X-001", "sigla": "MAN", "titulo": "Manual", "version": "1", "levantamiento_id": "l1",
+                        "items": [{"ref": "d1:i1", "nombre": "Alta", "detalle": "x", "modulo": "Registro", "decision": "usa", "tipo": "otro", "citas": []}]}]
+    p["mapa"] = {"pasos": [{"id": "PASO-1"}]}
+    p["ficha"] = {"interfaces": [{"ref": "interfaces.1", "nombre": "Balanza"}], "roles_usuarios": "Analista"}
+    return p
+
+
+def _item(S=3, P=3, D=3, Pres=1, Dres=1, control="Revisa cada alta", mitigacion="", origenes=(("manual", "d1:i1"),), confirmado=None, urs=("URS-001",)):
+    return {"clase": "riesgo", "texto": "peligro", "origenes": [{"tipo": t, "ref": r} for t, r in origenes],
+            "campos": {"urs": list(urs), "control": control, "mitigacion": mitigacion, "S_propuesta": S, "P_propuesta": P, "D_propuesta": D,
+                       "Pres_propuesta": Pres, "Dres_propuesta": Dres, "respaldo_residual": "ninguno"},
+            "confirmado": confirmado or {}}
+
+
+def test_valores_confirmado_manda_y_falta_cae_en_propuesto():
+    it = _item(S=3, P=2, D=2, confirmado={"S": 4, "P": 3})
+    assert ca.valores(it) == {"S": 4, "P": 3, "D": 2, "Pres": 1, "Dres": 1}
+
+
+def test_rr_es_S_por_residuales():
+    r = ca.calcular(_item(S=3, P=3, D=3, Pres=2, Dres=1), _p())
+    assert r["RI"] == 27 and r["Pres"] == 2 and r["Dres"] == 1 and r["RR"] == 6 and r["respaldo"] == "control"
+    assert r["nivel"] == "ALTO" and r["nivel_residual"] == "BAJO"
+
+
+def test_rr_nunca_menor_que_S():
+    r = ca.calcular(_item(S=4, P=3, D=3, Pres=1, Dres=1), _p())
+    assert r["RR"] == 4 >= 4
+
+
+def test_mitigacion_rechazada_no_baja():
+    it = _item(control="", origenes=(), mitigacion="Doble revision", confirmado={})
+    assert ca.residual_efectivo(it, _p()) == (3, 3)
+    it["confirmado"] = {"mitigacion": "rechazada"}
+    assert ca.residual_efectivo(it, _p()) == (3, 3)
+    assert ca.calcular(it, _p())["respaldo"] == "ninguno" and ca.calcular(it, _p())["RR"] == 27
+
+
+def test_mitigacion_aceptada_baja():
+    it = _item(control="", origenes=(), mitigacion="Doble revision", confirmado={"mitigacion": "aceptada"})
+    assert ca.mitigacion_aceptada(it) is True
+    assert ca.residual_efectivo(it, _p()) == (1, 2)       # el detector no baja a 1 sin control citado
+    assert ca.calcular(it, _p())["respaldo"] == "mitigacion"
+
+
+def test_mitigacion_aceptada_pero_vacia_no_baja():
+    it = _item(control="", origenes=(), mitigacion="", confirmado={"mitigacion": "aceptada"})
+    assert ca.mitigacion_aceptada(it) is False and ca.residual_efectivo(it, _p()) == (3, 3)
+
+
+def test_mitigacion_editada_cuenta():
+    it = _item(control="", origenes=(), mitigacion="", confirmado={"mitigacion": "aceptada", "campos": {"mitigacion": "Doble revision"}})
+    assert ca.mitigacion_aceptada(it) is True
+
+
+def test_control_sin_origen_existente_no_baja():
+    assert ca.control_citado(_item(origenes=(("manual", "d9:i9"),)), _p()) is False
+    assert ca.residual_efectivo(_item(origenes=(("manual", "d9:i9"),)), _p()) == (3, 3)
+    assert ca.residual_efectivo(_item(origenes=()), _p()) == (3, 3)
+    assert ca.residual_efectivo(_item(control="", origenes=(("manual", "d1:i1"),)), _p()) == (3, 3)
+    assert ca.residual_efectivo(_item(origenes=(("otro", "d1:i1"),)), _p()) == (3, 3)
+
+
+@pytest.mark.parametrize("tipo,ref", [("manual", "d1:i1"), ("mapa", "PASO-1"), ("ficha", "interfaces.1"), ("ficha", "roles_usuarios"), ("frs", "FRS-001")])
+def test_control_citado_por_cada_tipo(tipo, ref):
+    assert ca.control_citado(_item(origenes=((tipo, ref),)), _p()) is True
+
+
+def test_residual_nunca_supera_el_inicial_ni_baja_sin_respaldo():
+    assert ca.residual_efectivo(_item(P=2, D=2, Pres=3, Dres=3), _p()) == (2, 2)
+
+
+def test_control_baja_hasta_D_1():
+    assert ca.residual_efectivo(_item(Pres=1, Dres=1), _p()) == (1, 1)
+
+
+def test_S5_nunca_bajo():
+    r = ca.calcular(_item(S=5, P=1, D=1, Pres=1, Dres=1), _p())
+    assert r["RR"] == 5 and r["nivel"] != "BAJO" and r["nivel_residual"] != "BAJO"
+
+
+def test_valores_invalidos_no_lanzan():
+    r = ca.calcular(_item(S=9, P="x"), _p())
+    assert r["nivel"] is None and r["RI"] is None
+    assert ca.calcular({}, {})["nivel"] is None
+
+
+def test_usa_la_funcion_unica_de_escala(monkeypatch):
+    llamadas = []
+    original = ab.riesgo().clasificar_riesgo
+
+    def espia(s, p, d, escala="v2"):
+        llamadas.append(escala)
+        return original(s, p, d, escala)
+    monkeypatch.setattr(ab.riesgo(), "clasificar_riesgo", espia)
+    ca.calcular(_item(), _p())
+    assert llamadas == ["v2", "v2"]
+
+
+def test_S_sugerida_desde_criticidad_heredada():
+    p = _p()
+    assert ca.S_sugerida(_item(urs=("URS-001",)), p) == 4        # CRITICO
+    assert ca.S_sugerida(_item(urs=("URS-002",)), p) == 3        # ALTO
+    assert ca.S_sugerida(_item(urs=("URS-003",)), p) == 2        # MEDIO
+    assert ca.S_sugerida(_item(urs=("URS-003", "URS-002")), p) == 3   # la mayor
+    assert ca.S_sugerida(_item(urs=("URS-999",)), p) is None
+    assert ca.S_sugerida({}, {}) is None
