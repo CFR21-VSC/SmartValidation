@@ -542,3 +542,30 @@ def test_r4_una_primera_corrida_que_se_rompe_despues_de_la_ultima_tanda_no_queda
     fines = [e for e in m.eventos if e[0].endswith("_fin")]
     assert len(fines) == 1 and "parcial" in fines[0][2] and "interno" in fines[0][2]
     assert ba.reencolar(m.db, "P1", m.tid, "adm", 5.0)          # reanudable
+
+
+def test_r7_reanudar_con_una_tanda_pendiente_verifica_tambien_lo_aceptado_antes_y_nada_pasa_sin_veredicto(tmp):
+    from agentes import redactor_base_autoverificar as av
+    plan = [{**PLAN[0], "id": "T01"}, {**PLAN[0], "id": "T02"}]
+    m = mundo_v(tmp, [salida(DOS), {"_error": "limite"}])
+    tid = m.crear(verifica=True, plan=plan)
+    assert m.t.ejecutar(ba.tomar_siguiente(m.db, m.t._duenio)) == "parcial"            # T02 queda de verdad sin redactar
+    t = ba.obtener(m.db, "P1", tid)
+    assert t["tandas_hechas"] == 1 and t["tandas_total"] == 2
+    filas = ba.filas_de(m.db, tid)
+    assert len(filas) == 2 and all("_verif" not in f["confirmado"] for f in filas)       # la fase de verificacion no corrio
+    assert ba.decidir(m.db, PERFIL_VERIF, "P1", tid, [filas[0]["id"]], {"decision": "aceptar", "confirmar": {"S": 3}}, "adm") == 1
+    clases = PERFIL_VERIF.verificacion.clases
+
+    def hallazgos():
+        return av.hallazgos_de_verificacion([f for f in ba.filas_de(m.db, tid)], clases)
+    assert [h["donde"] for h in hallazgos()] == [filas[0]["id"]]                          # entra sin veredicto: el guardado lo frena
+    m.prov._guion = [salida(("Tercera funcion critica de prueba",)), sostenido("i01", "i02", "i03")]
+    assert ba.reencolar(m.db, "P1", tid, "adm", 5.0)                                      # reanudar
+    assert m.t.procesar_cola() == 1
+    t = ba.obtener(m.db, "P1", tid)
+    assert t["estado"] == "listo" and t["tandas_hechas"] == 2
+    todas = ba.filas_de(m.db, tid)
+    assert len(todas) == 3 and all(f["confirmado"].get("_verif", {}).get("v") == "sostenido" for f in todas)     # tambien el aceptado antes
+    aceptado = next(f for f in todas if f["id"] == filas[0]["id"])
+    assert aceptado["estado"] == "aceptado" and hallazgos() == []
