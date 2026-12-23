@@ -443,3 +443,23 @@ def test_una_o_uno_como_articulo_no_cuenta_como_conteo_pero_un_numero_que_no_coi
                 "El sistema tiene dos brechas relevadas en las fuentes del análisis del sistema.",
                 "El sistema tiene 1 brecha relevada en las fuentes del análisis del sistema."):
         assert "conclusion_conteo" in _codigos(_editada(mal, n_brechas=3))[0], mal
+
+
+def test_descartar_en_lote_lee_las_filas_una_sola_vez_y_sin_dependientes_no_las_lee(db, monkeypatch):
+    import dataclasses
+    tid = sembrar(db)
+    ba.finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    llamadas = []
+    original = ba.filas_de
+    monkeypatch.setattr(ba, "filas_de", lambda *a, **k: llamadas.append(1) or original(*a, **k))
+    ids = [por_texto(db, tid, BRECHAS[1])["id"], por_texto(db, tid, BRECHAS[2])["id"]]
+    llamadas.clear()
+    assert ba.decidir(db, PERFIL, "P1", tid, ids, {"decision": "descartar"}, "ana") == 2
+    assert len(llamadas) == 1                                                       # con verificacion: una lectura por lote, no una por item
+    assert ba.decidir(db, PERFIL, "P1", tid, ids, {"decision": "pendiente"}, "ana") == 2
+    llamadas.clear()
+    sin = dataclasses.replace(PERFIL, verificacion=None)
+    assert ba.decidir(db, sin, "P1", tid, ids, {"decision": "descartar"}, "ana") == 2
+    assert llamadas == []                                                           # sin dependientes (URS, FRS) no se lee ni se arrastra
+    n = [f["estado"] for f in original(db, tid) if f["clase"] == "estrategia"]
+    assert n == ["propuesto"]

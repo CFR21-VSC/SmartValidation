@@ -1131,6 +1131,9 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
         if any(_verif_de(f["confirmado"]).get("cascada_de") in fuera for f in filas):
             raise ErrorRedactor("verif_pendiente", "Falta resolver la verificación de este ítem antes de aceptarlo.")
     t_ahora, n = _ahora(), 0
+    # lo que depende de lo quitado solo existe si el perfil verifica: se leen las filas una sola vez por lote (los dependientes salen de los
+    # textos, no de los estados; el UPDATE de _arrastrar no toca lo que ya esta descartado)
+    para_arrastrar = filas_de(db, trabajo_id) if decision == "descartar" and getattr(perfil, "verificacion", None) is not None else None
     for f in filas:
         if decision == "pendiente":
             cur = db.execute("UPDATE redactor_items SET estado = 'propuesto', texto_editado = NULL, confirmado_json = ?, "
@@ -1145,8 +1148,8 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
             cur = db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ?, decidido_por = ?, decidido_en = ? "
                              "WHERE id = ? AND trabajo_id = ?",
                              (_json(_anotar_decision(conf, "quitado", usuario, t_ahora)), usuario, t_ahora, f["id"], trabajo_id))
-            if cur.rowcount:       # lo que depende de lo quitado (las viñetas que lo nombran) se va con el, como en las otras salidas de quitar
-                _arrastrar(db, trabajo_id, perfil, f, filas_de(db, trabajo_id), usuario, t_ahora)
+            if cur.rowcount and para_arrastrar is not None:       # lo que depende de lo quitado (las viñetas que lo nombran) se va con el, como en las otras salidas de quitar
+                _arrastrar(db, trabajo_id, perfil, f, para_arrastrar, usuario, t_ahora)
         else:
             nuevo = _ESTADO_POR_DECISION[decision]
             confirmado = {**f["confirmado"], **confirmar}
