@@ -22,7 +22,7 @@ from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen a
 from . import redactor_fuentes_procesos as fprocesos
 from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
-from .redactor_base_modelo import redondear_arriba
+from .redactor_base_modelo import descartes_pendientes, redondear_arriba
 from .redactor_base_trabajo import Trabajador
 from . import verificador_items as vi
 
@@ -285,7 +285,12 @@ def resumen(t: dict) -> dict:
              "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
              "sin_aceptados": bool(p.get("sin_aceptados"))}
             for p in t["progreso"] if p.get("tanda") != "VERIF"]      # la fase de verificacion la muestra la seccion `verificacion`
-    return {"id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
+    sin_rehacer: dict = {}
+    for motivos in descartes_pendientes(t["progreso"], t.get("plan") or []).values():
+        for m in motivos:
+            sin_rehacer[m] = sin_rehacer.get(m, 0) + 1          # conteo de requisitos por codigo
+    return {**({"riesgos_sin_rehacer": sin_rehacer} if sin_rehacer else {}),
+            "id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
             "cancelando": bool(t["cancelar"]) and t["estado"] == "en_curso",
             "tandas_total": t["tandas_total"], "tandas_hechas": t["tandas_hechas"], "gastado_usd": t["gastado_usd"],
             "estimado_usd": t["estimado_usd"], "maximo_usd": t["techo_usd"], "base_rev": t["base_rev"],

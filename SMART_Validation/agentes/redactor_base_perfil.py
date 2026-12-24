@@ -202,6 +202,9 @@ class Perfil:
     repetidos: Callable = _ninguno         # (items, previos, existentes, previas=filas de las otras tandas) -> (items, {motivo: n})
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     repesca: Callable = _sin_repesca       # (filas del trabajo, paquete, tandas del plan) -> tandas nuevas para lo que quedo sin cubrir ([] = nada)
+    rondas_repesca: int = 1               # cuantas veces como maximo se vuelve a pedir lo que quedo sin cubrir en un trabajo
+    repesca_informada: Callable | None = None   # (filas, paquete, plan, progreso, ronda) -> tandas; reemplaza a `repesca`
+    marcadores: Callable | None = None     # (filas, paquete, plan, tandas hechas) -> items que se suman al terminar la repesca
     enriquecer: Callable = _sin_cambio     # (items, paquete) -> items
     campos_de_item: Callable = _ninguno    # (item) -> dict validado para campos_json; ErrorPerfil si no vale
     fila_publica: Callable = _ninguno      # (item, paquete|None) -> dict que viaja al navegador

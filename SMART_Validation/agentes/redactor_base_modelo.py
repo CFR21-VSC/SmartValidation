@@ -43,6 +43,20 @@ def _cero_uso() -> dict:
     return {c: 0 for c in _CAMPOS_USO}
 
 
+def descartes_pendientes(progreso: list, plan: list) -> dict:
+    """{requisito: [codigos]} de lo que se descarto y sigue sin rehacerse: se recorre el avance en orden y cada tanda redactada que
+    vuelve a pedir un requisito reemplaza lo que habia de el. Solo ids y codigos cerrados."""
+    items = {t.get("id"): t.get("items") or [] for t in plan or []}
+    pendientes: dict = {}
+    for p in progreso or []:
+        if p.get("resultado") != "redactado":
+            continue
+        for u in items.get(p.get("tanda"), []):
+            pendientes.pop(u, None)
+        pendientes.update(p.get("urs_descartados") or {})
+    return pendientes
+
+
 def redactar_tanda_generico(perfil, tanda: dict, paquete: dict, proveedor, *, modelo: str, tope_usd: float, reloj=time.monotonic) -> dict:
     """Una tanda: pide, verifica con el perfil (un reintento ante forma invalida o corte de conexion) y devuelve
     {"resultado": redactado|error_contrato|error_proveedor|tope, "items", "documento", "descartados", "uso", "error": {"codigo"}|None}."""

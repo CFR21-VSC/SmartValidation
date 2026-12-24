@@ -550,15 +550,21 @@ def _marcas_validas(marcas) -> dict:
     return {k: v for k, v in marcas.items() if isinstance(k, str) and k.startswith("_") and k in CLAVES_RESERVADAS and isinstance(v, dict)}
 
 
-def agregar_items(db, trabajo_id, project_id, tanda_id: str, items: list, duenio=None) -> bool:
+def agregar_items(db, trabajo_id, project_id, tanda_id: str, items: list, duenio=None, sumar=False) -> bool:
     """Guarda los items verificados de una tanda, solo si el trabajo sigue en_curso, es de este trabajador y es de este
     proyecto. Reemplaza lo que esa tanda hubiera dejado a medias antes (los items ya decididos o descartados no se tocan: solo los
-    propuestos de esa tanda). Un item puede traer `marcas` (claves reservadas de la segunda lectura, p. ej. `_pregunta`)."""
+    propuestos de esa tanda). Un item puede traer `marcas` (claves reservadas de la segunda lectura, p. ej. `_pregunta`). Con `sumar`
+    no reemplaza nada: agrega al final de la tanda."""
     f = db.execute("SELECT estado, duenio, project_id, tipo FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
     if f is None or f["estado"] != "en_curso" or f["project_id"] != project_id or (duenio is not None and f["duenio"] != duenio):
         return False
-    db.execute("DELETE FROM redactor_items WHERE trabajo_id = ? AND tanda = ? AND estado = 'propuesto'", (trabajo_id, tanda_id))
-    for orden, it in enumerate(items):
+    base = 0
+    if sumar:
+        ultimo = db.execute("SELECT MAX(orden) AS n FROM redactor_items WHERE trabajo_id = ? AND tanda = ?", (trabajo_id, tanda_id)).fetchone()["n"]
+        base = 0 if ultimo is None else int(ultimo) + 1
+    else:
+        db.execute("DELETE FROM redactor_items WHERE trabajo_id = ? AND tanda = ? AND estado = 'propuesto'", (trabajo_id, tanda_id))
+    for orden, it in enumerate(items, base):
         db.execute(
             "INSERT INTO redactor_items (id, trabajo_id, project_id, tipo, tanda, orden, clase, grupo, texto, origenes_json, "
             "campos_json, estado, confirmado_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'propuesto', ?)",

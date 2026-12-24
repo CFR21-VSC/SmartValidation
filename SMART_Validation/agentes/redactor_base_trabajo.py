@@ -140,7 +140,7 @@ class Trabajador:
                       f"Trabajo {trabajo['id']}: {len(barridas)} reserva(s) vencida(s) cerrada(s) al reservar, "
                       f"USD {round(sum(m for _i, m in barridas), 6)} cobrados (ids {', '.join(i for i, _m in barridas)}).")
 
-    def _repesca(self, trabajo, perfil, tipo, pid, gastado, techo) -> list:
+    def _repesca(self, trabajo, perfil, tipo, pid, gastado, techo, progreso, ronda) -> list:
         """Tras la ultima tanda: lo que el modelo omitio o se descarto y dejo un item sin cubrir se vuelve a pedir en tandas propias, con el
         mismo tope de gasto (si no entra, no se pide y la cobertura lo sigue mostrando). Las tandas nuevas quedan en el plan."""
         db = self._get_db()
@@ -148,7 +148,11 @@ class Trabajador:
         if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
             return []
         paquete = fuentes["paquete"]
-        nuevas = perfil.repesca(alm.filas_de(db, trabajo["id"]), paquete, trabajo["plan"])
+        filas = alm.filas_de(db, trabajo["id"])
+        if perfil.repesca_informada is not None:
+            nuevas = perfil.repesca_informada(filas, paquete, trabajo["plan"], progreso, ronda)
+        else:
+            nuevas = perfil.repesca(filas, paquete, trabajo["plan"])
         if not nuevas:
             return []
         reserva = lector_lecturas.techo_usd(perfil.agente, trabajo["modelo"], len(perfil.mensaje_usuario(nuevas[0], paquete)))
@@ -161,6 +165,22 @@ class Trabajador:
         trabajo["tandas_total"] = len(trabajo["plan"])
         self._aud(trabajo, perfil, "repesca", f"Trabajo {trabajo['id']}: {len(nuevas)} tanda(s) de repesca para lo que quedo sin cubrir.")
         return nuevas
+
+    def _poner_marcadores(self, trabajo, perfil, tipo, pid, hechas) -> bool:
+        """Al terminar la repesca, lo que se volvio a pedir y sigue sin cubrir queda a la vista con un marcador. False = ya no es mio.
+        Sin las fuentes originales no se escribe nada: la cobertura y la autoverificacion lo siguen mostrando."""
+        if not any(t.get("sin_marcadores") and t["id"] in hechas for t in trabajo["plan"]):
+            return True
+        db = self._get_db()
+        fuentes = self._fuentes_de(db, pid, trabajo["tipo"], trabajo.get("alcance"))
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            return True
+        nuevos = perfil.marcadores(alm.filas_de(db, trabajo["id"]), fuentes["paquete"], trabajo["plan"], hechas)
+        for tanda_id in dict.fromkeys(i["tanda"] for i in nuevos):
+            de_tanda = [{**i, "campos": perfil.campos_de_item(i)} for i in nuevos if i["tanda"] == tanda_id]
+            if not alm.agregar_items(db, trabajo["id"], pid, tanda_id, de_tanda, self._duenio, sumar=True):
+                return False
+        return True
 
     def _cerrar_libro(self, trabajo, perfil, db, reserva_id, ok: bool, costo: float, reserva: float, corrida_id=None):
         try:
@@ -278,14 +298,16 @@ class Trabajador:
         final, error = None, None
         cola = list(pendientes)
         quiere_verificar = self._quiere_verificar(trabajo, perfil)
-        # la repesca se hace una sola vez por trabajo; una pasada que solo verifica (todas las tandas hechas) no vuelve a pedir redaccion
-        repescado = any(str(t["id"]).startswith("R") for t in trabajo["plan"]) or (quiere_verificar and not pendientes)
+        # la repesca tiene las rondas que declare el perfil (una si no dice); una pasada que solo verifica no vuelve a pedir redaccion
+        rondas = max([t.get("ronda", 1) for t in trabajo["plan"] if str(t["id"]).startswith("R")], default=0)
+        if quiere_verificar and not pendientes:
+            rondas = perfil.rondas_repesca
         while True:
             if not cola:
-                if repescado or final is not None:
+                if rondas >= perfil.rondas_repesca or final is not None:
                     break
-                repescado = True
-                cola = self._repesca(trabajo, perfil, tipo, pid, gastado, techo)
+                rondas += 1
+                cola = self._repesca(trabajo, perfil, tipo, pid, gastado, techo, progreso, rondas)
                 if not cola:
                     break
             tanda = cola.pop(0)
@@ -383,6 +405,8 @@ class Trabajador:
                              "descartados": dict(res["descartados"]), "costo_usd": round(costo, 6),
                              "intentos": res["uso"].get("intentos", 0), "error": None if ok else cod,
                              "sin_aceptados": bool(ok and not res["items"] and sum(res["descartados"].values()) > 0)})   # devolvio items y se descartaron todos: no pasa en silencio
+            if ok and res.get("urs_descartados"):
+                progreso[-1]["urs_descartados"] = res["urs_descartados"]
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if quiere_verificar and self._verificacion_habilitada(tipo):     # la pregunta de una brecha inferida solo con la segunda lectura encendida
@@ -401,6 +425,9 @@ class Trabajador:
                 else:
                     final, error = ("parcial" if hechas else "error"), cod
                 break
+
+        if perfil.marcadores is not None and not self._poner_marcadores(trabajo, perfil, tipo, pid, hechas):
+            return "perdido"
 
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
