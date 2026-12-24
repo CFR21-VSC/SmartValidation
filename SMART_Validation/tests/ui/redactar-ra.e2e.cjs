@@ -1,9 +1,9 @@
 // Prueba e2e de «Redactar documentos» para el RA (análisis de riesgos): login real, base aislada y proveedor SIMULADO (AGENTES_GUION);
 // nunca el proveedor real ni los puertos reservados. Datos inventados. El servidor de prueba se detiene siempre al terminar.
-// Un solo servidor y un solo navegador. Tres proyectos con HLRA, URS y FRS guardados:
-//   PA: recorrido completo de la pantalla; antes de guardar, el URS guardado cambia por SQL (como si lo hubiera editado alguien): un URS pasa a tratar de
-//       eventos adversos (piso de severidad 4, con corrección) y aparece un URS en alcance sin riesgo (sin corrección). Se guarda igual.
-//   PB: solo el hallazgo con corrección: «Aplicar corrección» guarda.
+// Un solo servidor y un solo navegador. Cuatro proyectos con HLRA, URS y FRS guardados, todo por caminos reales de la pantalla (sin tocar la base para forzar hallazgos):
+//   PA: recorrido completo de la pantalla y guardado directo.
+//   PB: la persona elige D = 1 en un riesgo sin control existente (deteccion_sin_control): hallazgo CON corrección; «Aplicar corrección» guarda.
+//   PD: cinco riesgos de nivel medio: hallazgo SIN corrección (aplanamiento); solo «Guardar igual».
 //   PC: el proyecto se cierra antes de guardar (409): se ve el motivo y no se ofrece «Guardar igual».
 // El armador, el cálculo, los pisos y la autoverificación son los de producción; no hay ningún gancho en el código de producto.
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -12,9 +12,9 @@ const A = require('./_ayuda-pantallas.cjs');
 
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
-const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc';
-const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC] }];
-const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033']];
+const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc', PD = 'dddddddd-4444-4444-8444-dddddddddddd';
+const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC, PD] }];
+const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033'], [PD, 'Sistema de muestras D', 'LAB-034']];
 const CAPTURAS = process.env.SV_CAPTURA_DIR || '';
 const IA = /asistencia de (la )?IA|asistido por IA|revisad[oa] por (una )?persona|generad[oa] (por|con) (IA|inteligencia)|redactad[oa] con IA/i;
 
@@ -35,6 +35,14 @@ const GUION = [
   { riesgos: [riesgo(['URS-003'], PEL3, 2, 2, 2)], exclusiones: [] },                                                // alarmas de temperatura: piso 4, el modelo propone 2
   { riesgos: [], exclusiones: [{ urs: ['URS-NF-001'], motivo: MOTIVO }] },                                            // exclusión con motivo
   { riesgos: [riesgo(['URS-NF-002'], PEL4, 3, 2, 2, { control: CONTROL_SIN_FUENTE })], exclusiones: [] }];           // control que ninguna fuente describe
+// PD: cinco riesgos de nivel medio, sin exclusión ni mitigación: la matriz queda plana (hallazgo sin corrección propuesta).
+const GUION_D = [
+  { riesgos: [riesgo(['URS-001'], PEL1, 3, 2, 2), riesgo(['URS-002'], PEL2, 2, 3, 3)], exclusiones: [] },
+  { riesgos: [riesgo(['URS-003'], 'Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido', 4, 2, 2)], exclusiones: [] },
+  { riesgos: [riesgo(['URS-NF-001'], 'El registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 3, 3, 2)], exclusiones: [] },
+  { riesgos: [riesgo(['URS-NF-002'], 'Una consulta tarda demasiado y el analista trabaja con datos desactualizados', 2, 2, 3)], exclusiones: [] }];
+const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
+  'acceso indebido': { S: 4, P: 2, D: 2, Pres: 2, Dres: 2 }, 'historial': { S: 3, P: 3, D: 2, Pres: 3, Dres: 2 }, 'datos desactualizados': { S: 2, P: 2, D: 3, Pres: 2, Dres: 3 } };
 // Lo que la persona confirma en cada riesgo (reconocido por una parte de su peligro).
 const CONF = {
   'codigo repetido': { S: 4, P: 3, D: 2, Pres: 3, Dres: 2 },
@@ -60,19 +68,6 @@ const SEMBRADOR = [
   'sembrar_documento(s, pid, "URS", urs_doc())',
   'sembrar_documento(s, pid, "FRS", frs_doc())'
 ].join('\n');
-// Edita el URS guardado: `piso` mete «evento adverso» en el texto de URS-002; `nuevo` agrega URS-005 en alcance.
-const EDITOR_URS = [
-  'import json, sqlite3, sys',
-  'db, pid, piso, nuevo = sys.argv[1:5]',
-  'c = sqlite3.connect(db)',
-  'j = json.loads(c.execute("SELECT json_data FROM documents WHERE project_id = ? AND doc_type = \'URS\'", (pid,)).fetchone()[0])',
-  'sec = next(s for s in j["secciones"] if s.get("titulo") == "REQUERIMIENTOS FUNCIONALES")',
-  'for f in sec["filas"]:',
-  '    if isinstance(f, list) and isinstance(f[0], dict) and f[0].get("text") == "URS-002" and piso == "1": f[2] = f[2] + " y registrar cada evento adverso"',
-  'if nuevo == "1": sec["filas"].append([{"text": "URS-005", "bold": True}, {"text": "MAN §5.5 (pág. 7)", "italics": True}, "exportar el listado de muestras a un archivo", {"text": "D", "bold": True}, {"text": "MEDIO", "bold": True}])',
-  'c.execute("UPDATE documents SET json_data = ? WHERE project_id = ? AND doc_type = \'URS\'", (json.dumps(j), pid))',
-  'c.commit(); c.close()'
-].join('\n');
 
 async function memoriaLibreGb() {
   try {
@@ -87,17 +82,17 @@ async function memoriaLibreGb() {
   if (libre < 8) { console.log('FALLA memoria libre insuficiente para abrir un navegador: ' + libre.toFixed(1) + ' GB (se piden 8)'); process.exit(1); }
   ok(true, 'memoria libre suficiente: ' + libre.toFixed(1) + ' GB');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_ra_'));
-  const vivo = path.join(tmp, 'guion.json'), fuente = path.join(tmp, 'fuente.json'), sembrador = path.join(tmp, 'sembrar.py'), editor = path.join(tmp, 'editar.py');
-  fs.writeFileSync(fuente, JSON.stringify(GUION)); fs.writeFileSync(sembrador, SEMBRADOR); fs.writeFileSync(editor, EDITOR_URS);
+  const vivo = path.join(tmp, 'guion.json'), fuente = path.join(tmp, 'fuente.json'), sembrador = path.join(tmp, 'sembrar.py');
+  const fuenteD = path.join(tmp, 'fuente_d.json');
+  fs.writeFileSync(fuente, JSON.stringify(GUION)); fs.writeFileSync(fuenteD, JSON.stringify(GUION_D)); fs.writeFileSync(sembrador, SEMBRADOR);
   const raiz = path.resolve(__dirname, '..', '..');
   const py = (script, ...args) => execFileSync(A.PY, ['-I', script, ...args], { stdio: 'pipe' });
   try {
     s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', AGENTES_GUION: vivo, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
       AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', REDACTORES_HABILITADOS: 'RA', REDACTOR_URS_GUARDADOS_POR_MIN: '60', VERIFICADOR_HABILITADO: '0' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
-    for (const pid of [PA, PB, PC]) py(sembrador, raiz, s.dbPath, pid, fuente, path.join(tmp, 'g_' + pid + '.json'));
+    for (const pid of [PA, PB, PC, PD]) py(sembrador, raiz, s.dbPath, pid, pid === PD ? fuenteD : fuente, path.join(tmp, 'g_' + pid + '.json'));
     const sql = (q, ...args) => execFileSync(A.PY, ['-I', '-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit(); c.close()', s.dbPath, q, ...args], { stdio: 'pipe' });
-    const editarUrs = (pid, piso, nuevo) => py(editor, s.dbPath, pid, piso ? '1' : '0', nuevo ? '1' : '0');
     browser = await A.chromium.launch();
     const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     await c.addCookies([{ name: 'smart_token', value: await A.login(s.base, 'adm'), url: s.base }]);
@@ -122,10 +117,9 @@ async function memoriaLibreGb() {
       await p.click('button:has-text("Confirmar máximo y redactar")');
       await p.waitForFunction(() => document.querySelectorAll('article.sv-redactor-req').length === 5, null, { timeout: 90000 });
     };
-    const aceptarTodo = async () => {
-      for (const clave of Object.keys(CONF)) { const a = art(clave); await poner(a, CONF[clave]); await a.locator('button:has-text("Aceptar")').click(); await aceptado(a); }
-      const ex = art('conservacion del registro');
-      await ex.locator('button:has-text("Aceptar")').click(); await aceptado(ex);
+    const aceptarTodo = async (conf, conExclusion) => {
+      for (const clave of Object.keys(conf)) { const a = art(clave); await poner(a, conf[clave]); await a.locator('button:has-text("Aceptar")').click(); await aceptado(a); }
+      if (conExclusion) { const ex = art('conservacion del registro'); await ex.locator('button:has-text("Aceptar")').click(); await aceptado(ex); }
       await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar RA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     };
     const pedirGuardado = async () => { await p.click('button:has-text("Guardar RA")'); await p.click('dialog button:has-text("Guardar RA")'); };
@@ -187,52 +181,57 @@ async function memoriaLibreGb() {
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar RA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     ok(await p.locator('button:has-text("Guardar RA")').isEnabled(), 'con todo decidido, «Guardar RA» se habilita');
 
-    // 6a. dos hallazgos: uno con corrección y otro sin ella; «Guardar igual» exige la casilla
-    editarUrs(PA, true, true);
+    // sin hallazgos: guarda directo
     await pedirGuardado();
-    await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
-    const li = (cod) => dlg().locator('li[data-hallazgo="' + cod + '"]');
-    ok(await li('severidad_bajo_piso').count() === 1 && await li('urs_sin_riesgo').count() === 1, '6. el diálogo lista la severidad bajo el piso y el requisito sin riesgo');
-    ok(await li('severidad_bajo_piso').locator('button[data-corregir]').count() === 1 && await li('urs_sin_riesgo').locator('button[data-corregir]').count() === 0, '6. solo el hallazgo con corrección ofrece «Aplicar corrección»');
-    const tdlg = (await dlg().innerText()).replace(/\s+/g, ' ');
-    ok(!/severidad_bajo_piso|urs_sin_riesgo/.test(tdlg) && !tdlg.includes(PEL2), '6. el diálogo no muestra códigos internos ni texto libre del documento');
-    ok(await dlg().locator('button:has-text("Guardar igual")').count() === 1 && await dlg().locator('button:has-text("Volver a revisar")').count() === 1, '6. se ofrecen «Guardar igual» y «Volver a revisar»');
-    ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '6. «Guardar igual» queda deshabilitado hasta marcar la casilla');
-    ok((await docRa(PA)).st === 404, '6. no se escribió ningún RA todavía');
-    // un hallazgo sin corrección: queda solo «Guardar igual»
-    await dlg().locator('button[data-corregir]').click();
-    await p.waitForFunction(() => document.querySelectorAll('dialog[open] li').length === 1 && !document.querySelector('dialog[open] button[data-corregir]'), null, { timeout: 30000 });
-    ok(await li('urs_sin_riesgo').count() === 1 && await dlg().locator('button:has-text("Aplicar corrección")').count() === 0 && await dlg().locator('button:has-text("Guardar igual")').count() === 1,
-      '6. un hallazgo sin corrección ofrece solo «Guardar igual» (y «Volver a revisar»)');
-    ok((await docRa(PA)).st === 404, '6. con un hallazgo que queda, nada se guardó');
-    await dlg().locator('input[type="checkbox"]').check();
-    await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
     await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
     const dA = await docRa(PA);
     ok(dA.st === 200 && idsDe(dA.t) === 'RA-001,RA-002,RA-003,RA-004', '7. el RA queda guardado con ids RA-001…RA-004 continuos: ' + idsDe(dA.t));
-    ok(/autoverificacion_aceptada/.test(dA.t) && /urs_sin_riesgo/.test(dA.t), '6. el documento deja registrado el hallazgo aceptado');
     ok(!IA.test(await p.locator('body').innerText()) && !IA.test(dA.t), '9. ni la pantalla ni el documento dicen «asistencia de IA» ni «revisado por una persona»');
     const dirA = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length, h: location.hash + location.search }));
     ok(dirA.l === 0 && dirA.s === 0 && dirA.h === '#proyecto/' + PA + '/redactar?doc=RA', '9. sin almacenamiento del navegador y solo el tipo de documento en la dirección');
 
-    // ── PB. Solo el hallazgo con corrección: «Aplicar corrección» guarda ───────────────────────────────────────────────
+    // ── PB. Hallazgo CON corrección: D = 1 sin control existente (deteccion_sin_control, corrección D = 2) ──────────────
+    const li = (cod) => dlg().locator('li[data-hallazgo="' + cod + '"]');
     await aTrabajo(PB);
-    await aceptarTodo();
-    editarUrs(PB, true, false);
+    await aceptarTodo({ ...CONF, 'codigo repetido': { S: 4, P: 3, D: 1, Pres: 3, Dres: 1 } }, true);
     await pedirGuardado();
-    await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
-    ok(await dlg().locator('li').count() === 1 && await li('severidad_bajo_piso').count() === 1 && /Corrección propuesta: S = 4|S = 4/.test(await dlg().innerText()), '6. un solo hallazgo con su corrección propuesta (S = 4)');
-    ok(await dlg().locator('button:has-text("Aplicar corrección")').count() === 1 && await dlg().locator('button:has-text("Guardar igual")').count() === 1, '6. se ofrecen «Aplicar corrección» y «Guardar igual»');
+    await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 }).catch(async (e) => { console.log('DIAGNOSTICO: ' + (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 900)); throw e; });
+    ok(await li('deteccion_sin_control').count() === 1 && !/deteccion_sin_control/.test(await dlg().innerText()), '6. el diálogo lista la detección sin control en una frase legible: ' + (await dlg().locator('li').first().innerText()).replace(/\s+/g, ' ').slice(0, 160));
+    ok(await li('deteccion_sin_control').locator('button[data-corregir]').count() === 1 && await dlg().locator('button:has-text("Guardar igual")').count() === 1 && await dlg().locator('button:has-text("Volver a revisar")').count() === 1,
+      '6. el hallazgo con corrección ofrece «Aplicar corrección», «Guardar igual» y «Volver a revisar»');
+    ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '6. «Guardar igual» queda deshabilitado hasta marcar la casilla');
+    ok((await docRa(PB)).st === 404, '6. no se escribió ningún RA todavía');
     await dlg().locator('button[data-corregir]').click();
     await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
     const dB = await docRa(PB);
     ok(dB.st === 200 && idsDe(dB.t) === 'RA-001,RA-002,RA-003,RA-004', '7. «Aplicar corrección» guarda el RA con ids RA-001…RA-004: ' + idsDe(dB.t));
-    ok(!/autoverificacion_aceptada/.test(dB.t), '6. con la corrección aplicada no queda ninguna inconsistencia aceptada');
-    ok(!IA.test(await p.locator('body').innerText()) && !IA.test(dB.t), '9. el RA corregido tampoco dice «asistencia de IA» ni «revisado por una persona»');
+    ok(!/autoverificacion_aceptada/.test(dB.t) && !IA.test(await p.locator('body').innerText()) && !IA.test(dB.t), '6. con la corrección aplicada no queda ninguna inconsistencia aceptada ni leyenda de IA');
+
+    // ── PD. Hallazgo SIN corrección: matriz plana (aplanamiento); queda solo «Guardar igual» ──────────────────────────────────
+    await p.goto('about:blank');
+    fs.copyFileSync(path.join(tmp, 'g_' + PD + '.json'), vivo);
+    await p.goto(s.base + '/#proyecto/' + PD + '/redactar?doc=RA', { waitUntil: 'domcontentloaded' });
+    await p.locator('button:has-text("Estimar costo")').waitFor({ timeout: 30000 });
+    await p.click('button:has-text("Estimar costo")');
+    await p.locator('button:has-text("Confirmar máximo y redactar")').waitFor({ timeout: 20000 });
+    await p.click('button:has-text("Confirmar máximo y redactar")');
+    await p.waitForFunction(() => document.querySelectorAll('article.sv-redactor-req').length === 5, null, { timeout: 90000 });
+    await aceptarTodo(CONF_D, false);
+    await pedirGuardado();
+    await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
+    ok(await li('aplanamiento').count() === 1 && await dlg().locator('li').count() === 1 && await dlg().locator('button[data-corregir]').count() === 0 && await dlg().locator('button:has-text("Aplicar corrección")').count() === 0,
+      '6. un hallazgo sin corrección no ofrece «Aplicar corrección»');
+    ok(await dlg().locator('button:has-text("Guardar igual")').count() === 1 && (await docRa(PD)).st === 404, '6. ofrece solo «Guardar igual» (y «Volver a revisar») y no se guardó nada');
+    await dlg().locator('input[type="checkbox"]').check();
+    await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
+    await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
+    const dD = await docRa(PD);
+    ok(dD.st === 200 && idsDe(dD.t) === 'RA-001,RA-002,RA-003,RA-004,RA-005' && /autoverificacion_aceptada/.test(dD.t), '6/7. «Guardar igual» guarda con ids RA-001…RA-005 y deja registrado el hallazgo aceptado: ' + idsDe(dD.t));
+    ok(!IA.test(await p.locator('body').innerText()) && !IA.test(dD.t), '9. el RA guardado igual tampoco dice «asistencia de IA» ni «revisado por una persona»');
 
     // ── PC. Proyecto cerrado: se ve el motivo y no se ofrece «Guardar igual» ────────────────────────────────────────────
     await aTrabajo(PC);
-    await aceptarTodo();
+    await aceptarTodo(CONF, true);
     sql("UPDATE projects SET status='closed' WHERE id=?", PC);
     await pedirGuardado();
     await p.waitForFunction(() => /cerrado/i.test(document.body.innerText), null, { timeout: 30000 });
