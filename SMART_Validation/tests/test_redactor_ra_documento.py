@@ -344,8 +344,6 @@ def test_cobertura_completa_no_dispara_el_aviso_del_motor():
     assert [c for c in r["coherence"] if c.docType == "RA" and "sin riesgo" in c.issue] == []
 
 
-@pytest.mark.xfail(strict=True, reason="tracer.exclusiones_de_ra (T1) lee el id URS de la primera celda; el plan fija el numero de fila ahi. "
-                                       "Cuando el motor lea la columna «URS», se quita la marca.")
 def test_exclusion_escrita_no_dispara_el_aviso_del_motor():
     tracer = _motor("tracer")
     items = [riesgo("f1", ("URS-001", "URS-002")), riesgo("f3", ("URS-NF-001", "URS-NF-002"), "Auditoría", tanda="T04", texto="Pérdida del registro de auditoría")]

@@ -12,13 +12,15 @@ sys.path.insert(0, os.path.dirname(AQUI))
 sys.path.insert(0, AQUI)
 
 from agentes import redactor_frs_autoverificar as fa, redactor_hlra_autoverificar as ha, redactor_urs_autoverificar as ua  # noqa: E402
+from agentes import redactor_ra_autoverificar as ra_av, redactor_ra_modelo as rm  # noqa: E402
+import test_redactor_ra_documento as trd  # noqa: E402
 from agentes import redactor_hlra_modelo as hm, redactor_perfil_urs as pu, redactor_urs_modelo as um  # noqa: E402
 import test_redactor_frs_documento as tfd  # noqa: E402
 import test_redactor_hlra_documento as th  # noqa: E402
 import test_redactor_urs_documento as tu  # noqa: E402
 import test_redactor_urs_modelo as tm  # noqa: E402
 
-MODULOS = {"URS": ua, "FRS": fa, "HLRA": ha}
+MODULOS = {"URS": ua, "FRS": fa, "HLRA": ha, "RA": ra_av}
 
 
 def _urs_item(campos, texto="Registrar cada alta de muestra con su código"):
@@ -37,7 +39,7 @@ def test_un_termino_ajeno_en_el_texto_sigue_siendo_hallazgo():
     assert ua.terminos(ctx) == [("termino_sin_fuente", "URS-001")]
 
 
-@pytest.mark.parametrize("tipo", ["URS", "FRS", "HLRA"])
+@pytest.mark.parametrize("tipo", ["URS", "FRS", "HLRA", "RA"])
 def test_cada_tipo_declara_sus_campos_de_texto_y_los_que_no_lo_son(tipo):
     m = MODULOS[tipo]
     assert isinstance(m.CAMPOS_TEXTO, frozenset) and isinstance(m.CAMPOS_NO_TEXTO, frozenset)
@@ -49,10 +51,11 @@ def _campos_reales():
     urs = pu.a_item({**tm.req("registrar cada acceso al sistema", ["d1:acceso"]), "tanda": "T01"})["campos"].keys()
     frs = {k for i in tfd.items_escenario() for k in i["campos"]}
     hlra = {k for i in th.items_base(2) for k in (i.get("campos") or {})}
-    return {"URS": set(urs) | {"hlra_ref"}, "FRS": frs, "HLRA": hlra}
+    ra = set(trd.riesgo("f1")["campos"]) | set(trd.exclusion("f2")["campos"])
+    return {"URS": set(urs) | {"hlra_ref"}, "FRS": frs, "HLRA": hlra, "RA": ra}
 
 
-@pytest.mark.parametrize("tipo", ["URS", "FRS", "HLRA"])
+@pytest.mark.parametrize("tipo", ["URS", "FRS", "HLRA", "RA"])
 def test_todo_campo_que_produce_el_tipo_esta_clasificado(tipo):
     m = MODULOS[tipo]
     sin_clasificar = _campos_reales()[tipo] - m.CAMPOS_TEXTO - m.CAMPOS_NO_TEXTO
@@ -75,7 +78,7 @@ def test_toda_propiedad_del_esquema_esta_clasificada():
         rec(esq)
         return out
     from agentes import redactor_frs_modelo as fm
-    for tipo, esq in (("URS", um.esquema_salida()), ("FRS", fm.esquema_salida()), ("HLRA", hm.esquema_salida())):
+    for tipo, esq in (("URS", um.esquema_salida()), ("FRS", fm.esquema_salida()), ("HLRA", hm.esquema_salida()), ("RA", rm.esquema_salida())):
         m = MODULOS[tipo]
         faltan = props(esq) - m.CAMPOS_TEXTO - m.CAMPOS_NO_TEXTO - m.CLAVES_DE_ESTRUCTURA
         assert not faltan, f"{tipo}: propiedades del esquema sin clasificar: {sorted(faltan)}"

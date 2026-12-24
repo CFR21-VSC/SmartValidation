@@ -1,0 +1,682 @@
+"""Redactor del RA, T10: autoverificacion (los diez controles) y correcciones por item. Datos inventados (LIMS Prueba), sin proveedor."""
+import copy
+import os
+import re
+import sys
+import types
+
+import pytest
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(AQUI))
+sys.path.insert(0, AQUI)
+
+import test_redactor_ra_documento as trd  # noqa: E402
+from _frs_helper import _fila_urs  # noqa: E402
+from _ra_helper import docs_ra_ok, hlra_doc, urs_doc  # noqa: E402
+from agentes import redactor_base_autoverificar as av, redactor_frs_urs as fu_urs, redactor_ra_autoverificar as rav  # noqa: E402
+from agentes import redactor_ra_calculo as ca, redactor_ra_pisos as pisos  # noqa: E402
+
+PERFIL = types.SimpleNamespace(autoverificacion=rav.DECLARACION, verificacion=None, agente="redactor_ra", tipo="RA")
+_RE_A = re.compile(r"[A-Za-z0-9 ×=.,/\-]{1,40}")
+URS_ALARMA = _fila_urs("URS-005", "MAN §1 (pág. 1)", "emitir una alarma cuando la temperatura de la cámara sale de rango", "M", "ALTO")
+
+
+def docs(extra=(), hlra=None):
+    d = docs_ra_ok()
+    d["URS"] = urs_doc(extra_funcionales=list(extra))
+    d["HLRA"] = hlra if hlra is not None else hlra_doc()
+    return d
+
+
+def pq(d):
+    p = trd._p()
+    p["urs"] = fu_urs.urs_de_documento(d["URS"])
+    return p
+
+
+def items_base():
+    """Cinco riesgos y una exclusion que cubren todo el URS en alcance, con RI BAJO, MEDIO y ALTO (nada plano)."""
+    return trd.escenario() + [trd.riesgo("f5", ("URS-NF-002",), "Desempeño", 2, 1, 1, 1, 1, tanda="T04", orden=1,
+                                         texto="Consulta que supera el tiempo de respuesta definido")]
+
+
+def item(items, fid):
+    return next(i for i in items if i["id"] == fid)
+
+
+def armado(items, p, inventario=None):
+    return trd.armar(items, p, inventario=inventario)
+
+
+def ver(items=None, doc=None, d=None, inventario=None, arm=None):
+    """(hallazgos, correcciones) del documento armado de `items` (o de `doc` si se da) contra los documentos guardados `d`."""
+    items = items if items is not None else items_base()
+    d = d or docs()
+    p = pq(d)
+    a = arm or armado(items, p)
+    return av.verificar(PERFIL, doc if doc is not None else a["documento"], paquete=p, inventario=inventario or trd.inv(), items=items, ids=a["ids"],
+                        documentos=d)
+
+
+def claves(h):
+    return {(x["codigo"], x["donde"]) for x in h}
+
+
+def codigos(h):
+    return {x["codigo"] for x in h}
+
+
+# Los subheaders del FMEA («MÓDULO A — ...») no empiezan con «N.M» y la regla generica de numeracion los marca: es un defecto del armado de
+# T9 que esta tarea no toca (ver el informe). Las pruebas lo apartan para ver lo propio de T10.
+AJENO_A_T10 = {("subtitulo_sin_numero", "4")}
+
+
+def hall(*a, **k):
+    h, fx = ver(*a, **k)
+    return [x for x in h if (x["codigo"], x["donde"]) not in AJENO_A_T10], fx
+
+
+def filas(doc):
+    return trd.filas_fmea(doc)
+
+
+def fila(doc, ident):
+    return next(f for f in filas(doc) if f["id"] == ident)
+
+
+def pasos_de(fx, clave):
+    return fx[clave]["aplicar"]
+
+
+def cambiar(doc, viejo, nuevo):
+    return av.aplicar_correcciones(doc, [{"aplicar": [("texto", viejo, nuevo)]}])
+
+
+def ids_de(items, p):
+    return armado(items, p)["ids"]
+
+
+# ── linea de base ────────────────────────────────────────────────────────────
+
+def test_el_escenario_base_no_tiene_hallazgos():
+    h, fx = hall()
+    assert h == [] and fx == {}
+
+
+@pytest.mark.xfail(strict=True, reason="T9 arma los subheaders del FMEA como «MÓDULO A — ...»; la regla generica de numeracion pide «N.M». "
+                                       "Cuando el armado los numere, se quita la marca y AJENO_A_T10 deja de hacer falta.")
+def test_los_subheaders_del_fmea_pasan_la_regla_de_numeracion():
+    h, _fx = ver()
+    assert ("subtitulo_sin_numero", "4") not in claves(h)
+
+
+def test_los_ids_de_las_filas_fmea_no_son_ids_asignados_ausentes():
+    h, _fx = hall()
+    assert not [x for x in h if x["codigo"] in ("id_asignado_ausente", "id_sin_item", "ref_inexistente")]
+    # el resumen de aceptacion cita RA-003: una referencia a un riesgo que existe no es hallazgo
+
+
+# ── 1. urs_sin_riesgo ────────────────────────────────────────────────────────
+
+def test_urs_sin_riesgo_dispara_sin_correccion():
+    items = [i for i in items_base() if i["id"] != "f5"]
+    h, fx = hall(items)
+    assert claves(h) == {("urs_sin_riesgo", "URS-NF-002")} and fx == {}
+
+
+def test_urs_con_exclusion_escrita_no_dispara():
+    items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]
+    assert hall(items)[0] == []
+
+
+def test_marcador_sin_editar_no_cubre_y_fuera_de_alcance_no_cuenta():
+    marcador = trd.exclusion("f6", ("URS-NF-002",), texto=trd.ta.TEXTO_MARCADOR, marcador=True, grupo="Desempeño")
+    h, _fx = hall([i for i in items_base() if i["id"] != "f5"] + [marcador])
+    assert claves(h) == {("urs_sin_riesgo", "URS-NF-002")}             # URS-004 (fuera de alcance) nunca aparece
+
+
+def test_exclusion_sin_motivo_en_el_documento_no_cubre():
+    a = armado(items_base(), pq(docs()))
+    doc = copy.deepcopy(a["documento"])
+    tabla = next(s for s in doc["secciones"] if s.get("exclusionesRiesgo"))
+    tabla["filas"][0][2] = ""
+    h, _fx = hall(doc=doc, arm=a)
+    assert ("urs_sin_riesgo", "URS-003") in claves(h)
+
+
+def test_sin_urs_guardado_es_hallazgo_de_fuente():
+    d = docs()
+    del d["URS"]
+    h, _fx = av.verificar(PERFIL, armado(items_base(), pq(docs()))["documento"], paquete=pq(docs()), inventario=trd.inv(), items=items_base(),
+                          ids={}, documentos=d)
+    assert ("fuente_ausente", "URS") in claves(h)
+
+
+# ── 2. riesgo_urs_invalido ───────────────────────────────────────────────────
+
+def _con_urs_en_fila(urs_fila, items=None):
+    items = items or items_base()
+    d = docs()
+    a = armado(items, pq(d))
+    doc = copy.deepcopy(a["documento"])
+    fila(doc, "RA-001")["urs"] = urs_fila
+    return items, d, a, doc
+
+
+def test_urs_inexistente_en_la_fila_dispara_con_la_correccion_de_quitarlo():
+    malo = items_base()
+    item(malo, "f1")["campos"]["urs"] = ["URS-001", "URS-099"]            # el armado no lo acepta: se verifica un documento editado a mano
+    _i, d, a, doc = _con_urs_en_fila("URS-001 | URS-099")
+    h, fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=malo, ids=a["ids"], documentos=d)
+    k = ("riesgo_urs_invalido", "RA-001")
+    assert k in claves(h) and fx[k] == {"a": "quitar referencia", "aplicar": [("item", "f1", "urs", ["URS-001"])]}
+    # idempotente: aplicada, el item ya no tiene nada que quitar
+    arreglado = av.aplicar_items(malo, pasos_de(fx, k), pq(d), PERFIL)
+    assert item(arreglado, "f1")["campos"]["urs"] == ["URS-001"]
+    assert rav.corregir_item(item(arreglado, "f1"), "urs", ["URS-001"], pq(d)) is False
+
+
+def test_urs_fuera_de_alcance_o_sin_validos_o_demasiados_no_trae_correccion():
+    for fila_urs in ("URS-099", "URS-004", "", "URS-001 | URS-002 | URS-003 | URS-NF-001"):
+        _i, d, a, doc = _con_urs_en_fila(fila_urs)
+        h, fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=items_base(), ids=a["ids"], documentos=d)
+        assert ("riesgo_urs_invalido", "RA-001") in claves(h), fila_urs
+        assert ("riesgo_urs_invalido", "RA-001") not in fx, fila_urs
+
+
+def test_urs_validos_no_disparan():
+    assert "riesgo_urs_invalido" not in codigos(hall()[0])
+    _i, d, a, doc = _con_urs_en_fila("URS-001 | URS-002")
+    h, _fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=items_base(), ids=a["ids"], documentos=d)
+    assert "riesgo_urs_invalido" not in codigos(h)
+
+
+# ── 3. severidad_bajo_piso ───────────────────────────────────────────────────
+
+def _escenario_alarma(S=3):
+    d = docs(extra=[URS_ALARMA])
+    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", S, 2, 2, 1, 1, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara")]
+    return d, items
+
+
+def test_severidad_bajo_el_piso_dispara_y_la_correccion_la_sube_al_piso():
+    d, items = _escenario_alarma(3)
+    h, fx = hall(items, d=d)
+    ra = ids_de(items, pq(d))["f6"]
+    k = ("severidad_bajo_piso", ra)
+    assert claves(h) == {k} and fx[k] == {"a": "S = 4", "aplicar": [("item", "f6", "S", 4)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(d), PERFIL)
+    assert item(corregido, "f6")["confirmado"]["S"] == 4
+    h2, fx2 = hall(corregido, d=d)                                      # sin bucle: la correccion aplicada no vuelve a marcar
+    assert h2 == [] and fx2 == {}
+    assert rav.corregir_item(item(corregido, "f6"), "S", 4, pq(d)) is False
+
+
+def test_severidad_en_el_piso_o_mas_no_dispara_y_el_codigo_no_sube_a_5():
+    for S in (4, 5):
+        d, items = _escenario_alarma(S)
+        assert "severidad_bajo_piso" not in codigos(hall(items, d=d)[0])
+    d, items = _escenario_alarma(3)
+    assert pisos.piso_de(item(items, "f6"), pq(d))["piso"] == 4
+
+
+def test_editar_el_peligro_no_saca_el_piso():
+    d, items = _escenario_alarma(3)
+    item(items, "f6")["texto"] = "Aviso que no llega al analista"               # el peligro ya no dice alarma ni temperatura; el URS si
+    assert ("severidad_bajo_piso", ids_de(items, pq(d))["f6"]) in claves(hall(items, d=d)[0])
+
+
+def test_el_piso_sale_del_urs_guardado_y_no_del_paquete():
+    d, items = _escenario_alarma(3)
+    p = pq(d)
+    p["urs"] = fu_urs.urs_de_documento(docs()["URS"])                         # el paquete no trae URS-005: el guardado si
+    a = armado_con(items, d)
+    h, _fx = av.verificar(PERFIL, a["documento"], paquete=p, inventario=trd.inv(), items=items, ids=a["ids"], documentos=d)
+    assert ("severidad_bajo_piso", a["ids"]["f6"]) in claves(h)
+
+
+def armado_con(items, d):
+    return trd.armar(items, pq(d))
+
+
+def test_un_fallo_del_piso_es_autoverificacion_fallo_por_riesgo(monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("reglas ilegibles")
+    monkeypatch.setattr(pisos, "piso_de", boom)
+    h, _fx = hall()
+    a = armado(items_base(), pq(docs()))
+    assert claves(h) == {("autoverificacion_fallo", ra) for ra in a["ids"].values()}
+
+
+# ── 4. contradiccion con el HLRA ─────────────────────────────────────────────
+
+def test_funcion_critica_con_severidad_2_contradice_el_hlra():
+    items = items_base()
+    item(items, "f1")["campos"]["fc"] = "H1"                                  # «Registro de muestras»: critica
+    item(items, "f1")["campos"]["S_propuesta"] = 2
+    h, fx = hall(items)
+    assert claves(h) == {("severidad_contradice_hlra", "RA-001")} and fx == {}
+
+
+def test_severidad_2_en_funcion_no_critica_o_critica_con_3_no_dispara():
+    items = items_base()
+    item(items, "f1")["campos"]["fc"] = "H2"                                  # «Reportes»: media
+    item(items, "f1")["campos"]["S_propuesta"] = 2
+    assert hall(items)[0] == []
+    items = items_base()
+    item(items, "f1")["campos"]["fc"] = "H1"
+    assert hall(items)[0] == []
+
+
+def test_hlra_alto_sin_ningun_riesgo_alto_dispara_sin_correccion():
+    d = docs(hlra=hlra_doc(5, 2, 2))
+    bajos = items_base()
+    item(bajos, "f1")["campos"]["S_propuesta"] = 2                            # RI 18: ya no hay ningun ALTO
+    h, fx = hall(bajos, d=d)
+    assert ("hlra_alto_sin_riesgo_alto", "0") in claves(h) and ("hlra_alto_sin_riesgo_alto", "0") not in fx
+    h2, _fx = hall(items_base(), d=d)                                         # f1 tiene RI 27 (ALTO)
+    assert "hlra_alto_sin_riesgo_alto" not in codigos(h2)
+
+
+def test_sin_hlra_guardado_no_hay_controles_del_hlra():
+    d = docs()
+    del d["HLRA"]
+    items = items_base()
+    item(items, "f1")["campos"]["fc"] = "H1"
+    item(items, "f1")["campos"]["S_propuesta"] = 2
+    assert hall(items, d=d)[0] == []
+
+
+# ── 5. control_sin_fuente ────────────────────────────────────────────────────
+
+def _control_sin_origen_valido(mitigacion=""):
+    items = items_base()
+    it = item(items, "f1")
+    it["origenes"] = [{"tipo": "manual", "ref": "d1:inexistente"}]
+    if mitigacion:
+        it["campos"]["mitigacion"] = mitigacion
+        it["confirmado"] = {"mitigacion": "aceptada"}
+    return items
+
+
+def test_control_escrito_sin_una_fuente_que_existe_dispara_y_se_quita_con_el_residual():
+    items = _control_sin_origen_valido()
+    h, fx = hall(items)
+    k = ("control_sin_fuente", "RA-001")
+    assert claves(h) == {k}
+    assert fx[k] == {"a": "quitar control", "aplicar": [("item", "f1", "control", ""), ("item", "f1", "Pres", 3), ("item", "f1", "Dres", 3)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    assert item(corregido, "f1")["confirmado"]["campos"]["control"] == ""
+    h2, fx2 = hall(corregido)
+    assert h2 == [] and fx2 == {}                                              # sin bucle
+
+
+def test_con_una_mitigacion_aceptada_solo_se_quita_el_control():
+    items = _control_sin_origen_valido("Doble revisión de cada alta")
+    h, fx = hall(items)
+    k = ("control_sin_fuente", "RA-001")
+    assert k in claves(h) and fx[k]["aplicar"] == [("item", "f1", "control", "")]
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    assert "control_sin_fuente" not in codigos(hall(corregido)[0])
+
+
+def test_control_con_fuente_no_dispara_ni_se_puede_quitar_por_un_paso():
+    items = items_base()
+    assert "control_sin_fuente" not in codigos(hall(items)[0])
+    assert rav.corregir_item(item(items, "f1"), "control", "", pq(docs())) is False
+
+
+def test_fila_con_control_sin_la_fuente_escrita_dispara_sin_correccion():
+    a = armado(items_base(), pq(docs()))
+    doc = copy.deepcopy(a["documento"])
+    f = fila(doc, "RA-001")
+    f["control"] = f["control"].split(" (fuente:")[0]
+    h, fx = hall(doc=doc, arm=a)
+    assert ("control_sin_fuente", "RA-001") in claves(h) and ("control_sin_fuente", "RA-001") not in fx
+
+
+# ── 6. deteccion_sin_control y residual_sin_control ──────────────────────────
+
+def _d1_sin_control():
+    items = items_base()
+    it = item(items, "f1")
+    it["campos"].update({"control": "", "D_propuesta": 1, "Pres_propuesta": 3, "Dres_propuesta": 1})
+    it["origenes"] = []
+    return items
+
+
+def test_deteccion_1_sin_control_dispara_y_la_correccion_la_sube_a_2():
+    items = _d1_sin_control()
+    h, fx = hall(items)
+    k = ("deteccion_sin_control", "RA-001")
+    assert claves(h) == {k} and fx[k] == {"a": "D = 2", "aplicar": [("item", "f1", "D", 2)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    h2, fx2 = hall(corregido)
+    assert h2 == [] and fx2 == {}
+    assert rav.corregir_item(item(corregido, "f1"), "D", 2, pq(docs())) is False
+
+
+def test_deteccion_1_con_control_citado_no_dispara():
+    assert "deteccion_sin_control" not in codigos(hall()[0])                   # f5 tiene D = 1 con control citado
+
+
+def _residual_bajado_en_el_documento():
+    items = items_base()
+    it = item(items, "f1")
+    it["campos"].update({"control": "", "D_propuesta": 2, "Pres_propuesta": 1, "Dres_propuesta": 1})
+    it["origenes"] = []
+    d = docs()
+    a = armado(items, pq(d))
+    doc = copy.deepcopy(a["documento"])
+    f = fila(doc, "RA-001")
+    assert (f["Pres"], f["Dres"]) == (3, 2)                                    # el codigo no baja nada sin control
+    f["Pres"], f["RR"] = 1, f["S"] * 1 * f["Dres"]
+    return items, d, a, doc
+
+
+def test_residual_bajo_sin_control_ni_mitigacion_dispara_y_se_vuelve_al_inicial():
+    items, d, a, doc = _residual_bajado_en_el_documento()
+    h, fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=items, ids=a["ids"], documentos=d)
+    k = ("residual_sin_control", "RA-001")
+    assert k in claves(h)
+    assert fx[k] == {"a": "P = 3, D = 2", "aplicar": [("item", "f1", "Pres", 3), ("item", "f1", "Dres", 2)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(d), PERFIL)
+    assert hall(corregido, d=d)[0] == []
+    assert rav.corregir_item(item(corregido, "f1"), "Pres", 3, pq(d)) is False
+
+
+def test_residual_bajo_con_control_o_con_mitigacion_aceptada_no_dispara():
+    assert "residual_sin_control" not in codigos(hall()[0])                    # f1 (control), f2 (mitigacion aceptada)
+
+
+# ── 7. mitigacion_ref_inexistente ────────────────────────────────────────────
+
+def _mitigacion(texto):
+    items = items_base()
+    item(items, "f2")["campos"]["mitigacion"] = texto
+    return items
+
+
+def test_mitigacion_que_cita_un_caso_o_un_requisito_inexistente_dispara_y_se_quita():
+    for texto in ("Verificar con TC-OQ-005 cada baja", "Aplicar SOP-CAL-001 antes de cada baja", "Revisar el FRS-099 de bajas"):
+        items = _mitigacion(texto)
+        h, fx = hall(items)
+        k = ("mitigacion_ref_inexistente", "RA-002")
+        assert k in claves(h), texto
+        assert fx[k] == {"a": "quitar mitigacion", "aplicar": [("item", "f2", "mitigacion", "")]}
+        corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+        h2, _fx2 = hall(corregido)
+        assert "mitigacion_ref_inexistente" not in codigos(h2), texto          # sin bucle
+        assert rav.corregir_item(item(corregido, "f2"), "mitigacion", "", pq(docs())) is False
+
+
+def test_mitigacion_que_cita_un_requisito_que_existe_no_dispara():
+    assert "mitigacion_ref_inexistente" not in codigos(hall(_mitigacion("Revisar lo que pide el FRS-001 en cada baja"))[0])
+    assert "mitigacion_ref_inexistente" not in codigos(hall()[0])
+
+
+# ── 8. residual_mayor_que_inicial y rr_calculo ───────────────────────────────
+
+def test_residual_mayor_que_el_inicial_dispara_y_se_baja_al_inicial():
+    items = items_base()
+    item(items, "f2")["confirmado"] = {"mitigacion": "aceptada", "Pres": 3}
+    d = docs()
+    a = armado(items, pq(d))
+    doc = copy.deepcopy(a["documento"])
+    f = fila(doc, "RA-002")
+    assert f["Pres"] == 2                                                     # el codigo ya lo acota
+    f["Pres"], f["RR"] = 3, f["S"] * 3 * f["Dres"]
+    h, fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=items, ids=a["ids"], documentos=d)
+    k = ("residual_mayor_que_inicial", "RA-002")
+    assert k in claves(h) and fx[k] == {"a": "P = 2, D = 2", "aplicar": [("item", "f2", "Pres", 2)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(d), PERFIL)
+    assert hall(corregido, d=d)[0] == []
+    assert rav.corregir_item(item(corregido, "f2"), "Pres", 2, pq(d)) is False
+
+
+def test_rr_distinto_del_producto_o_menor_que_s_dispara_sin_correccion():
+    a = armado(items_base(), pq(docs()))
+    for valor in (99, 1):
+        doc = copy.deepcopy(a["documento"])
+        fila(doc, "RA-003")["RR"] = valor                                      # S = 5: un RR de 1 es menor que S
+        h, fx = hall(doc=doc, arm=a)
+        assert claves(h) == {("rr_calculo", "RA-003")} and fx == {}
+
+
+def test_valor_ilegible_en_la_fila_es_rr_calculo():
+    a = armado(items_base(), pq(docs()))
+    for clave, valor in (("S", 6), ("P", "3"), ("Pres", None), ("Dres", 0)):
+        doc = copy.deepcopy(a["documento"])
+        fila(doc, "RA-001")[clave] = valor
+        assert ("rr_calculo", "RA-001") in claves(hall(doc=doc, arm=a)[0]), clave
+
+
+def test_recalculo_independiente(monkeypatch):
+    original = ca.calcular
+    monkeypatch.setattr(ca, "calcular", lambda it, p: {**original(it, p), "RR": original(it, p)["RR"] + 1})     # el armado escribe un RR falso
+    h, fx = hall()
+    assert {c for c, _d in claves(h)} == {"rr_calculo"} and fx == {}
+    assert len(h) == 4
+
+
+def test_el_modulo_no_importa_el_calculo_ni_el_armado():
+    fuente = open(rav.__file__, encoding="utf-8").read()
+    assert not re.search(r"^\s*(?:from|import)\s+[^#\n]*redactor_ra_(?:calculo|documento)", fuente, re.M)
+
+
+# ── 9. aplanamiento ──────────────────────────────────────────────────────────
+
+def _lista(triples):
+    return [trd.riesgo(f"g{n}", ("URS-001",), "Registro de muestras", S, P, D, 1, 1, tanda="T01", orden=n, texto=f"Falla numero {chr(97 + n)} del registro de muestras")
+            for n, (S, P, D) in enumerate(triples)]
+
+
+def _excl():
+    return [trd.exclusion("x1", ("URS-002", "URS-003", "URS-NF-001"), grupo="Accesos"), trd.exclusion("x2", ("URS-NF-002",), grupo="Accesos")]
+
+
+def _aplana(triples):
+    items = _lista(triples) + _excl()
+    return {x["donde"] for x in hall(items)[0] if x["codigo"] == "aplanamiento"}
+
+
+def test_mas_de_70_por_ciento_con_el_mismo_sxpxd_dispara():
+    assert _aplana([(3, 2, 2)] * 6) == {"0"}
+    assert _aplana([(3, 2, 2)] * 5 + [(2, 1, 1), (4, 3, 3)]) == {"0"}          # 5 de 7 = 71 %
+    assert _aplana([(3, 2, 2)] * 4 + [(2, 1, 1), (4, 3, 3), (5, 3, 3)]) == set()
+
+
+def test_ningun_bajo_ni_alto_con_cinco_riesgos_dispara():
+    medios = [(3, 2, 2), (2, 3, 3), (4, 2, 2), (3, 3, 2), (2, 2, 3)]
+    assert _aplana(medios) == {"0"}
+    assert _aplana(medios[:4]) == set()                                        # con menos de cinco no se juzga
+    assert _aplana(medios + [(1, 1, 1)]) == set()                              # hay un BAJO
+    assert _aplana(medios + [(4, 3, 3)]) == set()                              # hay un ALTO
+
+
+def test_el_aplanamiento_no_trae_correccion():
+    items = _lista([(3, 2, 2)] * 6) + _excl()
+    assert ("aplanamiento", "0") not in hall(items)[1]
+
+
+# ── 10. ids del RA y genericas de la base ────────────────────────────────────
+
+def _doc_y_arm(items=None):
+    items = items or items_base()
+    a = armado(items, pq(docs()))
+    return a, copy.deepcopy(a["documento"])
+
+
+def test_id_duplicado_en_las_filas_fmea():
+    a, doc = _doc_y_arm()
+    fila(doc, "RA-002")["id"] = "RA-001"
+    h, _fx = hall(doc=doc, arm=a)
+    assert ("id_duplicado", "RA-001") in claves(h)
+
+
+def test_id_en_secuencia_desde_el_inventario_y_sin_chocar_con_los_existentes():
+    a, doc = _doc_y_arm()
+    h, _fx = hall(doc=doc, arm=a, inventario=trd.inv(5))
+    assert ("id_secuencia", "RA-001") in claves(h)
+    h, _fx = hall(doc=doc, arm=a, inventario=trd.inv(1, existing=["RA-002"]))
+    assert ("id_preexistente", "RA-002") in claves(h)
+    fila(doc, "RA-003")["id"] = "RA-007"
+    h, _fx = hall(doc=doc, arm=a)
+    assert ("id_secuencia", "RA-004") in claves(h)                           # el salto se marca en el primer id que rompe la secuencia
+
+
+def test_inventario_invalido_y_ids_sin_fila_o_filas_sin_id_asignado():
+    a, doc = _doc_y_arm()
+    h, _fx = hall(doc=doc, arm=a, inventario={"RA": {"nextId": "x"}})
+    assert ("inventario_invalido", "RA") in claves(h)
+    doc2 = copy.deepcopy(doc)
+    seccion = next(s for s in doc2["secciones"] if s["tipo"] == "tabla-fmea")
+    seccion["filas"] = [f for f in seccion["filas"] if f.get("id") != "RA-002"]
+    assert ("id_asignado_ausente", "RA-002") in claves(hall(doc=doc2, arm=a)[0])
+    a2 = {**a, "ids": {k: v for k, v in a["ids"].items() if v != "RA-002"}}
+    assert ("id_sin_item", "RA-002") in claves(hall(doc=doc, arm=a2)[0])
+
+
+def test_referencia_a_un_riesgo_o_requisito_que_no_existe():
+    a, doc = _doc_y_arm()
+    doc["secciones"][0]["bloques"].append({"texto": "Ver RA-099 y URS-099 y FRS-099."})
+    h, _fx = hall(doc=doc, arm=a)
+    assert {("ref_inexistente", "RA-099"), ("ref_inexistente", "URS-099"), ("ref_inexistente", "FRS-099")} <= claves(h)
+
+
+def test_frases_y_normas_y_terminos():
+    a, doc = _doc_y_arm()
+    doc["secciones"][0]["bloques"].append({"texto": "Texto redactado con asistencia de IA y revisado según ISO 9001."})
+    c = codigos(hall(doc=doc, arm=a)[0])
+    assert {"frase_prohibida", "norma_no_tabulada"} <= c
+    items = items_base()
+    item(items, "f1")["texto"] = "Falla del módulo XYZW al registrar la muestra"
+    assert ("termino_sin_fuente", "RA-001") in claves(hall(items)[0])
+
+
+# ── afirmaciones (cifras del texto contra el recuento real) ──────────────────
+
+@pytest.mark.parametrize("codigo,viejo,nuevo", [
+    ("total_riesgos", "4 riesgos operativos funcionales", "9 riesgos operativos funcionales"),
+    ("total_riesgos", "4 modo(s) de falla de las funciones del sistema, evaluados con FMEA y trazados a los requisitos de usuario (URS).",
+     "9 modo(s) de falla de las funciones del sistema, evaluados con FMEA y trazados a los requisitos de usuario (URS)."),
+    ("total_urs", "URS-P1 v1.0 — 5 requerimientos", "URS-P1 v1.0 — 9 requerimientos"),
+    ("total_exclusiones", "1 requisito(s) en alcance sin riesgo funcional, con su motivo en la sección «REQUISITOS SIN RIESGO FUNCIONAL».",
+     "7 requisito(s) en alcance sin riesgo funcional, con su motivo en la sección «REQUISITOS SIN RIESGO FUNCIONAL»."),
+    ("total_exclusiones", "1 requisito(s) sin riesgo funcional tienen su motivo escrito en este documento.",
+     "7 requisito(s) sin riesgo funcional tienen su motivo escrito en este documento."),
+    ("total_fuera_de_alcance", "1 requisito(s) de usuario fuera del alcance del URS de referencia (URS-004).",
+     "6 requisito(s) de usuario fuera del alcance del URS de referencia (URS-004)."),
+])
+def test_cifra_que_no_es_la_real_dispara_y_se_corrige(codigo, viejo, nuevo):
+    a, doc = _doc_y_arm()
+    assert viejo in str(doc), viejo
+    malo = cambiar(doc, viejo, nuevo)
+    h, fx = hall(doc=malo, arm=a)
+    marcados = [x for x in h if x["codigo"] == codigo]
+    assert marcados, h
+    k = (marcados[0]["codigo"], marcados[0]["donde"])
+    assert k in fx and _RE_A.fullmatch(fx[k]["a"])
+    arreglado = av.aplicar_correcciones(malo, [fx[k]])
+    assert hall(doc=arreglado, arm=a)[0] == []
+
+
+def _cadena(doc, prefijo):
+    return next(t for t in av.generico()._cadenas(doc) if t.startswith(prefijo))
+
+
+def test_conteos_de_riesgo_alto_y_pendientes():
+    a, doc = _doc_y_arm()
+    ri = _cadena(doc, "1 de los 4 riesgos presentan RI ALTO")
+    h, _fx = hall(doc=cambiar(doc, ri, ri.replace("1 de los 4", "3 de los 4")), arm=a)
+    assert "ri_alto_total" in codigos(h)
+    pend = _cadena(doc, "2 de los 4 riesgos quedan con RR MEDIO o ALTO")
+    h, _fx = hall(doc=cambiar(doc, pend, pend.replace("2 de los 4", "1 de los 4")), arm=a)
+    assert "rr_pendientes_total" in codigos(h)
+    h, _fx = hall(doc=cambiar(doc, pend, pend.replace("RA-003", "RA-001")), arm=a)       # la cifra es la real pero el riesgo nombrado no
+    assert "rr_pendientes_total" in codigos(h)
+
+
+def test_no_hay_frases_con_numero_sin_declarar():
+    textos = [i["texto"] for i in items_base()] + ["usuario1"]
+    a, doc = _doc_y_arm()
+    assert av.numeros_sin_declarar(doc, rav.DECLARACION, textos) == []
+    pendientes = items_base()
+    item(pendientes, "f1")["campos"].update({"control": "", "D_propuesta": 3})
+    item(pendientes, "f1")["origenes"] = []
+    doc2 = armado(pendientes, pq(docs()))["documento"]
+    assert av.numeros_sin_declarar(doc2, rav.DECLARACION, [i["texto"] for i in pendientes] + ["usuario1"]) == []
+
+
+# ── validador de los pasos por item ──────────────────────────────────────────
+
+def test_paso_item_que_baja_residual_se_rechaza():
+    p = pq(docs())
+    sin_respaldo = item(_d1_sin_control(), "f1")                               # sin control ni mitigacion
+    assert rav.corregir_item(sin_respaldo, "Pres", 1, p) is False
+    assert rav.corregir_item(sin_respaldo, "Dres", 1, p) is False
+    propuesta = item(items_base(), "f1")
+    propuesta = {**propuesta, "origenes": [], "campos": {**propuesta["campos"], "control": "", "mitigacion": "Doble revisión", "Pres_propuesta": 3}}
+    assert rav.corregir_item(propuesta, "Pres", 1, p) is False                 # mitigacion propuesta y no aceptada: no baja nada
+    aceptada = item(items_base(), "f2")
+    assert rav.corregir_item(aceptada, "Pres", 1, p) is False                  # con respaldo solo se acota a lo inicial, nunca se baja
+    assert rav.corregir_item(aceptada, "Dres", 1, p) is False
+
+
+def test_paso_item_S_distinto_del_piso_se_rechaza():
+    d, items = _escenario_alarma(3)
+    p, f6 = pq(d), item(items, "f6")
+    assert rav.corregir_item(f6, "S", 4, p) is True
+    for valor in (1, 2, 3, 5, "4", True, None, 4.0):
+        assert rav.corregir_item(f6, "S", valor, p) is False, valor
+    assert rav.corregir_item(item(items_base(), "f1"), "S", 4, pq(docs())) is False       # sin piso no hay nada que subir
+
+
+def test_pasos_item_que_no_son_del_perfil_se_rechazan():
+    p = pq(docs())
+    f1 = item(items_base(), "f1")
+    assert rav.corregir_item(f1, "P", 1, p) is False and rav.corregir_item(f1, "D", 2, p) is False
+    assert rav.corregir_item(f1, "urs", ["URS-001", "URS-002"], p) is False and rav.corregir_item(f1, "urs", [], p) is False
+    assert rav.corregir_item(f1, "mitigacion", "Quitar todo", p) is False and rav.corregir_item(f1, "control", "Otro control", p) is False
+    assert rav.corregir_item(f1, "fc", "H1", p) is False and rav.corregir_item({"clase": "exclusion"}, "S", 4, p) is False
+    assert rav.corregir_item(None, "S", 4, p) is False and rav.corregir_item(f1, "S", 4, None) is False
+
+
+def test_los_pasos_se_aplican_por_el_perfil_y_lo_rechazado_no_cambia_nada():
+    items = _d1_sin_control()
+    p = pq(docs())
+    antes = copy.deepcopy(items)
+    salida = av.aplicar_items(items, [("item", "f1", "Pres", 1), ("item", "f1", "S", 1), ("item", "f1", "control", "Algo")], p, PERFIL)
+    assert salida == items == antes
+
+
+# ── excepciones y forma de los hallazgos ─────────────────────────────────────
+
+def test_excepcion_da_autoverificacion_fallo(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("falla interna")
+    monkeypatch.setattr(rav, "riesgo", boom)
+    h, fx = hall()
+    assert h and all(x["codigo"] == "autoverificacion_fallo" for x in h)
+    assert all(re.fullmatch(r"RA-\d{3,4}|0", x["donde"]) for x in h)
+    assert fx == {}
+
+
+def test_hallazgos_y_correcciones_sin_texto_libre():
+    d, items = _escenario_alarma(3)
+    item(items, "f1")["origenes"] = [{"tipo": "manual", "ref": "d1:inexistente"}]
+    item(items, "f2")["campos"]["mitigacion"] = "Verificar con TC-OQ-005 cada baja"
+    a = armado(items, pq(d))
+    doc = copy.deepcopy(a["documento"])
+    doc["secciones"][0]["bloques"].append({"texto": "Ver RA-099, texto redactado con asistencia de IA."})
+    h, fx = av.verificar(PERFIL, doc, paquete=pq(d), inventario=trd.inv(), items=items, ids=a["ids"], documentos=d)
+    assert h
+    for x in h:
+        assert set(x) == {"codigo", "donde"} and re.fullmatch(r"[a-z_]+", x["codigo"]) and re.fullmatch(r"[A-Za-z0-9 ,.>-]{1,40}", x["donde"]), x
+    for k, v in fx.items():
+        assert k in claves(h) and set(v) == {"a", "aplicar"} and _RE_A.fullmatch(v["a"]), (k, v)
+        for paso in v["aplicar"]:
+            assert paso[0] in ("item", "texto", "campo", "fila")
+            if paso[0] == "item":
+                assert paso[2] in av.CLAVES_ITEM and (isinstance(paso[3], (int, list)) or paso[3] == "")

@@ -1,0 +1,522 @@
+"""Autoverificacion del RA: lo que este tipo declara a la base comun (redactor_base_autoverificar). Todo se recalcula desde el RA armado
+(las filas de la matriz FMEA tal como quedaron) y desde el URS y el HLRA GUARDADOS del proyecto; este modulo no usa las cuentas con que el
+armador calculo cada dato (el nivel y el residual se vuelven a sacar con la escala unica del motor, `riesgo.clasificar_riesgo`).
+
+Controles (codigo -> donde): requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), riesgo con un URS que no esta
+en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo (`severidad_bajo_piso`), severidad que contradice una
+funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
+fuente que lo respalda (`control_sin_fuente`), deteccion 1 o residual que baja sin control citado (`deteccion_sin_control`,
+`residual_sin_control`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
+residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
+RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
+«0»: nunca texto del documento. Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
+
+Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
+`corregir_item` vuelve a calcular con el paquete del propio proyecto: solo vale lo que el codigo recalcula, nunca una severidad menor ni un
+residual menor. Los controles de juicio (contradiccion con el HLRA, aplanamiento) no proponen correccion.
+"""
+import re
+
+from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
+from . import redactor_afirmaciones as _af
+from . import redactor_base_almacen as alm
+from . import redactor_base_autoverificar as _ab
+from . import redactor_frs_modelo as _fm
+from . import redactor_frs_urs as _fu_urs
+from . import redactor_ra_modelo as _rm
+from . import redactor_ra_pisos as pisos
+from . import redactor_urs_fuentes as _fu
+from . import redactor_urs_modelo as _um
+
+# Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
+# cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
+CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
+CAMPOS_NO_TEXTO = frozenset(("urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
+                             "respaldo_residual", "gap", "fc", "marcador"))
+CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
+
+URS_MAX = 3
+UMBRAL_PLANO = 0.7
+MIN_PARA_JUZGAR = 5
+_NADA = object()            # «no hay un valor correcto que proponer»
+_RE_ID_RA = re.compile(r"RA-\d{3,4}")
+_RE_TC = re.compile(r"(?<![A-Za-z0-9])TC-(?:IQ|OQ|PQ)-\d{2,4}(?![A-Za-z0-9])")
+_RE_FRS = re.compile(r"(?<![A-Za-z0-9])FRS(?:-IF)?-\d{2,4}(?![A-Za-z0-9])")
+_RE_SOP = re.compile(r"(?<![A-Za-z0-9-])SOP-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![A-Za-z0-9-])")
+_RE_PENDIENTES = (re.compile(r"^\d+ de los \d+ riesgos quedan con RR MEDIO o ALTO tras los controles citados y las mitigaciones aceptadas: (.*)$"),
+                  re.compile(r"^Los riesgos (.*) quedan con riesgo residual MEDIO o ALTO y se aceptan"))
+TITULO_EXCLUSIONES = "REQUISITOS SIN RIESGO FUNCIONAL"
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _txt(c) -> str:
+    return generico()._texto_celda(c)
+
+
+# ── lo que dice el item (para los pasos y para ubicar la correccion) ─────────────────────────────
+
+def _vig(item: dict, clave: str) -> str:
+    """Control o mitigacion tal como valen hoy (lo propuesto con lo que la persona corrigio por encima), sin espacios de borde."""
+    v = alm.campos_vigentes_de(item).get(clave)
+    return v.strip() if isinstance(v, str) else ""
+
+
+def _valores(item: dict) -> dict:
+    conf = item.get("confirmado") if isinstance(item.get("confirmado"), dict) else {}
+    campos = item.get("campos") if isinstance(item.get("campos"), dict) else {}
+    return {k: conf[k] if conf.get(k) is not None else campos.get(k + "_propuesta") for k in ("S", "P", "D", "Pres", "Dres")}
+
+
+def _existe(o: dict, paquete: dict) -> bool:
+    """El origen existe de verdad en el paquete del proyecto (la fuente que respalda un control)."""
+    tipo, ref = o.get("tipo"), o.get("ref")
+    if tipo not in _rm.TIPOS_ORIGEN or not isinstance(ref, str) or not ref:
+        return False
+    if tipo == "manual":
+        return ref in _um._por_ref(paquete)
+    if tipo == "mapa":
+        return any(p.get("id") == ref for p in (paquete.get("mapa") or {}).get("pasos") or [])
+    if tipo == "frs":
+        return any(r.get("id") == ref for r in (paquete.get("frs") or {}).get("requisitos") or [])
+    return _fm._ficha_valor(paquete, ref) is not None
+
+
+def _origenes_vivos(item: dict, paquete: dict) -> list:
+    return [o for o in item.get("origenes") or [] if isinstance(o, dict) and _existe(o, paquete)]
+
+
+def _citado(item: dict, paquete: dict) -> bool:
+    return bool(_vig(item, "control")) and bool(_origenes_vivos(item, paquete))
+
+
+def _mit_aceptada(item: dict) -> bool:
+    return (item.get("confirmado") or {}).get("mitigacion") == "aceptada" and bool(_vig(item, "mitigacion"))
+
+
+def _refs_inexistentes(texto: str, paquete: dict) -> list:
+    """Casos de prueba, procedimientos y requisitos FRS que el texto cita y no existen: al redactar el RA todavia no hay casos de prueba."""
+    t = str(texto or "").upper()
+    frs = {str(r.get("id") or "").upper() for r in (paquete.get("frs") or {}).get("requisitos") or []}
+    sop = {str(d.get("codigo") or "").upper() for d in paquete.get("documentos") or []}
+    return (list(dict.fromkeys(_RE_TC.findall(t))) + [x for x in dict.fromkeys(_RE_FRS.findall(t)) if x not in frs]
+            + [x for x in dict.fromkeys(_RE_SOP.findall(t)) if x not in sop])
+
+
+def _correcto(item: dict, clave: str, paquete: dict):
+    """El unico valor que el codigo da por bueno para ese paso, o `_NADA`. Lo usan el validador de los pasos y la propuesta de correccion:
+    asi nada se propone que despues no se pueda aplicar, y nada se aplica que el codigo no recalcule."""
+    if item.get("clase") != "riesgo":
+        return _NADA
+    v = _valores(item)
+    if clave == "S":
+        piso = pisos.piso_de(item, paquete)
+        return piso["piso"] if piso and _int(v["S"]) and v["S"] < piso["piso"] else _NADA
+    if clave == "D":
+        return 2 if v["D"] == 1 and not _citado(item, paquete) else _NADA
+    if clave in ("Pres", "Dres"):
+        inicial, residual = v["P" if clave == "Pres" else "D"], v[clave]
+        if not _int(inicial) or not _int(residual):
+            return _NADA
+        if _citado(item, paquete) or _mit_aceptada(item):
+            return inicial if residual > inicial else _NADA            # con respaldo solo se acota al inicial: nunca se baja
+        return inicial if residual != inicial else _NADA                 # sin respaldo el residual es el inicial
+    if clave == "control":
+        return "" if _vig(item, "control") and not _citado(item, paquete) else _NADA
+    if clave == "mitigacion":
+        return "" if _vig(item, "mitigacion") and _refs_inexistentes(_vig(item, "mitigacion"), paquete) else _NADA
+    if clave == "urs":
+        actuales = [u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)]
+        en_alcance = {r["id"] for r in (paquete.get("urs") or {}).get("requisitos") or []}
+        validos = [u for u in actuales if u in en_alcance]
+        return validos if 0 < len(validos) < len(actuales) else _NADA
+    return _NADA
+
+
+def corregir_item(fila, clave, valor, paquete) -> bool:
+    """Valida un paso ("item", fila_id, clave, valor): True solo si `valor` es exactamente lo que el codigo recalcula para esa fila."""
+    try:
+        if not isinstance(fila, dict) or not isinstance(clave, str):
+            return False
+        esperado = _correcto(fila, clave, paquete)
+        if esperado is _NADA:
+            return False
+        if isinstance(esperado, list):
+            return isinstance(valor, list) and valor == esperado and all(isinstance(x, str) for x in valor)
+        return type(valor) is type(esperado) and valor == esperado
+    except Exception:      # noqa: BLE001 - un paso que no se puede validar no se aplica
+        return False
+
+
+# ── lo que dice el documento y lo guardado ───────────────────────────────────────────────────────
+
+def _filas_de(doc) -> list:
+    """[{"id", "f", "sub"}] de las filas de la matriz FMEA (objetos con `id`) y el subheader de su modulo."""
+    out = []
+    for s, _c, _n in generico()._ubicaciones(doc):
+        if isinstance(s, dict) and s.get("tipo") == "tabla-fmea":
+            sub = ""
+            for f in s.get("filas") or []:
+                if isinstance(f, dict):
+                    if isinstance(f.get("subheader"), str):
+                        sub = f["subheader"]
+                    elif isinstance(f.get("id"), str):
+                        out.append({"id": f["id"].strip().upper(), "f": f, "sub": sub})
+    return out
+
+
+def ids_propios(doc) -> list:
+    return [r["id"] for r in _filas_de(doc)]
+
+
+def _cache(ctx) -> dict:
+    return ctx.setdefault("_ra", {})
+
+
+def _filas(ctx) -> list:
+    c = _cache(ctx)
+    if "filas" not in c:
+        c["filas"] = _filas_de(ctx["doc"])
+    return c["filas"]
+
+
+def _por_ra(ctx) -> dict:
+    """{RA-NNN: item} de los riesgos que el documento arma (por el mapa de ids del armado)."""
+    c = _cache(ctx)
+    if "por_ra" not in c:
+        ids = ctx["ids"] or {}
+        c["por_ra"] = {str(ids[i["id"]]).upper(): i for i in ctx["items"] or [] if isinstance(i, dict) and i.get("id") in ids}
+    return c["por_ra"]
+
+
+def _urs_guardado(ctx) -> dict:
+    c = _cache(ctx)
+    if "urs" not in c:
+        doc = (ctx["documentos"] or {}).get("URS")
+        c["urs"] = _fu_urs.urs_de_documento(doc) if isinstance(doc, dict) else {"requisitos": [], "fuera_de_alcance": []}
+    return c["urs"]
+
+
+def _paquete(ctx) -> dict:
+    """El paquete con el URS GUARDADO: los pasos se proponen y se validan contra lo mismo que se verifica."""
+    c = _cache(ctx)
+    if "paquete" not in c:
+        urs = _urs_guardado(ctx)
+        c["paquete"] = {**(ctx["paquete"] or {}), "urs": urs} if urs.get("requisitos") else (ctx["paquete"] or {})
+    return c["paquete"]
+
+
+def _hlra(ctx):
+    doc = (ctx["documentos"] or {}).get("HLRA")
+    return doc if isinstance(doc, dict) else None
+
+
+def _urs_de_fila(f: dict) -> list:
+    return [u.strip().upper() for u in re.split(r"\|", _txt(f.get("urs"))) if u.strip()]
+
+
+def _vals(f: dict) -> dict:
+    return {k: (f.get(k) if _int(f.get(k)) else None) for k in ("S", "P", "D", "Pres", "Dres", "RR")}
+
+
+def _nivel(S, P, D):
+    r = riesgo().clasificar_riesgo(S, P, D, "v2")
+    return r["indice"], r["nivel"]
+
+
+def _fijar(ctx, codigo: str, donde: str, a: str, pasos: list) -> None:
+    if pasos:
+        ctx["fixes"][(codigo, donde)] = {"a": a, "aplicar": pasos}
+
+
+def _por_fila(ctx, fn) -> list:
+    out = []
+    for r in _filas(ctx):
+        try:
+            out += fn(ctx, r)
+        except Exception:      # noqa: BLE001 - un control que no se pudo calcular es un hallazgo, nunca un salto
+            out.append(("autoverificacion_fallo", r["id"]))
+    return out
+
+
+def _global(ctx, fn) -> list:
+    try:
+        return fn(ctx)
+    except Exception:      # noqa: BLE001
+        return [("autoverificacion_fallo", "0")]
+
+
+# ── controles por fila ───────────────────────────────────────────────────────────────────────────
+
+def _c_urs(ctx, r) -> list:
+    urs = _urs_de_fila(r["f"])
+    en_alcance = {x["id"] for x in _urs_guardado(ctx)["requisitos"]}
+    validos = [u for u in urs if u in en_alcance]
+    if urs and len(urs) <= URS_MAX and len(validos) == len(urs):
+        return []
+    item = _por_ra(ctx).get(r["id"])
+    if item is not None:
+        nuevo = _correcto(item, "urs", _paquete(ctx))
+        if nuevo is not _NADA:
+            _fijar(ctx, "riesgo_urs_invalido", r["id"], "quitar referencia", [("item", item["id"], "urs", nuevo)])
+    return [("riesgo_urs_invalido", r["id"])]
+
+
+def _c_severidad(ctx, r) -> list:
+    v = _vals(r["f"])
+    if v["S"] is None:
+        return []
+    item = _por_ra(ctx).get(r["id"])
+    pseudo = {"campos": {"urs": _urs_de_fila(r["f"])}, "grupo": item["grupo"] if item and isinstance(item.get("grupo"), str) else r["sub"],
+              "texto": _txt(r["f"].get("peligro"))}
+    piso = pisos.piso_de(pseudo, {"urs": _urs_guardado(ctx)})
+    if not piso or v["S"] >= piso["piso"]:
+        return []
+    if item is not None and _correcto(item, "S", _paquete(ctx)) == piso["piso"]:
+        _fijar(ctx, "severidad_bajo_piso", r["id"], f"S = {piso['piso']}", [("item", item["id"], "S", piso["piso"])])
+    return [("severidad_bajo_piso", r["id"])]
+
+
+def _c_hlra_fc(ctx, r) -> list:
+    hlra, item = _hlra(ctx), _por_ra(ctx).get(r["id"])
+    v = _vals(r["f"])
+    fc = alm.campos_vigentes_de(item).get("fc") if item else ""
+    if hlra is None or not isinstance(fc, str) or not fc or v["S"] is None or v["S"] > 2:
+        return []
+    criticidad = next((f.get("criticidad") for f in _fu.hlra_de_documento(hlra)["funciones"] if f.get("ref") == fc), None)
+    return [("severidad_contradice_hlra", r["id"])] if criticidad == "CRITICO" else []
+
+
+def _c_control(ctx, r) -> list:
+    control, item = _txt(r["f"].get("control")), _por_ra(ctx).get(r["id"])
+    if not ((control and "(fuente:" not in control) or (item is not None and _vig(item, "control") and not control)):
+        return []
+    if item is not None and _correcto(item, "control", _paquete(ctx)) == "":
+        sin = {**item, "confirmado": {**(item.get("confirmado") or {}), "campos": {**((item.get("confirmado") or {}).get("campos") or {}), "control": ""}}}
+        pasos = [("item", item["id"], "control", "")]
+        for clave in ("Pres", "Dres"):
+            nuevo = _correcto(sin, clave, _paquete(ctx))
+            if nuevo is not _NADA:
+                pasos.append(("item", item["id"], clave, nuevo))
+        _fijar(ctx, "control_sin_fuente", r["id"], "quitar control", pasos)
+    return [("control_sin_fuente", r["id"])]
+
+
+def _pasos_de_residual(ctx, item, objetivo: tuple) -> list:
+    if item is None:
+        return []
+    out = []
+    for clave, valor in zip(("Pres", "Dres"), objetivo):
+        if _correcto(item, clave, _paquete(ctx)) == valor:
+            out.append(("item", item["id"], clave, valor))
+    return out
+
+
+def _c_deteccion_y_residual(ctx, r) -> list:
+    f, v = r["f"], _vals(r["f"])
+    control, mitigacion = _txt(f.get("control")), _txt(f.get("mitigacion"))
+    item = _por_ra(ctx).get(r["id"])
+    out = []
+    if (v["D"] == 1 or v["Dres"] == 1) and not control:
+        out.append(("deteccion_sin_control", r["id"]))
+        if v["D"] == 1 and item is not None and _correcto(item, "D", _paquete(ctx)) == 2:
+            _fijar(ctx, "deteccion_sin_control", r["id"], "D = 2", [("item", item["id"], "D", 2)])
+    if None in (v["P"], v["D"], v["Pres"], v["Dres"]):
+        return out
+    if (v["Pres"] < v["P"] or v["Dres"] < v["D"]) and not control and not mitigacion:
+        out.append(("residual_sin_control", r["id"]))
+        _fijar(ctx, "residual_sin_control", r["id"], f"P = {v['P']}, D = {v['D']}", _pasos_de_residual(ctx, item, (v["P"], v["D"])))
+    if v["Pres"] > v["P"] or v["Dres"] > v["D"]:
+        out.append(("residual_mayor_que_inicial", r["id"]))
+        tope = (min(v["Pres"], v["P"]), min(v["Dres"], v["D"]))
+        _fijar(ctx, "residual_mayor_que_inicial", r["id"], f"P = {tope[0]}, D = {tope[1]}", _pasos_de_residual(ctx, item, tope))
+    return out
+
+
+def _c_mitigacion(ctx, r) -> list:
+    texto = _txt(r["f"].get("mitigacion"))
+    if not texto or not _refs_inexistentes(texto, _paquete(ctx)):
+        return []
+    item = _por_ra(ctx).get(r["id"])
+    if item is not None and _correcto(item, "mitigacion", _paquete(ctx)) == "":
+        _fijar(ctx, "mitigacion_ref_inexistente", r["id"], "quitar mitigacion", [("item", item["id"], "mitigacion", "")])
+    return [("mitigacion_ref_inexistente", r["id"])]
+
+
+def _c_rr(ctx, r) -> list:
+    v = _vals(r["f"])
+    if None in v.values():
+        return [("rr_calculo", r["id"])]
+    inicial, residual = _nivel(v["S"], v["P"], v["D"])[0], _nivel(v["S"], v["Pres"], v["Dres"])[0]
+    if inicial is None or residual is None or v["RR"] != residual or v["RR"] < v["S"]:
+        return [("rr_calculo", r["id"])]
+    return []
+
+
+# ── controles globales ───────────────────────────────────────────────────────────────────────────
+
+def _g_hlra_alto(ctx) -> list:
+    hlra = _hlra(ctx)
+    if hlra is None or riesgo().leer_hlra(hlra).get("nivel") != "ALTO":
+        return []
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        if None not in (v["S"], v["P"], v["D"]) and _nivel(v["S"], v["P"], v["D"])[1] == "ALTO":
+            return []
+    return [("hlra_alto_sin_riesgo_alto", "0")]
+
+
+def _g_aplanamiento(ctx) -> list:
+    ternas, niveles = [], set()
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        if None in (v["S"], v["P"], v["D"]):
+            continue
+        indice, nivel = _nivel(v["S"], v["P"], v["D"])
+        if indice is None:
+            continue
+        ternas.append((v["S"], v["P"], v["D"]))
+        niveles.add(nivel)
+    if len(ternas) < MIN_PARA_JUZGAR:
+        return []
+    if max(ternas.count(t) for t in set(ternas)) / len(ternas) > UMBRAL_PLANO or not niveles & {"BAJO", "ALTO"}:
+        return [("aplanamiento", "0")]
+    return []
+
+
+def _g_ids(ctx) -> list:
+    out, filas = [], _filas(ctx)
+    ids_doc = [r["id"] for r in filas]
+    for k, ident in enumerate(ids_doc, 1):
+        if not re.fullmatch(r"RA-\d{3,4}", ident):
+            out.append(("id_formato", f"fila-{k}"))
+    canonicos = [i for i in ids_doc if re.fullmatch(r"RA-\d{3,4}", i)]
+    for ident in sorted({i for i in canonicos if canonicos.count(i) > 1}):
+        out.append(("id_duplicado", ident))
+    inventario = ctx["inventario"] or {}
+    existentes = {x.upper() for x in ((inventario.get("RA") or {}).get("existing") or []) if isinstance(x, str)}
+    for ident in sorted(set(canonicos) & existentes):
+        out.append(("id_preexistente", ident))
+    nuevos = sorted({i for i in canonicos if i not in existentes}, key=lambda x: int(x.rsplit("-", 1)[1]))
+    out += [(h["codigo"], h["donde"]) for h in _ab._secuencia(("RA", None), nuevos, inventario)]
+    asignados = {str(v).upper() for v in (ctx["ids"] or {}).values()}
+    for ident in sorted(set(ids_doc) - asignados):
+        out.append(("id_sin_item", ident))
+    return out
+
+
+def _g_pendientes_citados(ctx) -> list:
+    """Los riesgos que el texto nombra como pendientes (RR MEDIO o ALTO) son los que de verdad quedan asi."""
+    g = generico()
+    pendientes = []
+    for r in sorted(_filas(ctx), key=lambda x: x["id"]):
+        v = _vals(r["f"])
+        if None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO"):
+            pendientes.append(r["id"])
+    esperados = set(pendientes[:20])
+    out = []
+    for sec, cont, _n in g._con_portada(ctx["doc"]):
+        for t in g._cadenas(sec):
+            for rx in _RE_PENDIENTES:
+                m = rx.match(t)
+                if m and set(_RE_ID_RA.findall(m.group(1))) != esperados:
+                    out.append(("rr_pendientes_total", str(cont)))
+    return out
+
+
+def calculos(ctx) -> list:
+    out = []
+    for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_deteccion_y_residual, _c_mitigacion, _c_rr):
+        out += _por_fila(ctx, fn)
+    for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados):
+        out += _global(ctx, fn)
+    return out
+
+
+# ── terminos de las fuentes ──────────────────────────────────────────────────────────────────────
+
+def _base_de_item(item, paquete) -> str:
+    """El texto de los URS que cita el riesgo, los FRS que los trazan, lo que dicen los origenes que existen, la funcion y la brecha del HLRA
+    que nombra y las normas de esas fuentes."""
+    urs = [u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)]
+    og = _origenes_vivos(item, paquete)
+    hlra = paquete.get("hlra") or {}
+    fc, gap = alm.campos_vigentes_de(item).get("fc"), alm.campos_vigentes_de(item).get("gap")
+    extra = [str(f.get("funcion") or "") for f in hlra.get("funciones") or [] if fc and f.get("ref") == fc]
+    extra += [str(g.get("titulo") or "") for g in hlra.get("gaps") or [] if gap and g.get("id") == gap]
+    return " ".join([_rm._base(urs, og, paquete), _rm._fuente_norma(urs, og, paquete)] + extra)
+
+
+def terminos(ctx):
+    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+
+
+# ── nada en alcance queda fuera en silencio ──────────────────────────────────────────────────────
+
+def _exclusiones(ctx) -> list:
+    """[(numero, [URS], motivo)] de las filas de la tabla de exclusiones del RA."""
+    g, out = generico(), []
+    for s, _c, _n in g._ubicaciones(ctx["doc"]):
+        if isinstance(s, dict) and s.get("tipo") == "tabla" and s.get("exclusionesRiesgo"):
+            for f in s.get("filas") or []:
+                if isinstance(f, list) and len(f) >= 3:
+                    out.append((g._texto_celda(f[0]), _urs_de_fila({"urs": f[1]}), g._texto_celda(f[2])))
+    return out
+
+
+def completitud(ctx) -> list:
+    """Todo URS en alcance del URS guardado queda en un riesgo del RA o en una exclusion con motivo escrito."""
+    urs = _urs_guardado(ctx)
+    if not urs["requisitos"]:
+        return [("fuente_ausente", "URS")]
+    cubiertos = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
+    cubiertos |= {u for _n, us, motivo in _exclusiones(ctx) if motivo.strip() for u in us}
+    return [("urs_sin_riesgo", r["id"]) for r in urs["requisitos"] if r["id"] not in cubiertos]
+
+
+# ── afirmaciones: las cifras del texto contra el recuento real ───────────────────────────────────
+
+def _n_riesgos(ctx) -> int:
+    return len(_filas(ctx))
+
+
+def _n_ri_alto(ctx) -> int:
+    n = 0
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        n += 1 if None not in (v["S"], v["P"], v["D"]) and _nivel(v["S"], v["P"], v["D"])[1] == "ALTO" else 0
+    return n
+
+
+def _n_pendientes(ctx) -> int:
+    n = 0
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        n += 1 if None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO") else 0
+    return n
+
+
+AFIRMACIONES = (
+    Afirmacion("total_riesgos", r"^(\d+) modo\(s\) de falla de las funciones del sistema", lambda ctx, s: (_n_riesgos(ctx),)),
+    Afirmacion("total_riesgos", r"^(\d+) riesgos operativos funcionales$", lambda ctx, s: (_n_riesgos(ctx),)),
+    Afirmacion("total_riesgos", r"^Los (\d+) riesgos identificados se trazan a casos de prueba", lambda ctx, s: (_n_riesgos(ctx),)),
+    Afirmacion("total_riesgos", r"riesgo residual de los (\d+) peligros identificados es BAJO", lambda ctx, s: (_n_riesgos(ctx),)),
+    Afirmacion("total_urs", r"— (\d+) requerimientos$", lambda ctx, s: (len(_urs_guardado(ctx)["requisitos"]),)),
+    Afirmacion("total_fuera_de_alcance", r"^(\d+) requisito\(s\) de usuario fuera del alcance del URS de referencia",
+               lambda ctx, s: (len(_urs_guardado(ctx).get("fuera_de_alcance") or []),)),
+    Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) en alcance sin riesgo funcional, con su motivo en la sección",
+               lambda ctx, s: (len(_exclusiones(ctx)),)),
+    Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) sin riesgo funcional tienen su motivo escrito", lambda ctx, s: (len(_exclusiones(ctx)),)),
+    Afirmacion("ri_alto_total", r"^(\d+) de los (\d+) riesgos presentan RI ALTO antes de los controles", lambda ctx, s: (_n_ri_alto(ctx), _n_riesgos(ctx))),
+    Afirmacion("rr_pendientes_total", r"^(\d+) de los (\d+) riesgos quedan con RR MEDIO o ALTO", lambda ctx, s: (_n_pendientes(ctx), _n_riesgos(ctx))),
+    Afirmacion("rr_pendientes_total", r"(\d+) de los (\d+) peligros identificados quedan con riesgo residual MEDIO o ALTO",
+               lambda ctx, s: (_n_pendientes(ctx), _n_riesgos(ctx))),
+)
+
+DECLARACION = Declaracion(
+    prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas
+    refs={"URS": "URS", "URS-NF": "URS", "FRS": "FRS", "FRS-IF": "FRS", "GAP": "HLRA", "FC": "HLRA", "RA": None},
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos), completitud=(completitud,), items=corregir_item, ids_propios=ids_propios,
+    ignorables=(r"^\d+$", r"^\d+-\d+$", r"\(≥20\)|\(9-18\)", r"S = 5 nunca queda en BAJO", r"RR ≤ 8\b|RR = 8 \(BAJO\)"))

@@ -59,6 +59,7 @@ class Declaracion:
     ignorables: tuple = ()          # regex de textos fijos con digitos que NO son afirmaciones (solo para la prueba de «frases sin declarar»)
     cita: object = None             # redactor_afirmaciones.Cita: como se leen y se agregan las fuentes de un item (la correccion de cita_incompleta)
     items: Callable | None = None   # (fila, clave, valor, paquete) -> bool: valida un paso ("item", fila_id, clave, valor); None = ningun paso item vale
+    ids_propios: Callable | None = None     # doc -> ids que el documento define y `ids_definidos` del motor no ve (filas-objeto, como las del FMEA del RA)
 
 
 def _h(codigo, donde):
@@ -314,7 +315,7 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
         out += g.verificar_documento(doc, documentos=ajenos)
     if decl is None:
         return _cerrar(out, fixes, g, doc)
-    definidos = {i.upper() for i, _c, _k in g.ids_definidos(doc)}
+    definidos = {i.upper() for i, _c, _k in g.ids_definidos(doc)} | _propios(decl, doc)
     previos_ids = {i.upper() for i, _c, _k in g.ids_definidos(base)} if isinstance(base, dict) else set()
     # 3. ids: duplicados en todo el documento, secuencia desde el inventario, sin chocar con los existentes
     for pref in decl.prefijos:
@@ -374,6 +375,12 @@ def _autoverificar(decl, doc, paquete, inventario, base, items, ids, documentos,
             vistos.add(k)
             unicos.append(h)
     return _cerrar(unicos, fixes, g, doc)
+
+
+def _propios(decl, doc) -> set:
+    """Los ids que el perfil declara definidos por el documento aunque el motor no los vea (se usan para asignados y referencias)."""
+    fn = getattr(decl, "ids_propios", None)
+    return {str(i).upper() for i in fn(doc)} if fn is not None else set()
 
 
 def _cerrar(hallazgos: list, fixes: dict, g, doc) -> tuple:
