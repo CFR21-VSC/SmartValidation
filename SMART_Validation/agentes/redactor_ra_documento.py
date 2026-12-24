@@ -11,7 +11,7 @@ import copy
 import re
 
 from . import redactor_base_autoverificar as ab, redactor_frs_documento as fdoc, redactor_frs_urs as fu_urs, redactor_ra_calculo as ca
-from . import redactor_ra_modelo as rm, redactor_ra_tandas as tr
+from . import numeracion_secciones, redactor_ra_modelo as rm, redactor_ra_tandas as tr
 from .redactor_urs_documento import _lista_texto
 
 RAZONES = ("modo_no_soportado", "sin_items", "item_invalido")
@@ -26,6 +26,7 @@ MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | 
 RR_ACEPTABLE = 8
 _MESES = fdoc._MESES
 _CLAVES_PAQUETE = fdoc._CLAVES_PAQUETE
+_SEC = "\x00SEC"     # marca del numero de la seccion de la matriz; _numerar_subtitulos la reemplaza por la posicion real (misma regla que el renderer)
 _RE_NUM_ID = re.compile(r"RA-(\d{3,4})", re.ASCII)
 _RANGOS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 _ESCALA_S = (("Muy baja", "Sin impacto en la calidad del producto, la seguridad del paciente ni la integridad de datos GxP."),
@@ -156,7 +157,7 @@ def _filas_fmea(modulos: list, ids: dict, paquete: dict, urs: dict) -> list:
     filas = []
     for k, (grupo, items) in enumerate(modulos):
         cubiertos = fdoc._ordenar_urs([u for it in items for u in it["campos"]["urs"]], urs)
-        filas.append({"subheader": f"MÓDULO {_letra(k)} — {grupo} ({fdoc._rangos_urs(cubiertos)})"})
+        filas.append({"subheader": f"{_SEC}.{k + 1} {grupo} ({fdoc._rangos_urs(cubiertos)})"})
         filas += [_fila(it, ids[it["id"]], paquete, urs) for it in items]
     return filas
 
@@ -168,6 +169,15 @@ def _exclusiones(items: list, urs: dict) -> list:
 
 
 # ── Secciones ────────────────────────────────────────────────────────────────
+
+def _numerar_subtitulos(secs: list) -> None:
+    """Los subencabezados de grupo de la matriz FMEA salen «N.M grupo» con el N real de la seccion que los contiene."""
+    for sec, n in numeracion_secciones.secciones_numeradas(secs, "RA"):
+        if isinstance(sec, dict):
+            for f in sec.get("filas") or []:
+                if isinstance(f, dict) and isinstance(f.get("subheader"), str):
+                    f["subheader"] = f["subheader"].replace(_SEC, str(n) if n is not None else "")
+
 
 def _escalas() -> dict:
     niveles = [{"rango": f"{lo}-{hi}", "nivel": nombre, "accion": _ACCION_NIVEL[nombre]} for nombre, lo, hi in ab.riesgo().ESCALAS["v2"]["niveles"]]
@@ -297,6 +307,7 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
                     ["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
                     ["EU GMP Annex 11", "Computerised Systems"]]
     secs.append({"tipo": "tabla", "titulo": "REFERENCIAS", "columnas": ["Código / Referencia", "Título"], "widths": [180, 275], "filas": referencias})
+    _numerar_subtitulos(secs)
     return secs
 
 

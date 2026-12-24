@@ -67,14 +67,8 @@ def codigos(h):
     return {x["codigo"] for x in h}
 
 
-# Los subheaders del FMEA («MÓDULO A — ...») no empiezan con «N.M» y la regla generica de numeracion los marca: es un defecto del armado de
-# T9 que esta tarea no toca (ver el informe). Las pruebas lo apartan para ver lo propio de T10.
-AJENO_A_T10 = {("subtitulo_sin_numero", "4")}
-
-
 def hall(*a, **k):
-    h, fx = ver(*a, **k)
-    return [x for x in h if (x["codigo"], x["donde"]) not in AJENO_A_T10], fx
+    return ver(*a, **k)
 
 
 def filas(doc):
@@ -104,10 +98,9 @@ def test_el_escenario_base_no_tiene_hallazgos():
     assert h == [] and fx == {}
 
 
-@pytest.mark.xfail(strict=True, reason="T9 arma los subheaders del FMEA como «MÓDULO A — ...»; la regla generica de numeracion pide «N.M». "
-                                       "Cuando el armado los numere, se quita la marca y AJENO_A_T10 deja de hacer falta.")
 def test_los_subheaders_del_fmea_pasan_la_regla_de_numeracion():
     h, _fx = ver()
+    assert not [x for x in h if x["codigo"] in ("subtitulo_sin_numero", "subtitulo_fuera_de_orden", "subtitulo_numero_ajeno")]
     assert ("subtitulo_sin_numero", "4") not in claves(h)
 
 

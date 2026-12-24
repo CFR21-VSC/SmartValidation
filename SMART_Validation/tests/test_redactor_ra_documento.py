@@ -10,7 +10,7 @@ import tempfile
 import pytest
 
 from _ra_helper import paquete, urs_doc
-from agentes import redactor_base_autoverificar as ab, redactor_ra_calculo as ca, redactor_ra_documento as dra, redactor_ra_tandas as ta
+from agentes import numeracion_secciones, redactor_base_autoverificar as ab, redactor_ra_calculo as ca, redactor_ra_documento as dra, redactor_ra_tandas as ta
 
 
 def _p(frs=True):
@@ -174,7 +174,9 @@ def test_fuente_con_origen_frs_y_mapa():
 def test_sin_fila_ni_grupo_en_el_orden_del_urs():
     doc = armar()["documento"]
     subs = [f["subheader"] for f in seccion(doc, "tabla-fmea")["filas"] if "subheader" in f]
-    assert len(subs) == 2 and subs[0].startswith("MÓDULO A — Registro de muestras (URS-001, URS-002)") and subs[1].startswith("MÓDULO B — Auditoría")
+    n = [n for s, n in numeracion_secciones.secciones_numeradas(doc) if isinstance(s, dict) and s.get("tipo") == "tabla-fmea"][0]
+    assert len(subs) == 2 and subs[0].startswith(f"{n}.1 Registro de muestras (URS-001, URS-002)") and subs[1].startswith(f"{n}.2 Auditoría")
+    assert n == 4 and "\x00" not in "".join(subs)
 
 
 # ── exclusiones ──────────────────────────────────────────────────────────────
