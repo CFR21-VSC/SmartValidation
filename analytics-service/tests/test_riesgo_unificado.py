@@ -95,8 +95,13 @@ def test_motor_sobre_los_ejemplos_no_agrega_falsas_alarmas():
     docs = _fixtures()
     res = tracer.analyze(docs, None)
     assert res['blocking'] == []
-    assert len(res['coherence']) == 55          # las 55 advertencias de raScore de OQ/PQ ya conocidas
-    assert all(c.tcId and '-IQ-' not in c.tcId for c in res['coherence'])
+    # Las 55 advertencias de raScore de OQ/PQ ya conocidas, mas 17 requisitos en alcance que la matriz del RA de ejemplo no
+    # traza a ningun riesgo (13 funcionales MAYOR y 4 no funcionales MENOR): hallazgo real del modelo, no falsa alarma.
+    sin_riesgo = [c for c in res['coherence'] if c.docType == 'RA' and 'sin riesgo en el RA' in c.issue]
+    assert len(sin_riesgo) == 17 and sorted(c.severity for c in sin_riesgo) == ['MAYOR'] * 13 + ['MENOR'] * 4
+    resto = [c for c in res['coherence'] if c not in sin_riesgo]
+    assert len(resto) == 55
+    assert all(c.tcId and '-IQ-' not in c.tcId for c in resto)
     assert len(cc.check_cascade(docs)) == 6
     assert not any('IRO' in i.issue for i in cc.check_cascade(docs))
     pack = cp.build_coherence_pack(docs, 'p', 'PIQ')

@@ -7,6 +7,7 @@
    "URS-001:tipo",
    "POQ-001:procedimiento",
    "POQ-001:grupo"
-  ]
+  ],
+  "coherencia-paquete": ["autoverificacion_celda_invalida@URS-001"]
  }
 }

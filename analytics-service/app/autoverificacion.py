@@ -8,6 +8,7 @@ Independiente de quien armo el documento: lee solo el JSON final. La regla de nu
 (js/validation-suite/core/shared-renderers.js, createSectionNumberer); una prueba la compara con agentes/numeracion_secciones.py.
 Solo depende de la libreria estandar y de normativa.py (hermano).
 """
+import functools
 import re
 import unicodedata
 from typing import Any, Iterable, Optional
@@ -63,6 +64,17 @@ _RE_PARECE_ID = re.compile(r"^(" + _ALT + r")[-_ ]?\d+[A-Za-z]?$", re.IGNORECASE
 _RE_CANONICO = re.compile(r"^(?:" + "|".join(f"{re.escape(p)}-\\d{{{_DIGITOS[p]}}}" for p in _PREFIJOS) + r")$")
 _RE_BASURA = re.compile(r"\bundefined\b|\[object\b|\bNone\b|\bnan\b|\bNaN\b|\bnull\b|\{\{|\}\}")
 _RE_MARCA = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+@functools.lru_cache(maxsize=512)
+def _es_basura(t: str) -> bool:
+    """Memoizada: el mismo texto largo repetido en muchos campos o documentos se examina una sola vez."""
+    return _RE_BASURA.search(t) is not None
+
+
+@functools.lru_cache(maxsize=512)
+def _tiene_marca(t: str) -> bool:
+    return _RE_MARCA.search(t) is not None
 _RE_NM = re.compile(r"^\s*(\d+)\.(\d+)\b")
 _SIGLAS_DOC = r"(?:HLRA|VP|URS|FRS|DS|RA|IRA|RRM|MTR|PIQ|POQ|PPQ|IIQ|IOQ|IPQ|RIQ|ROQ|RPQ|VSR|NCR|AEX|EVRA)"
 _RE_MENCION = re.compile(r"(?:(?P<doc>" + _SIGLAS_DOC + r")\s*)?(?:secci[oó]n(?:es)?|§|apartado|cap[ií]tulo)\s*(?P<n>\d{1,3})(?![\d.]*\d)(?P<resto>.{0,60})",
@@ -172,15 +184,15 @@ def verificar_estructura(doc: dict, tipo: Optional[str] = None) -> list:
                         out.append(_h("celda_invalida", f"{cont} fila {k}"))
                         break
         for t in _cadenas(s):
-            if _RE_BASURA.search(t):
+            if _es_basura(t):
                 out.append(_h("texto_basura", cont))
                 break
         for t in _cadenas(s):
-            if _RE_MARCA.search(t):
+            if _tiene_marca(t):
                 out.append(_h("marca_sin_resolver", cont))
                 break
     for s, cont, _n in _con_portada(doc):
-        if isinstance(s, dict) and "_portada" in s and any(_RE_BASURA.search(t) or _RE_MARCA.search(t) for t in _cadenas(s)):
+        if isinstance(s, dict) and "_portada" in s and any(_es_basura(t) or _tiene_marca(t) for t in _cadenas(s)):
             out.append(_h("texto_basura", 0))
     return out
 
@@ -210,6 +222,12 @@ def titulos_numerados(doc: dict) -> dict:
     return {n: s.get("titulo") for s, n in numeradas(doc.get("secciones"), doc.get("type")) if n is not None and isinstance(s, dict)}
 
 
+@functools.lru_cache(maxsize=512)
+def _menciones(t: str) -> tuple:
+    """((n, SIGLA, resto), ...) de las menciones de seccion de un texto (memoizada por texto)."""
+    return tuple((int(m.group("n")), (m.group("doc") or "").upper(), m.group("resto")) for m in _RE_MENCION.finditer(t[:20000]))
+
+
 def verificar_numeracion(doc: dict, documentos: Optional[dict] = None) -> list:
     out = []
     nums = [n for _s, n in numeradas(doc.get("secciones"), doc.get("type")) if n is not None]
@@ -233,18 +251,18 @@ def verificar_numeracion(doc: dict, documentos: Optional[dict] = None) -> list:
     titulos = titulos_numerados(doc)
     for s, cont, _n in _con_portada(doc):
         for t in _cadenas(s):
-            for m in _RE_MENCION.finditer(t[:20000]):
-                n = int(m.group("n"))
-                sigla = (m.group("doc") or "").upper()
+            if len(out) >= MAX_HALLAZGOS:
+                return out[:MAX_HALLAZGOS]
+            for n, sigla, resto in _menciones(t):
                 if sigla and sigla != str(doc.get("type") or "").upper():
                     ajeno = (documentos or {}).get(sigla)
                     if isinstance(ajeno, dict):
-                        out.extend(_mencion_externa(ajeno, n, m.group("resto"), cont))
+                        out.extend(_mencion_externa(ajeno, n, resto, cont))
                     continue
                 if n not in titulos:
                     out.append(_h("mencion_seccion_inexistente", f"{cont} -> {n}"))
                     continue
-                citado = _RE_TITULO_CITADO.match(m.group("resto") or "")
+                citado = _RE_TITULO_CITADO.match(resto or "")
                 if citado and _norm(citado.group(1)) != _norm(titulos[n]):
                     out.append(_h("mencion_seccion_otro_titulo", f"{cont} -> {n}"))
     return out[:MAX_HALLAZGOS]
@@ -309,13 +327,18 @@ def verificar_ids(doc: dict) -> list:
     return out[:MAX_HALLAZGOS]
 
 
+@functools.lru_cache(maxsize=512)
+def _ids_en(t: str) -> tuple:
+    return tuple(m.group(1) for m in RE_ID.finditer(t[:20000]))
+
+
 def ids_citados(doc: dict) -> list:
     """[(id, numero_contenedor)] de cada id canonico que aparece en cualquier texto del documento."""
     out = []
     for s, cont, _n in _con_portada(doc):
         for t in _cadenas(s):
-            for m in RE_ID.finditer(t[:20000]):
-                out.append((m.group(1), cont))
+            for ident in _ids_en(t):
+                out.append((ident, cont))
     return out
 
 
@@ -354,37 +377,46 @@ _RE_PICS = re.compile(r"PIC/S\s*(P[EI])\s*(\d+)", re.IGNORECASE)
 _RE_AJENAS = re.compile(r"\b(?:ISO|IEC|ASTM|EN)\s*\d{3,6}|\bUSP\s*<\s*\d+|\bFDA\s+Guidance|\bANSI\b|\bIEEE\s*\d", re.IGNORECASE)
 
 
+@functools.lru_cache(maxsize=512)
+def _normas_de_texto(t: str) -> tuple:
+    """Codigos de hallazgo de las citas normativas de un texto (memoizada por texto)."""
+    t = t[:20000]
+    out = []
+    for m in _RE_ANMAT_NUM.finditer(t):
+        if re.sub(r"\s", "", m.group(1)) != "4159/2023":
+            out.append("norma_no_tabulada")
+    if _RE_ANMAT_ANEXO5.search(t):
+        out.append("norma_no_tabulada")
+    for m in _RE_ANMAT_PTO.finditer(t):
+        if not _punto("ar-anmat-4159-anexo6", m.group(1)):
+            out.append("norma_punto_inexistente")
+    for m in _RE_CFR.finditer(t):
+        if m.group(1) != "21" or (m.group(2) != "11" and not _punto("us-fda-21cfr11", m.group(2))):
+            out.append("norma_no_tabulada" if m.group(1) != "21" or not m.group(2).startswith("11") else "norma_punto_inexistente")
+    for m in _RE_EU.finditer(t):
+        if m.group(1) != "11":
+            out.append("norma_no_tabulada")
+        elif m.group(2) and not _punto("eu-gmp-anexo11-2011", m.group(2)):
+            out.append("norma_punto_inexistente")
+    for m in _RE_ICH.finditer(t):
+        if m.group(1) != "9":
+            out.append("norma_no_tabulada")
+    for m in _RE_PICS.finditer(t):
+        if (m.group(1).upper(), m.group(2)) not in (("PE", "009"), ("PI", "011")):
+            out.append("norma_no_tabulada")
+    if _RE_AJENAS.search(t):
+        out.append("norma_no_tabulada")
+    return tuple(out)
+
+
 def verificar_normas(doc: dict) -> list:
     """Toda cita normativa sale del catalogo (normativa.py): la disposicion ANMAT 4159/2023 Anexo 6 y sus puntos, 21 CFR Part 11 y sus
     secciones, EU GMP Anexo 11 y sus puntos, ICH Q9 y PIC/S PI 011 / PE 009. Otra norma citada, o un punto que el catalogo no tiene, es un hallazgo."""
     out = []
     for s, cont, _n in _con_portada(doc):
         for t in _cadenas(s):
-            t = t[:20000]
-            for m in _RE_ANMAT_NUM.finditer(t):
-                if re.sub(r"\s", "", m.group(1)) != "4159/2023":
-                    out.append(_h("norma_no_tabulada", cont))
-            if _RE_ANMAT_ANEXO5.search(t):
-                out.append(_h("norma_no_tabulada", cont))
-            for m in _RE_ANMAT_PTO.finditer(t):
-                if not _punto("ar-anmat-4159-anexo6", m.group(1)):
-                    out.append(_h("norma_punto_inexistente", cont))
-            for m in _RE_CFR.finditer(t):
-                if m.group(1) != "21" or (m.group(2) != "11" and not _punto("us-fda-21cfr11", m.group(2))):
-                    out.append(_h("norma_no_tabulada" if m.group(1) != "21" or not m.group(2).startswith("11") else "norma_punto_inexistente", cont))
-            for m in _RE_EU.finditer(t):
-                if m.group(1) != "11":
-                    out.append(_h("norma_no_tabulada", cont))
-                elif m.group(2) and not _punto("eu-gmp-anexo11-2011", m.group(2)):
-                    out.append(_h("norma_punto_inexistente", cont))
-            for m in _RE_ICH.finditer(t):
-                if m.group(1) != "9":
-                    out.append(_h("norma_no_tabulada", cont))
-            for m in _RE_PICS.finditer(t):
-                if (m.group(1).upper(), m.group(2)) not in (("PE", "009"), ("PI", "011")):
-                    out.append(_h("norma_no_tabulada", cont))
-            if _RE_AJENAS.search(t):
-                out.append(_h("norma_no_tabulada", cont))
+            for codigo in _normas_de_texto(t):
+                out.append(_h(codigo, cont))
     return _unicos(out)[:MAX_HALLAZGOS]
 
 
@@ -401,10 +433,15 @@ _FRASES = (r"asistencia de ia\b", r"asistid[oa] por (?:ia|inteligencia artificia
 _RE_FRASES = re.compile("|".join(_FRASES))
 
 
+@functools.lru_cache(maxsize=512)
+def _tiene_frase(t: str) -> bool:
+    return _RE_FRASES.search(_norm(t[:20000])) is not None
+
+
 def verificar_frases(doc: dict) -> list:
     out = []
     for s, cont, _n in _con_portada(doc):
-        if any(_RE_FRASES.search(_norm(t[:20000])) for t in _cadenas(s)):
+        if any(_tiene_frase(t) for t in _cadenas(s)):
             out.append(_h("frase_prohibida", cont))
     return out
 

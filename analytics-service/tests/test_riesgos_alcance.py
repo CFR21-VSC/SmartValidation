@@ -18,7 +18,7 @@ def docs_base(riesgos, tcs):
 
 
 def test_riesgo_solo_de_requisitos_excluidos_no_cuenta_ni_como_mitigado_ni_como_hueco():
-    d = docs_base([('RA-001', 'URS-001', {}), ('RA-002', 'URS-003', {'alcance': FUERA}), ('RA-003', 'URS-001, URS-003', {})],
+    d = docs_base([('RA-001', 'URS-001', {}), ('RA-002', 'URS-003', {'alcance': FUERA}), ('RA-003', 'URS-002, URS-003', {})],
                   [tc('TC-OQ-001', ['URS-001'], ra='RA-001'), tc('TC-OQ-002', ['URS-002'], ra='RA-003')])
     r = tracer.analyze(d, None)
     s = r['stats']

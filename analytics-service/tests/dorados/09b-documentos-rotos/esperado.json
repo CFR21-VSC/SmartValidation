@@ -1,5 +1,5 @@
 {
  "descripcion": "Todos los documentos tienen forma imposible (texto, nulo, numero, listas): el motor no cae y no inventa hallazgos.",
  "estado": "NO_DATA",
- "hallazgos": {}
+ "hallazgos": {"coherencia-paquete": ["autoverificacion_seccion_tipo_desconocido@PIQ", "autoverificacion_seccion_tipo_desconocido@POQ"]}
 }

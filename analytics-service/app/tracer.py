@@ -109,6 +109,19 @@ def exclusiones_de_ra(ra_doc: dict) -> set[str]:
         return set()
 
 
+def urs_con_riesgo(ra_doc: Any) -> set[str]:
+    """Ids URS que alguna fila de riesgo del RA traza. Se lee fila por fila (no por id de riesgo): si un id de riesgo se repite,
+    los requisitos de todas sus filas cuentan. Nunca lanza: un documento mal formado da un conjunto vacio."""
+    try:
+        salida: set[str] = set()
+        for r in leer(ra_doc, 'ra').registros('riesgos'):
+            if r.id is not None and r.id.familia == 'RA' and r.forma == 'objeto':
+                salida.update(ident.leer_referencias(r.valor('urs', ''), ident.FAMILIAS_URS))
+        return salida
+    except Exception:
+        return set()
+
+
 def _extract_urs_ids(urs_doc: dict) -> list[str]:
     return [r['ursId'] for r in _extract_urs_rows(urs_doc)]
 
@@ -389,8 +402,9 @@ def analyze(documents: dict[str, Any], excel_b64: str | None) -> dict:
     # Requisito en alcance sin riesgo en el RA ni exclusion con motivo (solo si hay un RA que traza requisitos).
     if ra_docs and any(d['ursIds'] for d in ra_risks.values()):
         excluidos_ra = {u for d in ra_docs for u in exclusiones_de_ra(d)}
+        con_riesgo_ra = {u for d in ra_docs for u in urs_con_riesgo(d)}
         for u in sorted(all_urs_ids):
-            if u not in urs_to_ra and u not in excluidos_ra:
+            if u not in urs_to_ra and u not in con_riesgo_ra and u not in excluidos_ra:
                 coherence.append(CoherenceIssue(
                     docType='RA',
                     issue=f'{u}: requisito en alcance sin riesgo en el RA ni exclusión con motivo.',

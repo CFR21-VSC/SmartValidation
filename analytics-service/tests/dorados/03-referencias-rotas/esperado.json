@@ -3,6 +3,7 @@
  "estado": "WARNINGS",
  "hallazgos": {
   "referencia-rota": ["TC-OQ-001->URS-009", "TC-OQ-002->RA-009", "RA-001->URS-008"],
-  "riesgo-sin-prueba": ["RA-002"]
+  "riesgo-sin-prueba": ["RA-002"],
+  "coherencia-paquete": ["autoverificacion_ref_inexistente@RA-001", "autoverificacion_ref_inexistente@POQ-001"]
  }
 }

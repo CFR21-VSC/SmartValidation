@@ -264,3 +264,16 @@ def test_sin_requisitos_o_sin_ra_no_da_el_aviso_unico():
 
 def test_sin_ra_no_avisa():
     assert _avisos_sin_riesgo(_basico(['URS-001', 'URS-002'], [])) == []
+
+
+def test_id_de_riesgo_repetido_no_borra_los_requisitos_de_la_primera_fila():
+    # RA-002 aparece dos veces (id duplicado, se informa aparte): los requisitos de ambas filas tienen riesgo.
+    docs = _basico(['URS-001', 'URS-002', 'URS-003'], [],
+                   riesgos=[('RA-001', 'URS-001', 1, 1, 1), ('RA-002', 'URS-002', 1, 1, 1), ('RA-002', 'URS-003', 1, 1, 1)])
+    assert _avisos_sin_riesgo(docs) == []
+    assert tracer.urs_con_riesgo(docs['ra']) == {'URS-001', 'URS-002', 'URS-003'}
+
+
+def test_urs_con_riesgo_nunca_lanza():
+    for malo in (None, 'x', 5, [], {'secciones': 'x'}, {'secciones': [None, 3, {'tipo': 'tabla', 'filas': 'x'}]}):
+        assert tracer.urs_con_riesgo(malo) == set()

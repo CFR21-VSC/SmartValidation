@@ -109,6 +109,13 @@
        "S": 2,
        "P": 2,
        "D": 2
+      },
+      {
+       "id": "RA-003",
+       "urs": "URS-NF-001",
+       "S": 1,
+       "P": 1,
+       "D": 1
       }
      ]
     }
@@ -148,7 +155,7 @@
        "ursVinculados": [
         "URS-NF-001"
        ],
-       "raVinculado": "",
+       "raVinculado": "RA-003",
        "nivel": "Básica"
       }
      ]

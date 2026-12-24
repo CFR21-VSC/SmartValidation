@@ -246,3 +246,9 @@ def test_skill_no_dice_rr_6():
     md = (pathlib.Path(__file__).resolve().parents[2] / 'SMART_Validation' / 'claude-desktop-skills' / 'ra-generator.md').read_text(encoding='utf-8')
     assert 'RR ≤ 6' not in md and 'RR = 6' not in md
     assert 'exclusionesRiesgo' in md and 'Pres' in md and 'Dres' in md and 'mitigacion' in md
+
+
+def test_pack_urs_without_ra_con_id_de_riesgo_repetido():
+    docs = {'URS': urs_doc(['URS-001', 'URS-002']),
+            'RA': ra_doc([('RA-001', 'URS-001', 1, 1, 1), ('RA-001', 'URS-002', 1, 1, 1)])}
+    assert _pack(docs)['coverage']['ursWithoutRa'] == []
