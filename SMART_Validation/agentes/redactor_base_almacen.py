@@ -628,8 +628,17 @@ def con_derivados(perfil, filas: list, paquete=None) -> list:
     return salida
 
 
-def _campos_exigidos(perfil, item) -> list:
-    return [c for c in perfil.campos_item if c.se_exige_a(item["clase"], item.get("campos"))]
+def campos_vigentes_de(item, extra=None) -> dict:
+    """Los `campos` del item tal como valen hoy: lo propuesto por el modelo, con lo que la persona corrigio (`confirmado["campos"]`) por
+    encima y, si hay, lo que llega en la decision en curso (`extra`). Es lo que evalua `exige_campo`."""
+    campos = item.get("campos") if isinstance(item, dict) and isinstance(item.get("campos"), dict) else {}
+    editados = (item.get("confirmado") or {}).get("campos") if isinstance(item, dict) and isinstance(item.get("confirmado"), dict) else None
+    return {**campos, **(editados if isinstance(editados, dict) else {}), **(extra if isinstance(extra, dict) else {})}
+
+
+def _campos_exigidos(perfil, item, extra=None) -> list:
+    vigentes = campos_vigentes_de(item, extra)
+    return [c for c in perfil.campos_item if c.se_exige_a(item["clase"], vigentes)]
 
 
 def _faltan_de_item(perfil, item) -> list:
@@ -647,7 +656,7 @@ def _pendientes(perfil, filas: list, confirmaciones: dict, paquete=None) -> dict
     vivos = [f for f in filas if f["estado"] != "descartado"]
     out = {"sin_decidir": sum(1 for f in vivos if f["estado"] == "propuesto")}
     for c in perfil.campos_item:
-        out[f"sin_{c.nombre}"] = sum(1 for f in vivos if c.se_exige_a(f["clase"], f.get("campos")) and c.nombre not in f["confirmado"])
+        out[f"sin_{c.nombre}"] = sum(1 for f in vivos if c.se_exige_a(f["clase"], campos_vigentes_de(f)) and c.nombre not in f["confirmado"])
     for c in _campos_doc(perfil, paquete):
         out[f"sin_doc_{c.nombre}"] = 0 if c.nombre in confirmaciones and c.valido(confirmaciones[c.nombre], paquete) else 1
     return out
@@ -1117,7 +1126,7 @@ def decidir(db, perfil, project_id, trabajo_id, ids: list, datos: dict, usuario:
     if decision not in ("descartar", "pendiente"):
         for f in filas:
             hay = {**f["confirmado"], **confirmar}
-            if any(c.nombre not in hay for c in _campos_exigidos(perfil, f)):
+            if any(c.nombre not in hay for c in _campos_exigidos(perfil, f, campos)):
                 raise ErrorRedactor("falta_confirmar", "Falta confirmar los datos pedidos.", estado=400, campo="confirmacion")
     if decision in ("aceptar", "fuera_alcance", "editar"):
         for f in filas:

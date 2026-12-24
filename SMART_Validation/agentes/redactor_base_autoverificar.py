@@ -208,12 +208,13 @@ def aplicar_origenes(filas: list, pasos: list, paquete: dict, perfil, cache=None
 
 
 CLAVES_ITEM = ("S", "P", "D", "Pres", "Dres", "urs", "control", "mitigacion")
-_CLAVES_CONFIRMADAS = CLAVES_ITEM[:5]       # van a `confirmado` de la fila; el resto, a `campos`
+_CLAVES_CONFIRMADAS = CLAVES_ITEM[:5]       # van a `confirmado` de la fila
+_CLAVES_EDITABLES = ("control", "mitigacion")    # van a `confirmado["campos"]`, donde quedan vigentes por encima de lo propuesto; `urs`, a `campos`
 
 
 def aplicar_items(filas: list, pasos: list, paquete: dict, perfil) -> list:
-    """Copia de las filas con los pasos ("item", fila_id, clave, valor) aplicados: S, P, D, Pres y Dres van a `confirmado`; urs, control y
-    mitigacion, a `campos`. Las filas que se pasan no se tocan y lo guardado en el trabajo no cambia: vale solo para armar y verificar.
+    """Copia de las filas con los pasos ("item", fila_id, clave, valor) aplicados: S, P, D, Pres y Dres van a `confirmado`; control y mitigacion, a
+    `confirmado["campos"]` (lo vigente: una edicion previa de la persona no tapa la correccion); urs, a `campos`. Las filas que se pasan no se tocan y lo guardado en el trabajo no cambia: vale solo para armar y verificar.
     Cada paso lo valida el perfil (`autoverificacion.items`, con el paquete del propio proyecto): sin validador, o si no valida, se omite
     (el hallazgo sigue). Nunca lanza."""
     nuevas = [dict(f) for f in filas or [] if isinstance(f, dict)]
@@ -229,6 +230,10 @@ def aplicar_items(filas: list, pasos: list, paquete: dict, perfil) -> list:
             _i, fid, clave, valor = p
             fila = por_id.get(fid)
             if fila is None or valida(fila, clave, valor, paquete) is not True:
+                continue
+            if clave in _CLAVES_EDITABLES:
+                conf = fila.get("confirmado") if isinstance(fila.get("confirmado"), dict) else {}
+                fila["confirmado"] = {**conf, "campos": {**(conf.get("campos") if isinstance(conf.get("campos"), dict) else {}), clave: valor}}
                 continue
             donde = "confirmado" if clave in _CLAVES_CONFIRMADAS else "campos"
             fila[donde] = {**(fila.get(donde) if isinstance(fila.get(donde), dict) else {}), clave: valor}

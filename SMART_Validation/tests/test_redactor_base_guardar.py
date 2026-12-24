@@ -570,12 +570,25 @@ def test_aplicar_items_no_muta_y_omite_invalidos():
              ("item", "i9", "S", 4), ("item", "i1", "inventada", 1), ("origen", "i1", "manual", "x:y"), ("item", "i1", "S"), "basura", None]
     nuevas = _av.aplicar_items(filas, pasos, {"p": 1}, _perfil_items(ok))
     assert filas == antes                                           # las filas que se pasan no se tocan
-    assert nuevas[0]["confirmado"] == {"S": 3, "P": 1} and nuevas[0]["campos"] == {"control": "nuevo"}
+    assert nuevas[0]["confirmado"] == {"S": 3, "P": 1, "campos": {"control": "nuevo"}} and nuevas[0]["campos"] == {"control": "viejo"}
     assert nuevas[1]["confirmado"] == {"Pres": 1} and nuevas[1]["campos"] == {}
     assert ("i1", "inventada") not in visto and ("i9", "S") not in visto          # ni se consulta lo que ya es invalido por forma
     assert nuevas[0]["origenes"] == antes[0]["origenes"]
     nuevas[0]["confirmado"]["S"] = 9
     assert filas[0]["confirmado"]["S"] == 3
+
+
+def test_aplicar_items_corrige_lo_vigente_y_no_lo_tapa_una_edicion_previa():
+    """La persona edito el control (confirmado["campos"]): la correccion que lo vacia lo vacia de verdad, y `urs` sigue en `campos`."""
+    filas = [{"id": "i1", "clase": "funcion", "origenes": [], "campos": {"control": "propuesto", "mitigacion": "m", "urs": ["URS-001"]},
+              "confirmado": {"campos": {"control": "editado por la persona"}}, "estado": "aceptado", "texto": "t1"}]
+    antes = _copy.deepcopy(filas)
+    pasos = [("item", "i1", "control", ""), ("item", "i1", "mitigacion", ""), ("item", "i1", "urs", ["URS-002"])]
+    (nueva,) = _av.aplicar_items(filas, pasos, {}, _perfil_items(lambda *a: True))
+    assert filas == antes
+    vigentes = {**nueva["campos"], **nueva["confirmado"]["campos"]}
+    assert vigentes["control"] == "" and vigentes["mitigacion"] == "" and vigentes["urs"] == ["URS-002"]
+    assert nueva["campos"]["urs"] == ["URS-002"] and "urs" not in nueva["confirmado"]["campos"]
 
 
 def test_aplicar_items_sin_validador_no_aplica():

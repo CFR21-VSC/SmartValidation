@@ -559,3 +559,48 @@ def test_m2_volver_a_pendiente_el_origen_quitado_restaura_lo_que_se_arrastro(db)
     assert ba.decidir(db, PERFIL_V, "P1", tid, [por["funcion"]], {"decision": "pendiente"}, "ana") == 1
     assert fila_de(db, tid, por["funcion"])["estado"] == "propuesto" and fila_de(db, tid, por["estrategia"])["estado"] == "propuesto"
     assert "cascada_de" not in fila_de(db, tid, por["estrategia"])["confirmado"].get("_verif", {})
+
+
+# ── campos vigentes: lo que la persona edita (confirmado["campos"]) manda sobre lo propuesto ─────────────────────────
+PERFIL_MIT = dataclasses.replace(
+    PERFIL, tipo="RA", documento="RA", decisiones=("aceptar", "editar", "descartar", "pendiente"),
+    campos_item=(CampoConfirmar("mitigacion", "Mitigacion", "opcion", opciones=("aceptada", "rechazada"), exige_campo="mitigacion"),),
+    campos_editables=("mitigacion", "control"))
+
+
+def _sembrar_mit(db, mitigacion):
+    tid = ba.crear(db, "P1", tipo="RA", **KW)
+    assert ba.tomar_siguiente(db, "d")["id"] == tid
+    it = {**item("Riesgo de prueba para la mitigacion"), "campos": {"mitigacion": mitigacion}}
+    assert ba.agregar_items(db, tid, "P1", "T01", [it], "d")
+    assert ba.finalizar(db, tid, estado="listo", error_codigo=None, gastado_usd=0.1, duenio="d")
+    return tid, ba.filas_de(db, tid)[0]["id"]
+
+
+def test_vigente_propuesta_vacia_y_la_persona_escribe_una_se_exige_decidir(db):
+    tid, fid = _sembrar_mit(db, "")
+    assert ba.pendientes_de_confirmar(db, PERFIL_MIT, tid)["sin_mitigacion"] == 0
+    # editar con una mitigacion nueva en el mismo cuerpo: exige aceptarla o rechazarla en esa misma llamada
+    with pytest.raises(ba.ErrorRedactor) as e:
+        ba.decidir(db, PERFIL_MIT, "P1", tid, [fid], {"decision": "editar", "texto": "Riesgo editado de prueba largo", "campos": {"mitigacion": "Doble control"}}, "ana")
+    assert e.value.razon == "falta_confirmar"
+    assert ba.decidir(db, PERFIL_MIT, "P1", tid, [fid], {"decision": "editar", "texto": "Riesgo editado de prueba largo",
+                                                         "campos": {"mitigacion": "Doble control"}, "confirmar": {"mitigacion": "aceptada"}}, "ana") == 1
+    assert ba.pendientes_de_confirmar(db, PERFIL_MIT, tid)["sin_mitigacion"] == 0      # ya confirmada
+    (fila,) = ba.filas_de(db, tid)
+    assert fila["confirmado"]["campos"]["mitigacion"] == "Doble control" and fila["campos"]["mitigacion"] == ""
+
+
+def test_vigente_propuesta_con_mitigacion_y_la_persona_la_borra_no_se_exige(db):
+    tid, fid = _sembrar_mit(db, "Doble verificacion")
+    assert ba.pendientes_de_confirmar(db, PERFIL_MIT, tid)["sin_mitigacion"] == 1
+    # la persona la borra al editar: ya no hay mitigacion vigente, no se exige confirmar nada
+    assert ba.decidir(db, PERFIL_MIT, "P1", tid, [fid], {"decision": "editar", "texto": "Riesgo editado de prueba largo", "campos": {"mitigacion": ""}}, "ana") == 1
+    assert ba.pendientes_de_confirmar(db, PERFIL_MIT, tid)["sin_mitigacion"] == 0
+
+
+def test_vigentes_de_item_une_propuesto_y_editado():
+    f = {"campos": {"a": "1", "b": "2"}, "confirmado": {"campos": {"b": ""}}}
+    assert ba.campos_vigentes_de(f) == {"a": "1", "b": ""}
+    assert ba.campos_vigentes_de({"campos": {"a": "1"}, "confirmado": {"campos": "basura"}}, {"c": "3"}) == {"a": "1", "c": "3"}
+    assert ba.campos_vigentes_de({}) == {}
