@@ -499,3 +499,40 @@ def test_la_huella_de_verificacion_cubre_todos_los_modulos_del_ra():
                    "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py"):
         assert nombre in mod._ARCHIVOS_DEL_RA and os.path.exists(os.path.join(aqui, nombre))
     assert mod.huella_verificacion() != mod.versiones.huella_texto("")
+
+
+# ── el control existente vale solo si la fuente que cita lo describe ─────────
+
+CONTROL_INVENTADO = "El sistema bloquea automáticamente la cámara y exige la firma electrónica del responsable"
+
+
+def _item_frs001():
+    return {"clase": "riesgo", "origenes": [{"tipo": "frs", "ref": "FRS-001"}], "campos": {"urs": ["URS-001"], "control": "", "mitigacion": ""}}
+
+
+def test_control_editado_que_la_fuente_no_describe_se_rechaza():
+    item = _item_frs001()
+    assert mod.verificar_campos_editados({"control": CONTROL_INVENTADO}, item, T_REG, P) == "control_sin_fuente"
+    assert mod.verificar_campos_editados({"control": "El sistema registra cada muestra con su código único"}, item, T_REG, P) is None
+    assert mod.verificar_campos_editados({"mitigacion": CONTROL_INVENTADO}, item, T_REG, P) is None       # una mitigacion no es un control existente
+
+
+def test_control_editado_con_una_sigla_que_la_fuente_no_trae_se_rechaza():
+    assert mod.verificar_campos_editados({"control": "El sistema registra cada muestra y la envía al ERP"}, _item_frs001(), T_REG, P) == "termino_sin_fuente"
+
+
+def test_control_del_modelo_que_el_origen_citado_no_describe_pasa_a_mitigacion():
+    v = ver([riesgo(urs=["URS-001"], control=CONTROL_INVENTADO, origenes=[{"tipo": "frs", "ref": "FRS-001"}], respaldo_residual="control")], tanda=T_REG)
+    assert v["forma_ok"] is True and len(v["items"]) == 1
+    c = v["items"][0]["campos"]
+    assert c["control"] == "" and v["items"][0]["origenes"] == [] and c["respaldo_residual"] == "mitigacion" and c["mitigacion"] == CONTROL_INVENTADO
+    ok = ver([riesgo(urs=["URS-001"], control="El sistema registra cada muestra con su código único", origenes=[{"tipo": "frs", "ref": "FRS-001"}],
+                     respaldo_residual="control")], tanda=T_REG)["items"][0]
+    assert ok["campos"]["control"] and ok["origenes"] and ok["campos"]["respaldo_residual"] == "control"
+
+
+def test_la_huella_de_verificacion_cubre_el_perfil_y_la_definicion_del_control():
+    codigo = mod._codigo_del_ra()
+    assert "CAMPOS_ITEM" in codigo and 'CampoConfirmar("Dres"' in codigo and "exige_campo=\"mitigacion\"" in codigo      # rangos y exigencia de mitigacion (el perfil)
+    assert "def motivo_control" in codigo and "def control_citado" in codigo                                            # la unica definicion del control respaldado
+    assert {"redactor_perfil_ra.py", "redactor_ra_control.py"} <= set(mod._ARCHIVOS_DEL_RA)

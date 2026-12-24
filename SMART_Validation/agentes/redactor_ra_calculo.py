@@ -1,7 +1,7 @@
 """Redactor del RA, T7: lo calculable lo calcula el codigo. Nivel inicial y residual con la unica funcion de escala del motor
 (`riesgo.clasificar_riesgo`, escala v2); el residual solo baja con un control existente citado o con una mitigacion que la persona acepto
 (una mitigacion propuesta y no aceptada no baja nada). Funciones puras; ninguna lanza ni copia texto."""
-from . import redactor_base_autoverificar as ab, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, redactor_ra_modelo as rm, redactor_urs_modelo as um
+from . import redactor_base_autoverificar as ab, redactor_frs_urs as fu_urs, redactor_ra_control as ctl, redactor_ra_pisos as pisos
 
 _CLAVES = ("S", "P", "D", "Pres", "Dres")
 _S_POR_CRITICIDAD = {"CRITICO": 4, "ALTO": 3, "MEDIO": 2}
@@ -27,25 +27,7 @@ def _vigente(item: dict, clave: str) -> str:
     return texto.strip() if isinstance(texto, str) else ""
 
 
-def _existe(origen: dict, paquete: dict) -> bool:
-    tipo, ref = origen.get("tipo"), origen.get("ref")
-    if tipo not in rm.TIPOS_ORIGEN or not isinstance(ref, str) or not ref:
-        return False
-    if tipo == "manual":
-        return ref in um._por_ref(paquete)
-    if tipo == "mapa":
-        return any(p.get("id") == ref for p in (paquete.get("mapa") or {}).get("pasos") or [])
-    if tipo == "frs":
-        return any(r.get("id") == ref for r in (paquete.get("frs") or {}).get("requisitos") or [])
-    return fm._ficha_valor(paquete, ref) is not None
-
-
-def control_citado(item: dict, paquete: dict) -> bool:
-    """Control no vacio y al menos un origen de un tipo permitido que existe en el paquete."""
-    try:
-        return bool(_vigente(item, "control")) and any(isinstance(o, dict) and _existe(o, paquete) for o in item.get("origenes") or [])
-    except Exception:      # noqa: BLE001
-        return False
+_existe, control_citado = ctl.origen_existe, ctl.control_citado       # la unica definicion de «control citado y respaldado» esta en el modulo hoja
 
 
 def mitigacion_aceptada(item: dict) -> bool:
@@ -88,11 +70,13 @@ def calcular(item: dict, paquete: dict) -> dict:
 
 
 def S_sugerida(item: dict, paquete: dict):
-    """Severidad sugerida desde la mayor criticidad heredada de los URS que cita (CRITICO 4, ALTO 3, MEDIO 2); None si no hay. Solo sugiere."""
+    """Severidad sugerida desde la mayor criticidad heredada de los URS que cita (CRITICO 4, ALTO 3, MEDIO 2), nunca menor que el piso del tema;
+    None si no hay ni una ni otro. Solo sugiere."""
     try:
         por_id = fu_urs.por_id(paquete["urs"])
         s = [_S_POR_CRITICIDAD[(por_id.get(u) or {}).get("criticidad")] for u in (item.get("campos") or {}).get("urs") or []
              if (por_id.get(u) or {}).get("criticidad") in _S_POR_CRITICIDAD]
-        return max(s) if s else None
+        piso = pisos.piso_de(item, paquete)
+        return max(s + ([piso["piso"]] if piso else [])) if s or piso else None
     except Exception:      # noqa: BLE001
         return None

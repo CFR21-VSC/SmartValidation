@@ -114,3 +114,40 @@ def test_S_sugerida_desde_criticidad_heredada():
     assert ca.S_sugerida(_item(urs=("URS-003", "URS-002")), p) == 3   # la mayor
     assert ca.S_sugerida(_item(urs=("URS-999",)), p) is None
     assert ca.S_sugerida({}, {}) is None
+
+
+CONTROL_INVENTADO = "El sistema bloquea automáticamente la cámara y exige la firma electrónica del responsable"
+
+
+def test_control_que_la_fuente_no_describe_no_baja_el_residual():
+    inventado = _item(control=CONTROL_INVENTADO, origenes=(("frs", "FRS-001"),))
+    assert ca.control_citado(inventado, _p()) is False
+    r = ca.calcular(inventado, _p())
+    assert r["respaldo"] == "ninguno" and (r["Pres"], r["Dres"]) == (3, 3) and ca.residual_efectivo(inventado, _p()) == (3, 3)
+    real = _item(control="El sistema registra cada muestra", origenes=(("frs", "FRS-001"),))
+    assert ca.control_citado(real, _p()) is True and ca.calcular(real, _p())["respaldo"] == "control"
+
+
+def test_control_editado_por_la_persona_se_juzga_con_lo_vigente():
+    it = _item(control="El sistema registra cada muestra", origenes=(("frs", "FRS-001"),), confirmado={"campos": {"control": CONTROL_INVENTADO}})
+    assert ca.control_citado(it, _p()) is False and ca.calcular(it, _p())["respaldo"] == "ninguno"
+    it = _item(control=CONTROL_INVENTADO, origenes=(("frs", "FRS-001"),), confirmado={"campos": {"control": "El sistema registra cada muestra"}})
+    assert ca.control_citado(it, _p()) is True
+
+
+def test_la_mitigacion_aceptada_sigue_respaldando_si_el_control_no_pasa():
+    it = _item(control=CONTROL_INVENTADO, origenes=(("frs", "FRS-001"),), mitigacion="Doble revision", confirmado={"mitigacion": "aceptada"})
+    assert ca.calcular(it, _p())["respaldo"] == "mitigacion"
+
+
+def test_S_sugerida_nunca_queda_bajo_el_piso():
+    p = _p()
+    for r in p["urs"]["requisitos"]:
+        if r["id"] == "URS-003":
+            r["texto"] = "emitir una alarma cuando la temperatura de la cámara sale de rango"       # criticidad MEDIO (2) pero con piso 4
+    assert ca.S_sugerida(_item(urs=("URS-003",)), p) == 4
+    assert ca.S_sugerida(_item(urs=("URS-003", "URS-001")), p) == 4                                  # CRITICO (4) y piso 4
+    for r in p["urs"]["requisitos"]:
+        r["criticidad"] = "BAJO"
+    assert ca.S_sugerida(_item(urs=("URS-003",)), p) == 4                                            # sin criticidad que sugiera, el piso igual cuenta
+    assert ca.S_sugerida(_item(urs=("URS-001",)), p) is None

@@ -673,3 +673,73 @@ def test_hallazgos_y_correcciones_sin_texto_libre():
             assert paso[0] in ("item", "texto", "campo", "fila")
             if paso[0] == "item":
                 assert paso[2] in av.CLAVES_ITEM and (isinstance(paso[3], (int, list)) or paso[3] == "")
+
+
+# ── el control editado por la persona se verifica contra su fuente ───────────
+
+CONTROL_INVENTADO = "El sistema bloquea automáticamente la cámara y exige la firma electrónica del responsable"
+
+
+def _f1_con_control_editado(texto):
+    items = items_base()
+    item(items, "f1")["origenes"] = [{"tipo": "frs", "ref": "FRS-001"}]
+    item(items, "f1")["confirmado"] = {"campos": {"control": texto}}
+    return items
+
+
+def test_control_editado_que_la_fuente_no_dice_no_baja_el_residual_y_dispara_con_su_salida():
+    items = _f1_con_control_editado(CONTROL_INVENTADO)
+    a = armado(items, pq(docs()))
+    f = fila(a["documento"], "RA-001")
+    assert f["control"] == "" and (f["Pres"], f["Dres"]) == (3, 3)           # el control sin respaldo no baja nada ni se escribe
+    h, fx = hall(items)
+    k = ("control_sin_fuente", "RA-001")
+    assert claves(h) == {k}
+    assert fx[k] == {"a": "quitar control", "aplicar": [("item", "f1", "control", ""), ("item", "f1", "Pres", 3), ("item", "f1", "Dres", 3)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    h2, fx2 = hall(corregido)
+    assert h2 == [] and fx2 == {}
+
+
+def test_control_editado_que_la_fuente_si_dice_no_dispara():
+    assert hall(_f1_con_control_editado("El sistema registra cada muestra con su código único"))[0] == []
+
+
+def test_los_terminos_se_miran_sobre_lo_vigente_y_no_solo_sobre_lo_propuesto():
+    items = items_base()
+    item(items, "f1")["campos"]["mitigacion"] = "Doble revisión de cada alta"
+    item(items, "f1")["confirmado"] = {"mitigacion": "aceptada", "campos": {"mitigacion": "Avisar al ERP de cada alta"}}
+    h, _fx = hall(items)
+    assert ("termino_sin_fuente", "RA-001") in claves(h)
+
+
+def test_control_con_termino_sin_fuente_no_respalda():
+    items = _f1_con_control_editado("El sistema registra cada muestra y la envía al ERP")
+    assert {("control_sin_fuente", "RA-001"), ("termino_sin_fuente", "RA-001")} <= claves(hall(items)[0])
+
+
+def test_editar_el_peligro_no_saca_el_piso_aunque_el_urs_no_diga_la_palabra():
+    d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "registrar las lecturas de la cámara", "M", "ALTO")])
+    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", 3, 2, 2, 1, 1, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara")]
+    item(items, "f6")["texto_original"] = "Falla la alarma de temperatura de la cámara sin aviso al analista"
+    ra = ids_de(items, pq(d))["f6"]
+    h, fx = hall(items, d=d)
+    assert ("severidad_bajo_piso", ra) in claves(h) and fx[("severidad_bajo_piso", ra)]["aplicar"] == [("item", "f6", "S", 4)]
+
+
+# ── una exclusion no saltea el piso ──────────────────────────────────────────
+
+def test_urs_de_un_tema_con_piso_cerrado_con_una_exclusion_dispara_sin_correccion():
+    d = docs(extra=[URS_ALARMA])
+    items = items_base() + [trd.exclusion("f6", ("URS-005",), grupo="Accesos")]
+    h, fx = hall(items, d=d)
+    assert claves(h) == {("exclusion_con_piso", "URS-005")} and fx == {}
+
+
+def test_urs_con_piso_con_riesgo_o_urs_sin_piso_excluido_no_dispara():
+    d = docs(extra=[URS_ALARMA])
+    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", 4, 2, 2, 1, 1, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara"),
+                            trd.exclusion("f7", ("URS-005",), grupo="Accesos")]           # tambien lo cubre un riesgo: no queda sin riesgo
+    assert hall(items, d=d)[0] == []
+    items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]
+    assert hall(items)[0] == []

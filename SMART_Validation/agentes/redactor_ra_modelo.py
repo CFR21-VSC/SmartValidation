@@ -12,12 +12,12 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, versiones
-from . import redactor_afirmaciones as af, redactor_ra_tandas as tr, redactor_urs_modelo as um
+from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_tandas as tr, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
 CLASES = ("riesgo", "exclusion")
-TIPOS_ORIGEN = ("manual", "mapa", "ficha", "frs")
+TIPOS_ORIGEN = ctl.TIPOS_ORIGEN
 URS_MAX, ORIGENES_MAX = 3, 3
 LARGO_PELIGRO, LARGO_CONTROL, LARGO_MITIGACION, LARGO_MOTIVO, LARGO_FUNDAMENTO = (30, 300), (0, 300), (0, 300), (20, 300), (20, 300)
 RESPALDOS = ("control", "mitigacion", "ninguno")
@@ -25,7 +25,9 @@ MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance",
                     "ref_fuera_de_tanda", "escala_fuera_de_rango", "residual_mayor", "gap_inexistente", "fc_inexistente", "contiene_id",
                     "norma_citada", "cifra_sin_origen", "juicio_de_aptitud", "duplicado",
                     # ajustes visibles: el riesgo se conserva pero se tira algo del modelo (se cuentan para que no pasen en silencio)
-                    "control_sin_origen_descartado", "origenes_sin_control_descartados")
+                    "control_sin_origen_descartado", "origenes_sin_control_descartados",
+                    # solo al editar el control: la fuente que cita no lo dice
+                    "control_sin_fuente", "termino_sin_fuente")
 CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
@@ -57,8 +59,8 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema())
 
 
-_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_documento.py",
-                    "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py", "redactor_afirmaciones.py")
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json",
+                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
 def _codigo_del_ra() -> str:
@@ -72,7 +74,8 @@ def _codigo_del_ra() -> str:
 
 def huella_verificacion() -> str:
     """Cubre el esquema, los parametros, el apartado calificado y todo el codigo que decide lo que se redacta o se verifica: este archivo,
-    tandas, calculo, pisos (codigo y tabla), documento, autoverificacion, fuentes y las reglas compartidas de afirmaciones."""
+    tandas, calculo, control respaldado, pisos (codigo y tabla), documento, autoverificacion, fuentes, el perfil (rangos de S/P/D/Pres/Dres y
+    exigencia de mitigacion) y las reglas compartidas de afirmaciones."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_PELIGRO, LARGO_CONTROL, LARGO_MITIGACION, LARGO_MOTIVO, LARGO_FUNDAMENTO, URS_MAX, ORIGENES_MAX,
                                  um.SIMILITUD_DUPLICADO])
@@ -224,22 +227,7 @@ def _motivo_ref(o: dict, ctx: dict, paquete: dict):
     return "ref_fuera_de_tanda" if any(r["id"] == o["ref"] for r in (paquete.get("frs") or {}).get("requisitos") or []) else "ref_inexistente"
 
 
-def _texto_del_origen(o: dict, paquete: dict) -> str:
-    if o["tipo"] == "frs":
-        return " ".join(str(r.get("texto") or "") for r in (paquete.get("frs") or {}).get("requisitos") or [] if r.get("id") == o["ref"])
-    return fm._texto_del_origen(o, paquete)
-
-
-def _base(urs_ids: list, origenes: list, paquete: dict) -> str:
-    """Lo que respalda un texto: los URS que cita, los FRS que los trazan y lo que dicen los origenes citados."""
-    por_id = fu_urs.por_id(paquete["urs"])
-    frs = [str(r.get("texto") or "") for r in (paquete.get("frs") or {}).get("requisitos") or [] if set(r.get("urs") or []) & set(urs_ids)]
-    return " ".join([por_id[i]["texto"] for i in urs_ids if i in por_id] + frs + [_texto_del_origen(o, paquete) for o in origenes])
-
-
-def _fuente_norma(urs_ids: list, origenes: list, paquete: dict) -> str:
-    por_id = fu_urs.por_id(paquete["urs"])
-    return um.fuente_norma([o for o in origenes if o["tipo"] != "frs"], paquete, fm._ficha_valor, " ".join(por_id[i]["texto"] for i in urs_ids if i in por_id))
+_texto_del_origen, _base, _fuente_norma = ctl.texto_del_origen, ctl.base, ctl.fuente_norma
 
 
 def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict):
@@ -302,6 +290,15 @@ def _item_riesgo(r: dict, tanda: dict) -> dict:
             "campos": {"urs": list(r["urs"]), "control": control, "mitigacion": mitigacion, "S_propuesta": r["S"], "P_propuesta": r["P"],
                        "D_propuesta": r["D"], "Pres_propuesta": r["Pres"], "Dres_propuesta": r["Dres"], "respaldo_residual": respaldo,
                        "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"]}}
+
+
+def _sin_respaldo(r: dict, paquete: dict) -> dict:
+    """Un control cuyo origen existe pero no lo describe (dice que el sistema impide algo o trae una sigla o un dato que la fuente no tiene) se trata
+    como un control sin origen: no baja el residual y pasa a mitigacion propuesta."""
+    if not _plano(r["control"]) or not r["origenes"]:
+        return r
+    visto = {"origenes": r["origenes"], "campos": {"urs": r["urs"], "control": r["control"]}}
+    return r if ctl.motivo_control(visto, paquete) is None else {**r, "origenes": []}
 
 
 def _ajustes(r: dict) -> list:
@@ -367,6 +364,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             if motivo is not None:
                 descartados[motivo] = descartados.get(motivo, 0) + 1
                 continue
+            if clase == "riesgo":
+                x = _sin_respaldo(x, paquete)
             item = armar(x, tanda)
             if clase == "riesgo":
                 igual = next((r for r in riesgos if um._parecido(item["texto"], r["texto"])), None)
@@ -407,7 +406,12 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
         return "largo"
     if _plano(campos.get("control", "")) and not item.get("origenes"):
         return "ref_inexistente"       # un control existente solo vale con la fuente que lo describe
-    return _motivo_textos(list(campos.values()), _urs_del_item(item), item.get("origenes") or [], paquete)
+    motivo = _motivo_textos(list(campos.values()), _urs_del_item(item), item.get("origenes") or [], paquete)
+    if motivo or not _plano(campos.get("control", "")):
+        return motivo
+    conf = item.get("confirmado") if isinstance(item.get("confirmado"), dict) else {}
+    editados = conf.get("campos") if isinstance(conf.get("campos"), dict) else {}
+    return ctl.motivo_control({**item, "confirmado": {**conf, "campos": {**editados, **campos}}}, paquete)      # la fuente tiene que decirlo
 
 
 def repetidos(items: list, previos, existentes, previas=()) -> tuple:

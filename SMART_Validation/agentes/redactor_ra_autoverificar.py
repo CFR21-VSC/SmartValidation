@@ -2,10 +2,10 @@
 (las filas de la matriz FMEA tal como quedaron) y desde el URS y el HLRA GUARDADOS del proyecto; este modulo no usa las cuentas con que el
 armador calculo cada dato (el nivel y el residual se vuelven a sacar con la escala unica del motor, `riesgo.clasificar_riesgo`).
 
-Controles (codigo -> donde): requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), riesgo con un URS que no esta
+Controles (codigo -> donde): requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
 en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo (`severidad_bajo_piso`), severidad que contradice una
 funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
-fuente que lo respalda (`control_sin_fuente`), deteccion 1 o residual que baja sin control citado (`deteccion_sin_control`,
+fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), deteccion 1 o residual que baja sin control citado (`deteccion_sin_control`,
 `residual_sin_control`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
@@ -21,12 +21,10 @@ from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, ries
 from . import redactor_afirmaciones as _af
 from . import redactor_base_almacen as alm
 from . import redactor_base_autoverificar as _ab
-from . import redactor_frs_modelo as _fm
 from . import redactor_frs_urs as _fu_urs
-from . import redactor_ra_modelo as _rm
+from . import redactor_ra_control as ctl
 from . import redactor_ra_pisos as pisos
 from . import redactor_urs_fuentes as _fu
-from . import redactor_urs_modelo as _um
 
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
@@ -70,26 +68,7 @@ def _valores(item: dict) -> dict:
     return {k: conf[k] if conf.get(k) is not None else campos.get(k + "_propuesta") for k in ("S", "P", "D", "Pres", "Dres")}
 
 
-def _existe(o: dict, paquete: dict) -> bool:
-    """El origen existe de verdad en el paquete del proyecto (la fuente que respalda un control)."""
-    tipo, ref = o.get("tipo"), o.get("ref")
-    if tipo not in _rm.TIPOS_ORIGEN or not isinstance(ref, str) or not ref:
-        return False
-    if tipo == "manual":
-        return ref in _um._por_ref(paquete)
-    if tipo == "mapa":
-        return any(p.get("id") == ref for p in (paquete.get("mapa") or {}).get("pasos") or [])
-    if tipo == "frs":
-        return any(r.get("id") == ref for r in (paquete.get("frs") or {}).get("requisitos") or [])
-    return _fm._ficha_valor(paquete, ref) is not None
-
-
-def _origenes_vivos(item: dict, paquete: dict) -> list:
-    return [o for o in item.get("origenes") or [] if isinstance(o, dict) and _existe(o, paquete)]
-
-
-def _citado(item: dict, paquete: dict) -> bool:
-    return bool(_vig(item, "control")) and bool(_origenes_vivos(item, paquete))
+_citado = ctl.control_citado       # la misma definicion que usa el calculo (modulo hoja: este modulo no importa el calculo ni el armado)
 
 
 def _mit_aceptada(item: dict) -> bool:
@@ -270,7 +249,7 @@ def _c_severidad(ctx, r) -> list:
         return []
     item = _por_ra(ctx).get(r["id"])
     pseudo = {"campos": {"urs": _urs_de_fila(r["f"])}, "grupo": item["grupo"] if item and isinstance(item.get("grupo"), str) else r["sub"],
-              "texto": _txt(r["f"].get("peligro"))}
+              "texto": _txt(r["f"].get("peligro")), "texto_original": item.get("texto_original") if item else None}
     piso = pisos.piso_de(pseudo, {"urs": _urs_guardado(ctx)})
     if not piso or v["S"] >= piso["piso"]:
         return []
@@ -426,11 +405,23 @@ def _g_pendientes_citados(ctx) -> list:
     return out
 
 
+def _g_exclusion_con_piso(ctx) -> list:
+    """Un URS en alcance cuyo texto cae en un tema con piso (farmacovigilancia, microbiologico, alarmas, capacitacion) y que quedo cerrado con una
+    exclusion, sin ningun riesgo que lo cite: el piso no se saltea. Sin correccion automatica; la persona lo guarda igual con su decision."""
+    con_riesgo = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
+    excluidos = {u for _n, us, motivo in _exclusiones(ctx) if motivo.strip() for u in us} - con_riesgo
+    out = []
+    for r in _urs_guardado(ctx)["requisitos"]:
+        if r["id"] in excluidos and pisos.piso_desde_textos([r.get("texto"), r.get("grupo")]):
+            out.append(("exclusion_con_piso", r["id"]))
+    return out
+
+
 def calculos(ctx) -> list:
     out = []
     for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_deteccion_y_residual, _c_mitigacion, _c_rr):
         out += _por_fila(ctx, fn)
-    for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados):
+    for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso):
         out += _global(ctx, fn)
     return out
 
@@ -441,16 +432,18 @@ def _base_de_item(item, paquete) -> str:
     """El texto de los URS que cita el riesgo, los FRS que los trazan, lo que dicen los origenes que existen, la funcion y la brecha del HLRA
     que nombra y las normas de esas fuentes."""
     urs = [u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)]
-    og = _origenes_vivos(item, paquete)
+    og = ctl.origenes_vivos(item, paquete)
     hlra = paquete.get("hlra") or {}
     fc, gap = alm.campos_vigentes_de(item).get("fc"), alm.campos_vigentes_de(item).get("gap")
     extra = [str(f.get("funcion") or "") for f in hlra.get("funciones") or [] if fc and f.get("ref") == fc]
     extra += [str(g.get("titulo") or "") for g in hlra.get("gaps") or [] if gap and g.get("id") == gap]
-    return " ".join([_rm._base(urs, og, paquete), _rm._fuente_norma(urs, og, paquete)] + extra)
+    return " ".join([ctl.base(urs, og, paquete), ctl.fuente_norma(urs, og, paquete)] + extra)
 
 
 def terminos(ctx):
-    return _af.hallazgos_de_terminos(ctx, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+    """Los terminos se miran sobre lo vigente (lo propuesto con lo que la persona corrigio por encima), no solo sobre lo propuesto."""
+    vigentes = {**ctx, "items": [{**i, "campos": alm.campos_vigentes_de(i)} if isinstance(i, dict) else i for i in ctx["items"] or []]}
+    return _af.hallazgos_de_terminos(vigentes, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
 
 
 # ── nada en alcance queda fuera en silencio ──────────────────────────────────────────────────────

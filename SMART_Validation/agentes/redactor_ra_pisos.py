@@ -46,10 +46,11 @@ def piso_desde_textos(textos) -> "dict | None":
 
 
 def piso_de(item, paquete) -> "dict | None":
-    """El piso de un riesgo: texto de los URS que traza + su grupo + su peligro (`item["texto"]`)."""
+    """El piso de un riesgo: texto de los URS que traza + su grupo + su peligro vigente (`item["texto"]`) + el peligro que propuso el modelo
+    (`item["texto_original"]`): editar el peligro nunca saca el piso, solo puede dispararse de mas."""
     ids = {u for u in ((item.get("campos") or {}).get("urs") or []) if isinstance(u, str)}
     urs = [r.get("texto") for r in ((paquete.get("urs") or {}).get("requisitos") or []) if r.get("id") in ids]
-    return piso_desde_textos(urs + [item.get("grupo"), item.get("texto")])
+    return piso_desde_textos(urs + [item.get("grupo"), item.get("texto"), item.get("texto_original")])
 
 
 def con_piso(S, piso) -> int:

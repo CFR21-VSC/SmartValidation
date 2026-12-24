@@ -39,7 +39,7 @@ def test_alarma_de_temperatura_4():
 def test_alarma_sola_sin_monitoreo_no():
     assert pi.piso_desde_textos(["mostrar una alarma sonora de bienvenida"]) is None
     assert pi.piso_desde_textos(["la alarmante demora en temperatura ambiente"]) is None
-    assert pi.piso_desde_textos(["monitoreo de temperatura sin avisos"]) is None
+    assert pi.piso_desde_textos(["monitoreo de temperatura sin ningun otro mensaje"]) is None
 
 
 def test_capacitacion_4():
@@ -129,3 +129,33 @@ def test_subir_al_piso():
 def test_archivo_json_existe_con_los_cuatro_temas():
     assert os.path.exists(pi._RUTA)
     assert set(pi.cargar()["temas"]) == {"farmacovigilancia", "microbiologico", "alarmas", "capacitacion"}
+
+
+def test_editar_el_peligro_no_saca_el_piso_aunque_el_urs_no_diga_la_palabra():
+    p = _p("registrar las lecturas de la cámara")
+    editado = {**_item(["URS-001"], peligro="Falla el aviso de la cámara sin respuesta"), "texto_original": "Falla la alarma de temperatura de la cámara sin respuesta"}
+    assert pi.piso_de(editado, p) == {"piso": 4, "tema": "alarmas"}              # el piso sale tambien de lo que propuso el modelo
+    assert pi.piso_de(_item(["URS-001"], peligro="Falla el aviso de la cámara sin respuesta"), p) is None
+    assert pi.piso_de({**editado, "texto_original": 5}, p) is None               # un original ilegible no suma ni rompe
+
+
+def test_sinonimos_de_alarma_alerta_y_aviso_con_temperatura_humedad_o_monitoreo():
+    for t in ("alerta de temperatura de la cámara", "avisos de humedad fuera de rango", "aviso ante una excursión de temperatura",
+              "alertas del monitoreo de la cadena de frío", "emitir un aviso cuando la lectura sale de rango y hay una excursión"):
+        assert (pi.piso_desde_textos([t]) or {}).get("tema") == "alarmas", t
+    for t in ("aviso de vencimiento de contraseña", "alerta de nueva versión disponible", "avisar al analista de la baja de una muestra",
+              "aviso de baja de una muestra"):
+        assert pi.piso_desde_textos([t]) is None, t
+
+
+def test_sinonimos_de_capacitacion_formacion_entrenamiento_y_calificacion_del_personal():
+    for t in ("registrar la formación del personal", "controlar el entrenamiento de cada analista", "vigencia de la calificación del personal"):
+        assert (pi.piso_desde_textos([t]) or {}).get("tema") == "capacitacion", t
+    for t in ("formación de lotes de producción", "calificación del equipo de planta", "entrenamiento del modelo estadístico"):
+        assert pi.piso_desde_textos([t]) is None, t
+
+
+def test_sinonimos_microbiologicos_bioburden_carga_microbiana_y_biocarga():
+    for t in ("monitoreo del bioburden en la sala", "recuento de la carga microbiana", "muestreo de biocarga del producto"):
+        assert (pi.piso_desde_textos([t]) or {}).get("tema") == "microbiologico", t
+    assert pi.piso_desde_textos(["informe del bioburden del lote"]) is None

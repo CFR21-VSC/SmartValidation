@@ -10,21 +10,21 @@
     "microbiologico": {
       "piso": 4,
       "grupos": [
-        ["microbiologico", "microbiologica", "microbiologia", "microbiano", "microbiana", "ufc"],
+        ["microbiologico", "microbiologica", "microbiologia", "microbiano", "microbiana", "ufc", "bioburden", "carga microbiana", "biocarga"],
         ["monitoreo", "monitorizacion", "recuento", "muestreo", "control ambiental", "grado a", "grado b"]
       ]
     },
     "alarmas": {
       "piso": 4,
       "grupos": [
-        ["alarma"],
-        ["temperatura", "humedad", "cadena de frio", "monitoreo"]
+        ["alarma", "alerta", "aviso"],
+        ["temperatura", "humedad", "cadena de frio", "monitoreo", "fuera de rango", "excursion"]
       ]
     },
     "capacitacion": {
       "piso": 4,
       "grupos": [
-        ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud"],
+        ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud", "formacion", "calificacion del personal"],
         ["personal", "usuario", "operador", "analista", "empleado", "colaborador"]
       ]
     }
