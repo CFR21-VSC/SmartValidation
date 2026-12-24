@@ -1082,7 +1082,10 @@ def verificar_autoverificacion(paquete: list, ctx: _Contexto) -> list:
         return extra + [_h('autoverificacion_' + cod, 'INFO', [d.etiqueta], _unir(sorted(set(ds)), _MAX_UBICACIONES), f'{len(ds)} vez/veces',
                    'Sin este problema', f'En {d.etiqueta}: {autoverif.DESCRIPCIONES.get(cod, cod)} ({len(ds)} vez/veces; en {_unir(sorted(set(ds)), 5)}). '
                    'Revisalo antes de aprobar.') for cod, ds in grupos.items()]
-    return _por_documento('autoverificacion generica', paquete, ctx, por_doc)
+    try:
+        return _por_documento('autoverificacion generica', paquete, ctx, por_doc)
+    finally:
+        autoverif.vaciar_memo()
 
 
 VERIFICACIONES = (

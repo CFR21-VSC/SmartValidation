@@ -66,13 +66,13 @@ _RE_BASURA = re.compile(r"\bundefined\b|\[object\b|\bNone\b|\bnan\b|\bNaN\b|\bnu
 _RE_MARCA = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _es_basura(t: str) -> bool:
     """Memoizada: el mismo texto largo repetido en muchos campos o documentos se examina una sola vez."""
     return _RE_BASURA.search(t) is not None
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _tiene_marca(t: str) -> bool:
     return _RE_MARCA.search(t) is not None
 _RE_NM = re.compile(r"^\s*(\d+)\.(\d+)\b")
@@ -222,7 +222,7 @@ def titulos_numerados(doc: dict) -> dict:
     return {n: s.get("titulo") for s, n in numeradas(doc.get("secciones"), doc.get("type")) if n is not None and isinstance(s, dict)}
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _menciones(t: str) -> tuple:
     """((n, SIGLA, resto), ...) de las menciones de seccion de un texto (memoizada por texto)."""
     return tuple((int(m.group("n")), (m.group("doc") or "").upper(), m.group("resto")) for m in _RE_MENCION.finditer(t[:20000]))
@@ -327,7 +327,7 @@ def verificar_ids(doc: dict) -> list:
     return out[:MAX_HALLAZGOS]
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _ids_en(t: str) -> tuple:
     return tuple(m.group(1) for m in RE_ID.finditer(t[:20000]))
 
@@ -377,7 +377,7 @@ _RE_PICS = re.compile(r"PIC/S\s*(P[EI])\s*(\d+)", re.IGNORECASE)
 _RE_AJENAS = re.compile(r"\b(?:ISO|IEC|ASTM|EN)\s*\d{3,6}|\bUSP\s*<\s*\d+|\bFDA\s+Guidance|\bANSI\b|\bIEEE\s*\d", re.IGNORECASE)
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _normas_de_texto(t: str) -> tuple:
     """Codigos de hallazgo de las citas normativas de un texto (memoizada por texto)."""
     t = t[:20000]
@@ -433,7 +433,7 @@ _FRASES = (r"asistencia de ia\b", r"asistid[oa] por (?:ia|inteligencia artificia
 _RE_FRASES = re.compile("|".join(_FRASES))
 
 
-@functools.lru_cache(maxsize=512)
+@functools.lru_cache(maxsize=64)
 def _tiene_frase(t: str) -> bool:
     return _RE_FRASES.search(_norm(t[:20000])) is not None
 
@@ -454,6 +454,13 @@ def _unicos(hs: list) -> list:
             vistos.add(k)
             out.append(h)
     return out
+
+
+def vaciar_memo() -> None:
+    """Suelta los textos memoizados. Quien verifica un paquete la llama al terminar: la memo sirve dentro de un pedido
+    (el mismo texto largo repetido) y no debe retener textos de un pedido para el siguiente."""
+    for f in (_es_basura, _tiene_marca, _menciones, _ids_en, _normas_de_texto, _tiene_frase):
+        f.cache_clear()
 
 
 # ── conjunto ────────────────────────────────────────────────────────────────
