@@ -26,6 +26,53 @@ _RE_DECLARA_ROLES = re.compile(r"\b(?:tiene|tienen|define|definen|cuenta con|hay
                                r"restringid|distint|por\s+rol|segun)")
 
 
+# Que dimension del residual puede bajar un control, por sus verbos (texto normalizado). Un verbo que no esta aca no baja nada.
+# Preventivo (baja P): impide o restringe que ocurra.
+_VERBOS_PREVENTIVOS = (r"\b(?:impid|imped|bloque(?!s?\b)|exig|oblig|valid(?!ad[oa]s?\b|ez\b)|restring|restrinj|restric|prohib|inhabilit|deshabilit|"
+                       r"rechaz|requier|requer(?!imiento)|autentic)\w*|\bno\s+(?:se\s+)?(?:puede|permite|admite)n?\b|\bno\s+es\s+posible\b|"
+                       r"\bsolo\b[^.;]{0,80}\b(?:pued|permit)\w*")
+# Detectivo (baja D): lo detecta o deja rastro.
+_VERBOS_DETECTIVOS = (r"\b(?:detect|alert|avis|notific|registr(?!os?\b|ad[oa]s?\b)|concili|revis|verific|compar(?!t))\w*|\bquedan?\s+registrad\w+|"
+                      r"\breport(?:a|an|ara|aran)\b|\bdejan?\b[^.;]{0,30}\b(?:registro|rastro|traza|constancia)\b|\baudit\s+trail\b|"
+                      r"\b(?:registro|pista|rastro)\s+de\s+auditoria\b")
+# Deteccion automatica (la unica que llega a D = 1): el sistema avisa o frena en el momento.
+_VERBOS_AUTOMATICOS = (r"\b(?:alert(?:a|an|ara|aran)|avis(?:a|an|ara|aran)|notific(?:a|an|ara|aran)|bloque(?:a|an|ara|aran)|rechaz(?:a|an|ara|aran))\b|"
+                       r"\b(?:gener|emit|muestr|envi)\w*\b[^.;]{0,30}\b(?:aviso|alerta|notificacion|mensaje de error)\b")
+_RE_PREVENTIVO, _RE_DETECTIVO, _RE_AUTOMATICO = re.compile(_VERBOS_PREVENTIVOS), re.compile(_VERBOS_DETECTIVOS), re.compile(_VERBOS_AUTOMATICOS)
+# «no avisa», «sin registro»: lo negado no cuenta («no permite / no se puede» es preventivo y se conserva)
+_RE_NEGADO = re.compile(r"\b(?:no|sin|ni|nunca)\s+(?:se\s+)?(?!(?:puede|permite|admite)n?\b|es\s+posible\b|se\b)\w+")
+# lo que hace una persona no es un aviso del sistema: «el analista avisa», «aviso manual»
+_RE_LO_HACE_UNA_PERSONA = re.compile(r"(?<!\bal )(?<!\ba )(?<!\bdel )\b" + _PALABRAS_DE_ROL + r"\b(?:\s+(?:de|del)\s+\w+)?\s+(?:(?!(?:y|o|e)\b)\w+\s+)?"
+                                     r"(?:alert|avis|notific|bloque|rechaz|gener|emit|envi)\w*|\b(?:aviso|alerta|notificacion)\s+manual\w*|\bmanualmente\b")
+
+
+def tipos_de_control(texto) -> tuple:
+    """(preventivo, detectivo, deteccion automatica) segun los verbos del control. En la duda, False: esa dimension no baja."""
+    t = _RE_NEGADO.sub(" ", af.norm(texto))
+    return (bool(_RE_PREVENTIVO.search(t)), bool(_RE_DETECTIVO.search(t)),
+            bool(_RE_AUTOMATICO.search(_RE_LO_HACE_UNA_PERSONA.sub(" ", t))))
+
+
+def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: bool) -> dict:
+    """{"Pres"|"Dres": valor al que tiene que volver} de las bajas que nada permite. `valores`: P, D, Pres y Dres. Sin control citado ni
+    mitigacion aceptada no baja nada; con mitigacion aceptada pueden bajar las dos; con solo el control, P pide un verbo preventivo y D uno
+    detectivo. D residual 1 (bajando) pide ademas un control citado con deteccion automatica."""
+    entero = {k: v for k, v in valores.items() if isinstance(v, int) and not isinstance(v, bool)}
+    baja = {r: entero[i] for i, r in (("P", "Pres"), ("D", "Dres")) if i in entero and r in entero and entero[r] < entero[i]}
+    if not citado and not mitigacion:
+        return baja
+    preventivo, detectivo, automatico = tipos_de_control(control) if citado else (False, False, False)
+    out = {}
+    if "Pres" in baja and not (preventivo or mitigacion):
+        out["Pres"] = baja["Pres"]
+    if "Dres" in baja:
+        if not (detectivo or mitigacion or automatico):
+            out["Dres"] = baja["Dres"]
+        elif entero["Dres"] == 1 and not automatico:
+            out["Dres"] = 2
+    return out
+
+
 def _solo_nombra_roles(t: str, roles: list) -> bool:
     """El texto entero es una enumeracion: «solo el Supervisor y el Jefe de Calidad»."""
     rol = r"(?:" + "|".join([re.escape(r) for r in roles if r] + [_PALABRAS_DE_ROL]) + r")\b(?:\s+(?:de|del)\s+(?:(?:el|la|los|las)\s+)?\w+)?"

@@ -547,9 +547,10 @@ def test_las_instrucciones_piden_riesgo_para_la_contradiccion_sin_requisito():
 
 def test_las_instrucciones_traen_las_anclas_de_S_P_y_D():
     t = mod.texto_sistema()
-    for ancla in ("daño directo al paciente", "hay una barrera posterior", "se puede reconstruir con trabajo", "molestia operativa, sin impacto GxP",
-                  "una tarea manual cada vez", "lo impide por diseño", "nada lo revela", "lo detecta y lo avisa solo en el momento",
-                  "no el valor del medio", "La revisión por una segunda persona baja D, nunca S", "la mitigación propuesta no baja el residual"):
+    for ancla in ("daño directo al paciente", "decide una liberación o una disposición", "se puede reconstruir con trabajo", "molestia operativa, sin impacto GxP",
+                  "si no hubiera ningún control", "una tarea manual de cada operación", "nada lo revela por sí solo", "es evidente en el momento",
+                  "impide o restringe que ocurra", "lo detecta y lo avisa solo en el momento", "Sin control existente citado, Pres = P y Dres = D",
+                  "La revisión por una segunda persona baja Dres, nunca S", "Una mitigación propuesta no baja el residual"):
         assert ancla in t, ancla
     assert "bajan por tu mitigación propuesta" not in t
 

@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, valoresAConfirmar, textoPiso, calculoDeFila, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  valorInicialDeSelector, valoresAConfirmar, textoPiso, calculoDeFila, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
@@ -827,7 +827,7 @@ export async function renderRedactar(ctx) {
     })));
     const calc = calculoDeFila(fl);
     if (calc && !descartado) {       // lo calcula el servidor con lo propuesto o confirmado: acá solo se muestra
-      const pares = [['Riesgo inicial', calc.ri, calc.nivel], ['Riesgo residual', calc.rr, calc.nivelResidual]].filter((x) => x[1] !== null);
+      const pares = paresDeRiesgo(calc);
       if (pares.length) hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub', dataset: { calculo: 'riesgo' } },
         pares.map((x) => x[0] + ': ' + x[1] + (x[2] ? ' (' + x[2] + ')' : '')).join(' · ') + '. Calculado por el sistema con los valores vigentes.'));
     }

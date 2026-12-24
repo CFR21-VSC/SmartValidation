@@ -2,7 +2,7 @@
 import pytest
 
 from _ra_helper import paquete
-from agentes import redactor_base_autoverificar as ab, redactor_ra_calculo as ca
+from agentes import redactor_base_autoverificar as ab, redactor_ra_calculo as ca, redactor_ra_control as ctl
 
 
 def _p():
@@ -151,3 +151,41 @@ def test_S_sugerida_nunca_queda_bajo_el_piso():
         r["criticidad"] = "BAJO"
     assert ca.S_sugerida(_item(urs=("URS-003",)), p) == 4                                            # sin criticidad que sugiera, el piso igual cuenta
     assert ca.S_sugerida(_item(urs=("URS-001",)), p) is None
+
+
+# ── que dimension puede bajar cada control: preventivo (P), detectivo (D), aviso automatico (D = 1) ─────
+
+
+@pytest.mark.parametrize("texto", ["Impide el alta repetida", "El sistema bloquea la cuenta", "Exige un motivo", "Obliga a confirmar", "Valida el formato",
+                                   "Restringe la baja al rol", "No permite editar el dato", "Requiere doble firma", "Rechaza el valor fuera de rango",
+                                   "Solo el Jefe puede anular"])
+def test_verbos_preventivos(texto):
+    assert ctl.tipos_de_control(texto)[0] is True, texto
+
+
+@pytest.mark.parametrize("texto", ["Detecta el valor repetido", "Alerta el desvio", "Avisa al analista", "Notifica la baja", "Registra cada cambio",
+                                   "Deja rastro del cambio", "Reporta las diferencias", "Concilia los saldos cada mes", "El Jefe revisa las bajas"])
+def test_verbos_detectivos(texto):
+    assert ctl.tipos_de_control(texto)[1] is True, texto
+
+
+@pytest.mark.parametrize("texto", ["Revisa cada alta", "Registra cada cambio", "Lleva los registros del area", "El sistema validado guarda el dato",
+                                   "Asiste al operador", "No bloquea la cuenta"])
+def test_lo_que_no_es_preventivo(texto):
+    assert ctl.tipos_de_control(texto)[0] is False, texto
+
+
+@pytest.mark.parametrize("texto", ["Valida el formato", "Lleva los registros del area", "Asiste al operador", "No avisa ni deja rastro", "El sistema validado"])
+def test_lo_que_no_es_detectivo(texto):
+    assert ctl.tipos_de_control(texto)[1] is False, texto
+
+
+@pytest.mark.parametrize("texto", ["El sistema alerta el desvio", "Avisa al supervisor en el momento", "Notifica la baja", "Bloquea la carga repetida"])
+def test_deteccion_automatica(texto):
+    assert ctl.tipos_de_control(texto)[2] is True, texto
+
+
+@pytest.mark.parametrize("texto", ["El Jefe revisa las bajas", "Registra cada cambio", "El analista avisa al supervisor", "Aviso manual por correo",
+                                   "No avisa el desvio"])
+def test_lo_que_no_es_deteccion_automatica(texto):
+    assert ctl.tipos_de_control(texto)[2] is False, texto

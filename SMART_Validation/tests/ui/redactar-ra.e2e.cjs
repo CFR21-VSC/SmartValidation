@@ -2,7 +2,7 @@
 // nunca el proveedor real ni los puertos reservados. Datos inventados. El servidor de prueba se detiene siempre al terminar.
 // Un solo servidor y un solo navegador. Cuatro proyectos con HLRA, URS y FRS guardados, todo por caminos reales de la pantalla (sin tocar la base para forzar hallazgos):
 //   PA: recorrido completo de la pantalla y guardado directo.
-//   PB: la persona elige D = 1 en un riesgo sin control existente (deteccion_sin_control): hallazgo CON corrección; «Aplicar corrección» guarda.
+//   PB: la persona elige la detección residual 1 (menor que D) en un riesgo sin control existente (residual_sin_control): hallazgo CON corrección; «Aplicar corrección» guarda.
 //   PD: cinco riesgos de nivel medio: hallazgo SIN corrección (aplanamiento); solo «Guardar igual».
 //   PC: el proyecto se cierra antes de guardar (409): se ve el motivo y no se ofrece «Guardar igual».
 // El armador, el cálculo, los pisos y la autoverificación son los de producción; no hay ningún gancho en el código de producto.
@@ -106,7 +106,7 @@ async function memoriaLibreGb() {
     const sel = (a, k) => a.locator('select[aria-label^="' + ROT[k] + ' del"]');
     const poner = async (a, v) => { for (const k of Object.keys(ROT)) if (v[k] !== undefined) await sel(a, k).selectOption(String(v[k])); };
     const aceptado = (a) => a.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
-    const rr = async (a) => Number(/Riesgo residual: (\d+)/.exec(await a.locator('[data-calculo="riesgo"]').innerText())[1]);
+    const rr = async (a) => Number(/Riesgo residual \(con los controles existentes\): (\d+)/.exec(await a.locator('[data-calculo="riesgo"]').innerText())[1]);
     const aTrabajo = async (pid) => {
       fs.copyFileSync(path.join(tmp, 'g_' + pid + '.json'), vivo);
       await p.goto('about:blank');
@@ -162,7 +162,7 @@ async function memoriaLibreGb() {
     await poner(a2, { mitigacion: 'rechazada' });
     await a2.locator('button:has-text("Aceptar")').click(); await aceptado(a2);
     const txt2 = await a2.locator('[data-calculo="riesgo"]').innerText();
-    ok(/Riesgo inicial: 18 \((Bajo|Medio|Alto)\)/.test(txt2) && /Riesgo residual: \d+ \((Bajo|Medio|Alto)\)/.test(txt2) && /Calculado por el sistema/.test(txt2), '4. se ven el RI (3×2×3 = 18) y el RR con su nivel, calculados por el servidor: ' + txt2);
+    ok(/Riesgo inicial \(sin controles\): 18 \((Bajo|Medio|Alto)\)/.test(txt2) && /Riesgo residual \(con los controles existentes\): \d+ \((Bajo|Medio|Alto)\)/.test(txt2) && /Calculado por el sistema/.test(txt2), '4. se ven el RI (3×2×3 = 18) y el RR con su nivel, calculados por el servidor: ' + txt2);
     const rrRechazada = await rr(a2);
     await a2.locator('button:has-text("Volver a pendiente")').click();
     await a2.locator('button:has-text("Aceptar")').waitFor({ timeout: 15000 });
@@ -172,7 +172,7 @@ async function memoriaLibreGb() {
     ok(rrAceptada < rrRechazada, '4. aceptar la mitigación baja el RR mostrado (rechazada ' + rrRechazada + ', aceptada ' + rrAceptada + ')');
     await poner(a1, CONF['codigo repetido']);
     await a1.locator('button:has-text("Aceptar")').click(); await aceptado(a1);
-    ok(/Riesgo inicial: 24 /.test(await a1.locator('[data-calculo="riesgo"]').innerText()), '4. el RI del riesgo normal es S×P×D = 24');
+    ok(/Riesgo inicial \(sin controles\): 24 /.test(await a1.locator('[data-calculo="riesgo"]').innerText()), '4. el RI del riesgo normal es S×P×D = 24');
     if (CAPTURAS) { fs.mkdirSync(CAPTURAS, { recursive: true }); await a3.scrollIntoViewIfNeeded(); await p.screenshot({ path: path.join(CAPTURAS, 'pantalla-redactar-ra-revision.png'), fullPage: true }); }
     await poner(a3, CONF['alarma de temperatura']);
     await a3.locator('button:has-text("Aceptar")').click(); await aceptado(a3);
@@ -190,14 +190,14 @@ async function memoriaLibreGb() {
     const dirA = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length, h: location.hash + location.search }));
     ok(dirA.l === 0 && dirA.s === 0 && dirA.h === '#proyecto/' + PA + '/redactar?doc=RA', '9. sin almacenamiento del navegador y solo el tipo de documento en la dirección');
 
-    // ── PB. Hallazgo CON corrección: D = 1 sin control existente (deteccion_sin_control, corrección D = 2) ──────────────
+    // ── PB. Hallazgo CON corrección: detección residual 1 sin control existente (residual_sin_control, corrección D = 2) ──────────────
     const li = (cod) => dlg().locator('li[data-hallazgo="' + cod + '"]');
     await aTrabajo(PB);
-    await aceptarTodo({ ...CONF, 'codigo repetido': { S: 4, P: 3, D: 1, Pres: 3, Dres: 1 } }, true);
+    await aceptarTodo({ ...CONF, 'codigo repetido': { S: 4, P: 3, D: 2, Pres: 3, Dres: 1 } }, true);
     await pedirGuardado();
     await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 }).catch(async (e) => { console.log('DIAGNOSTICO: ' + (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 900)); throw e; });
-    ok(await li('deteccion_sin_control').count() === 1 && !/deteccion_sin_control/.test(await dlg().innerText()), '6. el diálogo lista la detección sin control en una frase legible: ' + (await dlg().locator('li').first().innerText()).replace(/\s+/g, ' ').slice(0, 160));
-    ok(await li('deteccion_sin_control').locator('button[data-corregir]').count() === 1 && await dlg().locator('button:has-text("Guardar igual")').count() === 1 && await dlg().locator('button:has-text("Volver a revisar")').count() === 1,
+    ok(await li('residual_sin_control').count() === 1 && !/residual_sin_control/.test(await dlg().innerText()), '6. el diálogo lista el residual sin control en una frase legible: ' + (await dlg().locator('li').first().innerText()).replace(/\s+/g, ' ').slice(0, 160));
+    ok(await li('residual_sin_control').locator('button[data-corregir]').count() === 1 && await dlg().locator('button:has-text("Guardar igual")').count() === 1 && await dlg().locator('button:has-text("Volver a revisar")').count() === 1,
       '6. el hallazgo con corrección ofrece «Aplicar corrección», «Guardar igual» y «Volver a revisar»');
     ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '6. «Guardar igual» queda deshabilitado hasta marcar la casilla');
     ok((await docRa(PB)).st === 404, '6. no se escribió ningún RA todavía');

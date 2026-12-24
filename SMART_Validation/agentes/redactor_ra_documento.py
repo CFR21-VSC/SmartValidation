@@ -273,15 +273,15 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
         {"tipo": "lista-incluido-excluido", "titulo": "ALCANCE", "subIncluido": "2.1 Incluido", "incluido": incluido,
          "subExcluido": "2.2 Excluido", "excluido": excluido},
         {"tipo": "texto", "titulo": "METODOLOGÍA FMEA", "bloques": [
-            {"texto": "Para cada función se identifican los modos de falla, se evalúan la severidad (S), la probabilidad (P) y la detectabilidad (D) iniciales, "
-                      "se citan los controles existentes y las mitigaciones, y se recalcula el riesgo residual (RR). El riesgo inicial es RI = S × P × D y el "
-                      "residual RR = S × P residual × D residual."},
+            {"texto": "Para cada función se identifican los modos de falla, se evalúan la severidad (S), la probabilidad (P) y la detectabilidad (D) iniciales, sin "
+                      "considerar controles; se citan los controles existentes y las mitigaciones, y se calcula con ellos el riesgo residual (RR). El riesgo "
+                      "inicial es RI = S × P × D y el residual RR = S × P residual × D residual."},
             {"texto": "La severidad es inherente al peligro y no se reduce con mitigación. La probabilidad y la detectabilidad residuales solo bajan con un "
                       "control existente citado en las fuentes o con una mitigación aceptada."}]},
         {"tipo": "subseccion", "titulo": "3.1 Escalas de puntuación"},
         _escalas(),
         {"tipo": "tabla-fmea", "titulo": TITULO_FMEA,
-         "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P y D representan severidad, probabilidad y detectabilidad en estado inicial. "
+         "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P y D representan severidad, probabilidad y detectabilidad en estado inicial (sin controles). "
                   "RR es el riesgo residual tras los controles citados y las mitigaciones aceptadas; la línea «P res. · D res.» bajo el RR muestra la "
                   "probabilidad y la detectabilidad residuales.",
          "filas": _filas_fmea(modulos, ids, paquete, urs), "notaInferior": NOTA_SEVERIDAD}]

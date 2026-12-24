@@ -23,8 +23,8 @@ CONTROL = "El sistema registra cada muestra con su codigo unico"
 
 
 def guion_completo():
-    r1 = _riesgo(["URS-001"], PELIGRO_1, S=4, P=3, D=2)
-    r1.update(control=CONTROL, origenes=[{"tipo": "frs", "ref": "FRS-001"}], Pres=2, respaldo_residual="control")
+    r1 = _riesgo(["URS-001"], PELIGRO_1, S=4, P=3, D=3)
+    r1.update(control=CONTROL, origenes=[{"tipo": "frs", "ref": "FRS-001"}], Dres=2, respaldo_residual="control")        # solo registra: baja D, no P
     r2 = _riesgo(["URS-002"], PELIGRO_2, S=3, P=2, D=3)
     r2.update(mitigacion=MITIGACION, Dres=2, respaldo_residual="mitigacion")
     return [{"riesgos": [r1, r2], "exclusiones": []},
@@ -91,7 +91,7 @@ def test_trabajo_completo_simulado(srv):
     por_urs = {f["urs"]: f for f in fmea}
     for f in fmea:
         assert f["RR"] == f["S"] * f["Pres"] * f["Dres"] and f["Pres"] <= f["P"] and f["Dres"] <= f["D"] and f["RR"] >= f["S"]
-    assert por_urs["URS-001"]["Pres"] == 2 and "(fuente:" in por_urs["URS-001"]["control"]        # control citado: el residual baja
+    assert (por_urs["URS-001"]["Pres"], por_urs["URS-001"]["Dres"]) == (3, 2) and "(fuente:" in por_urs["URS-001"]["control"]        # control citado: el residual baja
     assert por_urs["URS-002"]["Dres"] == 2 and MITIGACION in json.dumps(por_urs["URS-002"], ensure_ascii=False)   # mitigacion aceptada
     assert por_urs["URS-003"]["S"] == 5 and por_urs["URS-003"]["RR"] == 5 * por_urs["URS-003"]["P"] * por_urs["URS-003"]["D"]    # sin control ni mitigacion: no baja
     pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=IRA").json()
@@ -163,8 +163,11 @@ def test_control_sin_ninguna_fuente_no_baja_el_residual(srv_sin_origen):
     fila = next(f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "riesgo" and f["campos"]["urs"] == ["URS-001"])
     assert fila["campos"]["control"] == "" and fila["origenes"] == []                      # el control sin fuente no se escribe como existente
     assert fila["calculado"]["respaldo"] == "ninguno" and fila["calculado"]["RR"] == fila["calculado"]["RI"]
-    filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)
-    assert guardar(s, pid, tid, len(filas)).status_code == 200
+    filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)         # la persona confirma la deteccion residual 2 que venia propuesta
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 422, r.text                                    # sin control ni mitigacion no baja, y se dice
+    assert [h["codigo"] for h in r.json()["hallazgos"]] == ["residual_sin_control"] * 2        # el control sin fuente y la mitigacion rechazada
+    assert guardar(s, pid, tid, len(filas), corregir=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]).status_code == 200
     f1 = next(f for f in filas_fmea(s, pid) if f["urs"] == "URS-001")
     assert f1["control"] == "" and f1["RR"] == f1["S"] * f1["P"] * f1["D"]
 

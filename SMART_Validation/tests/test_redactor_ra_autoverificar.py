@@ -19,6 +19,7 @@ from agentes import redactor_ra_calculo as ca, redactor_ra_pisos as pisos  # noq
 
 PERFIL = types.SimpleNamespace(autoverificacion=rav.DECLARACION, verificacion=None, agente="redactor_ra", tipo="RA")
 _RE_A = re.compile(r"[A-Za-z0-9 ×=.,/\-]{1,40}")
+CONTROL_COMPLETO = "Valida cada alta y avisa el error en el momento"
 URS_ALARMA = _fila_urs("URS-005", "MAN §1 (pág. 1)", "emitir una alarma cuando la temperatura de la cámara sale de rango", "M", "ALTO")
 
 
@@ -41,6 +42,7 @@ def items_base():
     items = trd.escenario() + [trd.riesgo("f5", ("URS-NF-002",), "Desempeño", 2, 1, 1, 1, 1, tanda="T04", orden=1,
                                           texto="Consulta que supera el tiempo de respuesta definido")]
     items[0]["campos"]["gap"] = "GAP-001"
+    items[0]["campos"]["control"] = CONTROL_COMPLETO          # baja P y D a 1: tiene que impedir y avisar en el momento
     return items
 
 
@@ -192,7 +194,7 @@ def test_urs_validos_no_disparan():
 
 def _escenario_alarma(S=3):
     d = docs(extra=[URS_ALARMA])
-    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", S, 2, 2, 1, 1, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara")]
+    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", S, 2, 2, 2, 2, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara")]
     return d, items
 
 
@@ -308,13 +310,13 @@ def test_control_escrito_sin_una_fuente_que_existe_dispara_y_se_quita_con_el_res
     assert h2 == [] and fx2 == {}                                              # sin bucle
 
 
-def test_con_una_mitigacion_aceptada_solo_se_quita_el_control():
+def test_con_una_mitigacion_aceptada_se_quita_el_control_y_la_deteccion_queda_en_2():
     items = _control_sin_origen_valido("Doble revisión de cada alta")
     h, fx = hall(items)
     k = ("control_sin_fuente", "RA-001")
-    assert k in claves(h) and fx[k]["aplicar"] == [("item", "f1", "control", "")]
+    assert k in claves(h) and fx[k]["aplicar"] == [("item", "f1", "control", ""), ("item", "f1", "Dres", 2)]
     corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
-    assert "control_sin_fuente" not in codigos(hall(corregido)[0])
+    assert hall(corregido) == ([], {})
 
 
 def test_control_con_fuente_no_dispara_ni_se_puede_quitar_por_un_paso():
@@ -332,52 +334,86 @@ def test_fila_con_control_sin_la_fuente_escrita_dispara_sin_correccion():
     assert ("control_sin_fuente", "RA-001") in claves(h) and ("control_sin_fuente", "RA-001") not in fx
 
 
-# ── 6. deteccion_sin_control y residual_sin_control ──────────────────────────
+# ── 6. el inicial es sin controles; el residual corresponde a lo que hay ─────
 
-def _d1_sin_control():
+def _con_f1(control=CONTROL_COMPLETO, citado=True, confirmado=None, **valores):
     items = items_base()
     it = item(items, "f1")
-    it["campos"].update({"control": "", "D_propuesta": 1, "Pres_propuesta": 3, "Dres_propuesta": 1})
-    it["origenes"] = []
+    it["campos"]["control"] = control
+    it["campos"].update({k + "_propuesta": v for k, v in valores.items()})
+    if not citado:
+        it["origenes"] = []
+    if confirmado is not None:
+        it["confirmado"] = confirmado
     return items
 
 
-def test_deteccion_1_sin_control_dispara_y_la_correccion_la_sube_a_2():
-    items = _d1_sin_control()
+def _corrige(items, codigo, a, pasos):
     h, fx = hall(items)
-    k = ("deteccion_sin_control", "RA-001")
-    assert claves(h) == {k} and fx[k] == {"a": "D = 2", "aplicar": [("item", "f1", "D", 2)]}
+    k = (codigo, "RA-001")
+    assert claves(h) == {k} and fx[k] == {"a": a, "aplicar": [("item", "f1", c, v) for c, v in pasos]}, (h, fx)
     corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
-    h2, fx2 = hall(corregido)
-    assert h2 == [] and fx2 == {}
-    assert rav.corregir_item(item(corregido, "f1"), "D", 2, pq(docs())) is False
+    assert hall(corregido) == ([], {})                                          # sin bucle
+    for c, v in pasos:
+        assert rav.corregir_item(item(corregido, "f1"), c, v, pq(docs())) is False
 
 
-def test_deteccion_1_con_control_citado_no_dispara():
-    assert "deteccion_sin_control" not in codigos(hall()[0])                   # f5 tiene D = 1 con control citado
+@pytest.mark.parametrize("valores", [dict(P=1, D=2, Pres=1, Dres=2), dict(P=2, D=1, Pres=2, Dres=1), dict(P=1, D=1, Pres=1, Dres=1)])
+def test_el_inicial_1_sin_control_no_es_hallazgo(valores):
+    assert hall(_con_f1("", False, **valores)) == ([], {})
 
 
-def _p1_sin_control():
+def test_dres_elegido_menor_que_d_sin_control_es_hallazgo_visible_con_correccion():
+    items = _con_f1("", False, confirmado={"S": 3, "P": 3, "D": 2, "Pres": 3, "Dres": 1})
+    assert fila(armado(items, pq(docs()))["documento"], "RA-001")["Dres"] == 2          # el calculo no lo baja
+    _corrige(items, "residual_sin_control", "D = 2", [("Dres", 2)])
+
+
+def test_pres_elegido_menor_que_p_sin_control_es_hallazgo_visible_con_correccion():
+    items = _con_f1("", False, confirmado={"S": 3, "P": 3, "D": 2, "Pres": 1, "Dres": 2})
+    _corrige(items, "residual_sin_control", "P = 3", [("Pres", 3)])
+
+
+def test_con_mitigacion_aceptada_y_sin_control_la_deteccion_1_se_dice():
     items = items_base()
-    it = item(items, "f1")
-    it["campos"].update({"control": "", "P_propuesta": 1, "D_propuesta": 2, "Pres_propuesta": 1, "Dres_propuesta": 2})
-    it["origenes"] = []
-    return items
-
-
-def test_probabilidad_1_sin_control_dispara_y_la_correccion_la_sube_a_2():
-    items = _p1_sin_control()
+    item(items, "f2")["confirmado"] = {"mitigacion": "aceptada", "Dres": 1}
     h, fx = hall(items)
-    k = ("probabilidad_sin_control", "RA-001")
-    assert claves(h) == {k} and fx[k] == {"a": "P = 2", "aplicar": [("item", "f1", "P", 2)]}
-    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
-    h2, fx2 = hall(corregido)
-    assert h2 == [] and fx2 == {}
-    assert rav.corregir_item(item(corregido, "f1"), "P", 2, pq(docs())) is False
+    k = ("residual_no_corresponde_al_control", "RA-002")
+    assert claves(h) == {k} and fx[k] == {"a": "D = 2", "aplicar": [("item", "f2", "Dres", 2)]}
+    assert hall(av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)) == ([], {})
 
 
-def test_probabilidad_1_con_control_citado_no_dispara():
-    assert "probabilidad_sin_control" not in codigos(hall()[0])                # f5 tiene P = 1 con control citado
+def test_control_solo_detectivo_no_baja_la_probabilidad():
+    items = _con_f1("Revisa cada alta", P=3, D=3, Pres=1, Dres=2)
+    _corrige(items, "residual_no_corresponde_al_control", "P = 3", [("Pres", 3)])
+
+
+def test_control_solo_preventivo_no_baja_la_deteccion():
+    items = _con_f1("Valida cada alta", P=3, D=3, Pres=1, Dres=2)
+    _corrige(items, "residual_no_corresponde_al_control", "D = 3", [("Dres", 3)])
+
+
+def test_revision_hecha_por_personas_no_llega_a_deteccion_1():
+    items = _con_f1("Revisa cada alta", P=3, D=3, Pres=3, Dres=1)
+    _corrige(items, "residual_no_corresponde_al_control", "D = 2", [("Dres", 2)])
+
+
+def test_verbo_desconocido_no_baja_ninguna():
+    items = _con_f1("Asiste cada alta", P=3, D=3, Pres=2, Dres=2)
+    _corrige(items, "residual_no_corresponde_al_control", "P = 3, D = 3", [("Pres", 3), ("Dres", 3)])
+
+
+def test_control_con_los_dos_tipos_baja_las_dos():
+    assert hall(_con_f1(CONTROL_COMPLETO, P=3, D=3, Pres=1, Dres=1)) == ([], {})
+
+
+def test_con_mitigacion_aceptada_y_control_la_correspondencia_no_quita_la_baja_pero_1_exige_aviso_automatico():
+    base = {"S": 3, "P": 3, "D": 3, "Pres": 1, "Dres": 2, "mitigacion": "aceptada"}
+    items = _con_f1("Revisa cada alta", confirmado=base)
+    item(items, "f1")["campos"]["mitigacion"] = "Doble revisión de cada alta"
+    assert hall(items) == ([], {})
+    item(items, "f1")["confirmado"] = {**base, "Dres": 1}
+    _corrige(items, "residual_no_corresponde_al_control", "D = 2", [("Dres", 2)])
 
 
 def _residual_bajado_en_el_documento():
@@ -632,7 +668,7 @@ def test_no_hay_frases_con_numero_sin_declarar():
 
 def test_paso_item_que_baja_residual_se_rechaza():
     p = pq(docs())
-    sin_respaldo = item(_d1_sin_control(), "f1")                               # sin control ni mitigacion
+    sin_respaldo = item(_con_f1("", False, P=3, D=3, Pres=3, Dres=3), "f1")                               # sin control ni mitigacion
     assert rav.corregir_item(sin_respaldo, "Pres", 1, p) is False
     assert rav.corregir_item(sin_respaldo, "Dres", 1, p) is False
     propuesta = item(items_base(), "f1")
@@ -663,7 +699,7 @@ def test_pasos_item_que_no_son_del_perfil_se_rechazan():
 
 
 def test_los_pasos_se_aplican_por_el_perfil_y_lo_rechazado_no_cambia_nada():
-    items = _d1_sin_control()
+    items = _con_f1("", False, P=3, D=3, Pres=3, Dres=3)
     p = pq(docs())
     antes = copy.deepcopy(items)
     salida = av.aplicar_items(items, [("item", "f1", "Pres", 1), ("item", "f1", "S", 1), ("item", "f1", "control", "Algo")], p, PERFIL)
@@ -728,7 +764,8 @@ def test_control_editado_que_la_fuente_no_dice_no_baja_el_residual_y_dispara_con
 
 
 def test_control_editado_que_la_fuente_si_dice_no_dispara():
-    assert hall(_f1_con_control_editado("El sistema registra cada muestra con su código único"))[0] == []
+    h = hall(_f1_con_control_editado("El sistema registra cada muestra con su código único"))[0]
+    assert claves(h) == {("residual_no_corresponde_al_control", "RA-001")}       # respaldado, pero solo registra: no baja P ni llega a D = 1
 
 
 def test_los_terminos_se_miran_sobre_lo_vigente_y_no_solo_sobre_lo_propuesto():
@@ -764,7 +801,7 @@ def test_urs_de_un_tema_con_piso_cerrado_con_una_exclusion_dispara_sin_correccio
 
 def test_urs_con_piso_con_riesgo_o_urs_sin_piso_excluido_no_dispara():
     d = docs(extra=[URS_ALARMA])
-    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", 4, 2, 2, 1, 1, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara"),
+    items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", 4, 2, 2, 2, 2, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara"),
                             trd.exclusion("f7", ("URS-005",), grupo="Accesos")]           # tambien lo cubre un riesgo: no queda sin riesgo
     assert hall(items, d=d)[0] == []
     items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]

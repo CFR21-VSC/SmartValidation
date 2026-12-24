@@ -35,8 +35,8 @@ Este es el principio rector de FMEA conforme ICH Q9 R1 e ISO 31000:
 - **D (Detectabilidad)**: puede reducirse con controles detectivos (alertas, audit trail, validaciones automáticas, monitoreo).
 
 **Cálculo:**
-- `RI (Riesgo Inicial) = S × P × D` (con S, P, D iniciales sin mitigar)
-- `RR (Riesgo Residual) = S × P_post × D_post` (S sigue igual, P y D bajan tras mitigación)
+- `RI (Riesgo Inicial) = S × P × D`: el riesgo **sin controles**, es decir qué pasaría si el sistema y el proceso no tuvieran ninguno
+- `RR (Riesgo Residual) = S × P_post × D_post`: el riesgo **con los controles existentes** descritos en una fuente (más las mitigaciones aceptadas). S sigue igual; P baja solo con un control preventivo y D solo con uno detectivo (D = 1 solo con aviso automático)
 
 **Regla de validación obligatoria del skill:**
 - Antes de generar `RR`, **verificar siempre que `RR / S` sea un entero ≥ 1** (es decir, RR es múltiplo de S).
@@ -126,7 +126,7 @@ Texto en 2 párrafos. Mencionar SIEMPRE:
 Tres sub-secciones:
 
 **3.1 Enfoque** (`tipo: "subseccion"`):
-Texto explicando: para cada función → identificar modos de fallo → evaluar SPD inicial → definir controles → recalcular RR.
+Texto explicando: para cada función → identificar modos de fallo → evaluar SPD inicial (sin controles) → identificar los controles existentes → calcular RR con ellos.
 
 **3.2 Escalas de Puntuación** (`tipo: "escalas-fmea"`):
 
@@ -170,7 +170,7 @@ Las escalas estándar son las de `_escala-de-riesgo.md` (escala v2; los rangos d
 {
   "tipo": "tabla-fmea",
   "titulo": "MATRIZ DE RIESGOS FMEA",
-  "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P, D representan Severidad, Probabilidad y Detectabilidad en estado inicial. RI = Riesgo Inicial (S × P × D). RR = Riesgo Residual tras aplicar controles.",
+  "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P, D representan Severidad, Probabilidad y Detectabilidad en estado inicial (sin controles). RI = Riesgo Inicial (S × P × D). RR = Riesgo Residual con los controles existentes.",
   "filas": [
     { "subheader": "MÓDULO A — <Nombre del módulo> (URS-XXX a URS-YYY)" },
     {

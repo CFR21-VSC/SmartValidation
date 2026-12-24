@@ -66,8 +66,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   urs_sin_riesgo: 'un requisito en alcance sin riesgo ni exclusión con motivo', exclusion_con_piso: 'un requisito de un tema crítico que quedó sin riesgo', brecha_sin_riesgo: 'una brecha del HLRA o un punto abierto del URS que ningún riesgo trata', riesgo_urs_invalido: 'un riesgo que cita un requisito inexistente, fuera de alcance o de otra tanda',
   severidad_bajo_piso: 'una severidad por debajo del piso fijado para este tipo de función', severidad_contradice_hlra: 'una severidad que contradice el nivel de riesgo del HLRA',
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
-  probabilidad_sin_control: 'una probabilidad 1 sin un control existente citado',
-  deteccion_sin_control: 'una detectabilidad 1 sin un control existente citado', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
+  residual_no_corresponde_al_control: 'un riesgo residual que baja más de lo que permite su control o su mitigación', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
   rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',
   fuente_ausente: 'un riesgo o una exclusión sin fuente', total_riesgos: 'una cantidad de riesgos que no coincide con lo aceptado',
@@ -538,6 +537,11 @@ export function calculoDeFila(fila) {
   const nivel = (v) => (typeof v === 'string' && Object.hasOwn(NIVELES, v) ? NIVELES[v] : null);
   return { ri: n(c.RI), nivel: nivel(c.nivel), rr: n(c.RR), nivelResidual: nivel(c.nivel_residual), Pres: n(c.Pres), Dres: n(c.Dres), piso: pisoDeFila(fila),
     respaldo: typeof c.respaldo === 'string' && /^[a-z_]{1,30}$/.test(c.respaldo) ? c.respaldo : null };
+}
+
+// [[rótulo, índice, nivel]] de lo que se muestra: el inicial no cuenta controles y el residual con los que ya existen.
+export function paresDeRiesgo(calc) {
+  return [['Riesgo inicial (sin controles)', calc.ri, calc.nivel], ['Riesgo residual (con los controles existentes)', calc.rr, calc.nivelResidual]].filter((x) => x[1] !== null);
 }
 
 // [{nombre, rotulo, tipo, opciones, valor, confirmado: bool, propuesto}] de los campos que se piden a esta fila (según su clase).
