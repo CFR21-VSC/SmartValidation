@@ -80,12 +80,29 @@ def test_peligro_y_grupo_tambien_cuentan():
     assert pi.piso_de(_item(["URS-001"], grupo="Farmacovigilancia"), p)["tema"] == "farmacovigilancia"
 
 
+def test_un_fallo_interno_sube_y_none_es_solo_ningun_piso(monkeypatch):
+    """Un piso regulatorio no puede fallar en silencio: la excepcion sube (la autoverificacion la convierte en `autoverificacion_fallo`)."""
+    import pytest
+    p = _p("registrar los eventos adversos informados por los pacientes")
+
+    def roto():
+        raise RuntimeError("reglas ilegibles")
+    monkeypatch.setattr(pi, "cargar", roto)
+    with pytest.raises(RuntimeError):
+        pi.piso_desde_textos(["eventos adversos"])
+    with pytest.raises(RuntimeError):
+        pi.piso_de(_item(["URS-001"]), p)
+    monkeypatch.undo()
+    with pytest.raises(Exception):
+        pi.piso_de(None, None)           # una entrada ilegible tampoco da «sin piso»
+    assert pi.piso_de(_item(["URS-001"], peligro="falla del registro", grupo="G"), _p("registrar cada muestra")) is None
+
+
 def test_sin_tema_none():
     p = _p("registrar cada muestra con su código único")
     assert pi.piso_de(_item(["URS-001"]), p) is None
     assert pi.piso_de(_item([]), p) is None
     assert pi.piso_de({}, p) is None
-    assert pi.piso_de(None, None) is None
     assert pi.piso_desde_textos([]) is None
     assert pi.piso_desde_textos([None, 5]) is None
 

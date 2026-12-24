@@ -2,7 +2,8 @@
 
 El piso se calcula del texto de los URS que el riesgo traza + el grupo + el peligro, nunca solo del peligro editable; la autoverificacion lo
 recalcula con `piso_desde_textos` sobre el URS guardado. El codigo nunca sube a 5 (impacto directo en el paciente): el piso tope es 4.
-Funciones puras; un fallo devuelve None (sin piso), nunca tira. Ningun texto sale de este modulo.
+Funciones puras. None significa solo «ningun piso aplica»: un fallo interno (reglas ilegibles, entrada rota) sube como excepcion, para que
+la autoverificacion lo informe y no deje pasar un riesgo sin piso en silencio. Ningun texto sale de este modulo.
 """
 import functools
 import json
@@ -31,30 +32,24 @@ def _grupo_ok(texto: str, grupo) -> bool:
 
 def piso_desde_textos(textos) -> "dict | None":
     """{"piso", "tema"} del tema de mayor piso que aplica al conjunto de textos (en empate, el primero del archivo); None si ninguno."""
-    try:
-        texto = fu._norm(" ".join(t for t in (textos or []) if isinstance(t, str)))
-        if not texto:
-            return None
-        mejor = None
-        for tema, regla in (cargar().get("temas") or {}).items():
-            grupos = regla.get("grupos") or []
-            if grupos and all(_grupo_ok(texto, g) for g in grupos):
-                piso = min(int(regla["piso"]), PISO_MAX)
-                if mejor is None or piso > mejor["piso"]:
-                    mejor = {"piso": piso, "tema": tema}
-        return mejor
-    except Exception:      # noqa: BLE001
+    texto = fu._norm(" ".join(t for t in (textos or []) if isinstance(t, str)))
+    if not texto:
         return None
+    mejor = None
+    for tema, regla in (cargar().get("temas") or {}).items():
+        grupos = regla.get("grupos") or []
+        if grupos and all(_grupo_ok(texto, g) for g in grupos):
+            piso = min(int(regla["piso"]), PISO_MAX)
+            if mejor is None or piso > mejor["piso"]:
+                mejor = {"piso": piso, "tema": tema}
+    return mejor
 
 
 def piso_de(item, paquete) -> "dict | None":
     """El piso de un riesgo: texto de los URS que traza + su grupo + su peligro (`item["texto"]`)."""
-    try:
-        ids = {u for u in ((item.get("campos") or {}).get("urs") or []) if isinstance(u, str)}
-        urs = [r.get("texto") for r in ((paquete.get("urs") or {}).get("requisitos") or []) if r.get("id") in ids]
-        return piso_desde_textos(urs + [item.get("grupo"), item.get("texto")])
-    except Exception:      # noqa: BLE001
-        return None
+    ids = {u for u in ((item.get("campos") or {}).get("urs") or []) if isinstance(u, str)}
+    urs = [r.get("texto") for r in ((paquete.get("urs") or {}).get("requisitos") or []) if r.get("id") in ids]
+    return piso_desde_textos(urs + [item.get("grupo"), item.get("texto")])
 
 
 def con_piso(S, piso) -> int:

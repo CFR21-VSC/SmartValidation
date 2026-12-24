@@ -10,12 +10,13 @@ from . import redactor_frs_documento as fdoc, redactor_frs_fuentes as ff, redact
 from . import redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "urs_sin_dato", "categoria_sin_decidir", "categoria_fuera_de_matriz",
-             "gamp_distinto_del_urs", "frs_faltante_gamp", "frs_ambiguo", "ra_existente")                      # bloquean
+             "gamp_distinto_del_urs", "frs_faltante_gamp", "frs_sin_requisitos", "frs_ambiguo", "ra_existente")                      # bloquean
 AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir", "urs_repetidos",
-          "frs_cita_urs_inexistente", "proceso_citado_no_incluible")                                          # solo informan
+          "frs_cita_urs_inexistente", "proceso_citado_no_incluible", "hlra_nivel_ilegible")                                          # solo informan
 MAX_IDS_DETALLE = ff.MAX_IDS_DETALLE
 GAMP_CON_FRS = ff.GAMP_CON_FRS
 MENSAJE_FRS_FALTANTE_GAMP = "En GAMP 4 y 5 el RA se redacta después del FRS: guardá el FRS del proyecto primero."
+MENSAJE_FRS_SIN_REQUISITOS = "El FRS guardado no tiene requisitos legibles: revisá el FRS del proyecto antes de redactar el RA."
 
 
 def _ambiguo(docs_motor: dict, tipo: str) -> bool:
@@ -30,15 +31,17 @@ def _frs_del_paquete(doc) -> dict:
                                            for r in lectura["requisitos"]]}
 
 
-def _hlra_del_paquete(hlra) -> dict:
+def _hlra_del_paquete(hlra) -> tuple:
+    """(paquete del HLRA, nivel_ilegible). Un fallo al leer el nivel no se traga: sale como aviso de codigo cerrado."""
     if hlra is None:
-        return {"existe": False, "funciones": [], "gaps": [], "nivel": None}
+        return {"existe": False, "funciones": [], "gaps": [], "nivel": None}, False
     leido = fu.hlra_de_documento(hlra)
+    ilegible = False
     try:
         nivel = base_av.riesgo().leer_hlra(hlra).get("nivel")
-    except Exception:
-        nivel = None
-    return {"existe": True, "funciones": leido["funciones"], "gaps": leido["gaps"], "nivel": nivel if isinstance(nivel, str) else None}
+    except Exception:      # noqa: BLE001
+        nivel, ilegible = None, True
+    return {"existe": True, "funciones": leido["funciones"], "gaps": leido["gaps"], "nivel": nivel if isinstance(nivel, str) else None}, ilegible
 
 
 def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
@@ -75,13 +78,18 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     if isinstance(docs_motor.get("RA"), dict):
         faltantes.append("ra_existente")        # en esta version un proyecto con RA no lo vuelve a redactar
     frs = _frs_del_paquete(frs_doc) if frs_doc is not None else {"existe": False, "requisitos": []}
+    if gamp in GAMP_CON_FRS and frs["existe"] and not frs["requisitos"] and "frs_ambiguo" not in faltantes:
+        faltantes.append("frs_sin_requisitos")      # un FRS guardado que no se puede leer no habilita el RA: no se sigue sin requisitos
     if urs is not None and frs["existe"]:
         conocidos = set(urs["fuera_de_alcance"]) | set(urs["sin_dato"]) | set(fu_urs.ids_en_alcance(urs))
         if any(u not in conocidos for r in frs["requisitos"] for u in r["urs"]):
             avisos.append("frs_cita_urs_inexistente")
     hlra = docs_motor.get("HLRA") if isinstance(docs_motor.get("HLRA"), dict) else None
+    hlra_paquete, nivel_ilegible = _hlra_del_paquete(hlra)
     if hlra is None:
         avisos.append("hlra_faltante")
+    elif nivel_ilegible:
+        avisos.append("hlra_nivel_ilegible")
     crudos = fu.items_por_documento(db, project_id)
     documentos = []
     for d in crudos:
@@ -116,7 +124,7 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
                "version": fh._ficha_valor(datos_ficha, "identificacion", "version_sistema"),
                "proveedor": fh._ficha_valor(datos_ficha, "proveedor", "razon_social"),
                "codigo": "RA-" + ff.codigo_de(urs["codigo"], project_id)[len("FRS-"):]}
-    paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "frs": frs, "hlra": _hlra_del_paquete(hlra), "documentos": documentos,
+    paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "frs": frs, "hlra": hlra_paquete, "documentos": documentos,
                "mapa": mapa or {"pasos": []}, "ficha": ficha, "sin_decidir": sin_decidir}
     if multi is not None:
         paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})

@@ -55,6 +55,41 @@ def test_gamp3_sin_frs_redacta():
     assert r["paquete"]["frs"] == {"existe": False, "requisitos": []}
 
 
+def test_frs_guardado_sin_requisitos_legibles_frena_en_gamp_4_y_5():
+    for gamp in ("GAMP 4", "GAMP 5"):
+        m = mundo_ra_ok()
+        m.categoria(gamp)
+        d = docs_ra_ok()
+        d["URS"]["document"]["gampCategory"] = gamp
+        d["FRS"] = {"docType": "FRS", "document": {"gampCategory": gamp}, "secciones": []}
+        _solo(reunir(m, d), "frs_sin_requisitos")
+    assert "frs_sin_requisitos" in rf.FALTANTES and "frs" in rf.MENSAJE_FRS_SIN_REQUISITOS.lower()
+
+
+def test_frs_sin_requisitos_en_gamp3_no_frena():
+    m = mundo_ra_ok()
+    m.categoria("GAMP 3")
+    d = docs_ra_ok()
+    d["URS"]["document"]["gampCategory"] = "GAMP 3"
+    d["FRS"] = {"docType": "FRS", "document": {}, "secciones": []}
+    assert reunir(m, d)["ok"] is True
+
+
+def test_nivel_del_hlra_ilegible_avisa_con_codigo_cerrado(monkeypatch):
+    d = docs_ra_ok()
+    d["HLRA"] = hlra_doc()
+
+    def roto(_doc):
+        raise RuntimeError("TEXTO LIBRE SECRETO")
+    monkeypatch.setattr(rf.base_av.riesgo(), "leer_hlra", roto)
+    r = reunir(mundo_ra_ok(), d)
+    assert r["ok"] is True and "hlra_nivel_ilegible" in r["avisos"] and "hlra_nivel_ilegible" in rf.AVISOS
+    assert r["paquete"]["hlra"]["existe"] is True and r["paquete"]["hlra"]["nivel"] is None
+    assert "SECRETO" not in json.dumps({k: r[k] for k in ("faltantes", "avisos", "detalle")})
+    monkeypatch.undo()
+    assert "hlra_nivel_ilegible" not in reunir(mundo_ra_ok(), d)["avisos"]
+
+
 def test_ra_existente_frena():
     d = docs_ra_ok()
     d["RA"] = {"docType": "RA", "secciones": []}
