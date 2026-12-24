@@ -1,0 +1,115 @@
+// Prueba (Node puro) de la lógica de la pantalla de revisión del RA. Sin DOM.
+const path = require('path');
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const { pathToFileURL } = require('url');
+
+const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
+
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_redra_'));
+  fs.writeFileSync(path.join(tmp, 'redactar-logica.mjs'), fs.readFileSync(path.join(UI, 'redactar-logica.js'), 'utf8'));
+  const L = await import(pathToFileURL(path.join(tmp, 'redactar-logica.mjs')).href);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  let fallos = 0;
+  const caso = (n, fn) => { try { fn(); console.log('OK   ' + n); } catch (e) { console.log('FALLA ' + n + ': ' + e.message); fallos++; } };
+
+  const ent = (nombre, minimo, maximo) => ({ nombre, rotulo: nombre, tipo: 'entero', opciones: [], minimo, maximo, clases: ['riesgo'], exige_campo: '' });
+  const CAMPOS = [ent('S', 1, 5), ent('P', 1, 3), ent('D', 1, 3), ent('Pres', 1, 3), ent('Dres', 1, 3),
+    { nombre: 'mitigacion', rotulo: 'Mitigación propuesta', tipo: 'opcion', opciones: ['aceptada', 'rechazada'], clases: ['riesgo'], exige_campo: 'mitigacion' }];
+  const riesgo = (extra) => ({ id: 'r1', clase: 'riesgo', estado: 'propuesto', campos: { urs: ['URS-001'], control: 'c', mitigacion: '', S_propuesta: 3, P_propuesta: 2, D_propuesta: 2, Pres_propuesta: 1, Dres_propuesta: 2 }, confirmado: {}, ...extra });
+
+  caso('RA: enteros confirmados se leen', () => {
+    const c = L.controlesDeConfirmacion(CAMPOS, riesgo({ confirmado: { S: 4, P: 2, D: 1, Pres: 1, Dres: 1 } }), 'RA');
+    assert.deepStrictEqual(c.map((x) => x.nombre), ['S', 'P', 'D', 'Pres', 'Dres']);
+    assert.deepStrictEqual(c.map((x) => x.valor), [4, 2, 1, 1, 1]);
+    assert.ok(c.every((x) => x.confirmado));
+  });
+  caso('RA: lo propuesto es entero y no cuenta como confirmado', () => {
+    const c = L.controlesDeConfirmacion(CAMPOS, riesgo(), 'RA');
+    assert.deepStrictEqual(c.map((x) => x.propuesto), [3, 2, 2, 1, 2]);
+    assert.ok(c.every((x) => !x.confirmado));
+    assert.strictEqual(L.valorInicialDeSelector(c[0]), '');
+  });
+  caso('RA: mitigación vacía no pide confirmar', () => {
+    const sin = L.controlesDeConfirmacion(CAMPOS, riesgo(), 'RA').map((x) => x.nombre);
+    assert.ok(!sin.includes('mitigacion'));
+    const con = riesgo({ campos: { ...riesgo().campos, mitigacion: 'Revisar el registro' } });
+    assert.ok(L.controlesDeConfirmacion(CAMPOS, con, 'RA').map((x) => x.nombre).includes('mitigacion'));
+    assert.strictEqual(L.filaPendiente(riesgo({ estado: 'aceptado', confirmado: { S: 3, P: 2, D: 2, Pres: 1, Dres: 2 } }), CAMPOS), false);
+    assert.strictEqual(L.filaPendiente(con, CAMPOS), true);
+    assert.strictEqual(L.filaPendiente({ ...con, estado: 'aceptado', confirmado: { S: 3, P: 2, D: 2, Pres: 1, Dres: 2 } }, CAMPOS), true);
+  });
+  caso('RA: piso visible en la fila y sin opciones por debajo', () => {
+    const f = riesgo({ piso: { piso: 4, tema: 'farmacovigilancia' } });
+    assert.match(L.textoPiso(f), /mínimo 4/); assert.match(L.textoPiso(f), /farmacovigilancia/);
+    assert.strictEqual(L.textoPiso(riesgo()), '');
+    assert.strictEqual(L.textoPiso(riesgo({ piso: { piso: 4, tema: '<img>' } })).includes('<'), false);
+    const S = L.controlesDeConfirmacion(CAMPOS, f, 'RA')[0];
+    assert.deepStrictEqual(L.opcionesDeEntero(S), [4, 5]);
+    assert.deepStrictEqual(L.opcionesDeEntero(L.controlesDeConfirmacion(CAMPOS, riesgo(), 'RA')[0]), [1, 2, 3, 4, 5]);
+  });
+  caso('RA: el cálculo es el que manda el servidor', () => {
+    assert.strictEqual(L.calculoDeFila(riesgo()), null);
+    const c = L.calculoDeFila(riesgo({ calculado: { RI: 12, nivel: 'MEDIO', RR: 6, nivel_residual: 'BAJO', Pres: 1, Dres: 2, respaldo: 'control' } }));
+    assert.strictEqual(c.ri, 12); assert.strictEqual(c.nivel, 'Medio'); assert.strictEqual(c.rr, 6); assert.strictEqual(c.nivelResidual, 'Bajo');
+    assert.strictEqual(L.calculoDeFila(riesgo({ calculado: { RI: null, nivel: null, RR: null, nivel_residual: null } })).ri, null);
+  });
+  caso('RA: confirmar manda enteros y la mitigación solo si existe', () => {
+    const sel = { S: '4', P: '2', D: '2', Pres: '1', Dres: '2', mitigacion: 'aceptada' };
+    const r = L.valoresAConfirmar(CAMPOS, riesgo(), sel);
+    assert.deepStrictEqual(r.valores, { S: 4, P: 2, D: 2, Pres: 1, Dres: 2 });
+    const m = L.valoresAConfirmar(CAMPOS, riesgo({ campos: { ...riesgo().campos, mitigacion: 'x' } }), sel);
+    assert.strictEqual(m.valores.mitigacion, 'aceptada');
+    assert.strictEqual(L.valoresAConfirmar(CAMPOS, riesgo({ campos: { ...riesgo().campos, mitigacion: 'x' } }), { ...sel, mitigacion: '' }).falta, 'Mitigación propuesta');
+    assert.strictEqual(L.valoresAConfirmar(CAMPOS, riesgo(), { ...sel, S: '' }).falta, 'S');
+    assert.strictEqual(L.valoresAConfirmar(CAMPOS, riesgo(), { ...sel, S: '9' }).falta, 'S');
+    assert.strictEqual(L.valoresAConfirmar(CAMPOS, riesgo({ piso: { piso: 4, tema: 'alarmas' } }), { ...sel, S: '3' }).falta, 'S');
+    assert.deepStrictEqual(L.valoresAConfirmar(CAMPOS, { clase: 'exclusion', campos: {} }, {}).valores, {});
+  });
+  const CODIGOS = ['urs_sin_riesgo', 'riesgo_urs_invalido', 'severidad_bajo_piso', 'severidad_contradice_hlra', 'hlra_alto_sin_riesgo_alto', 'control_sin_fuente',
+    'deteccion_sin_control', 'residual_sin_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'rr_calculo', 'aplanamiento', 'id_duplicado', 'id_secuencia',
+    'id_preexistente', 'id_sin_item', 'id_asignado_ausente', 'id_formato', 'fuente_ausente', 'autoverificacion_fallo', 'total_riesgos', 'total_urs', 'total_fuera_de_alcance',
+    'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total'];
+  caso('RA: cada código de la autoverificación tiene texto propio, sin repetir el código', () => {
+    for (const c of CODIGOS) {
+      const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'RA-003' });
+      assert.notStrictEqual(t.split(' (')[0], 'una inconsistencia', c);
+      assert.notStrictEqual(t.split(' (')[0], 'una cifra o dato que no coincide con el recuento real', c);
+      assert.ok(!t.includes('_'), c);
+    }
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'severidad_bajo_piso', donde: 'RA-003' }), /piso/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'urs_sin_riesgo', donde: 'URS-007' }), /URS-007/);
+  });
+  caso('RA: hallazgo con corrección ofrece las dos salidas', () => {
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'rr_calculo', donde: 'RA-001', correccion: { a: 'RR 6' } }] });
+    assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual', 'corregir']);
+    assert.deepStrictEqual(L.listaDeHallazgos(v.hallazgos), [{ codigo: 'rr_calculo', donde: 'RA-001' }]);
+  });
+  caso('RA: hallazgo regulatorio sin corrección ofrece solo guardar igual (y volver)', () => {
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'severidad_bajo_piso', donde: 'RA-002' }] });
+    assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual']);
+    const cerrado = L.hallazgosDeAutoverificacion({ salteable: false, hallazgos: [{ codigo: 'severidad_bajo_piso', donde: 'RA-002' }] });
+    assert.deepStrictEqual(L.salidasDeHallazgo(cerrado.hallazgos[0], cerrado.salteable), ['volver']);
+  });
+  caso('RA: descriptor, clases y avisos', () => {
+    assert.deepStrictEqual(L.unidadDe('RA', 1), 'riesgo'); assert.deepStrictEqual(L.unidadDe('RA', 2), 'riesgos');
+    assert.strictEqual(L.rotuloClase('riesgo'), 'Riesgo'); assert.strictEqual(L.rotuloClase('exclusion'), 'Requisito sin riesgo');
+    const f = L.detalleDeFila('RA', riesgo({ campos: { ...riesgo().campos, fundamento: 'f', mitigacion: 'm' } }));
+    assert.deepStrictEqual(f.map((x) => x.rotulo), ['URS', 'Control existente', 'Mitigación propuesta', 'Fundamento']);
+    assert.deepStrictEqual(L.camposEditablesDe('RA', riesgo()).map((x) => x.clave), ['control', 'mitigacion']);
+    for (const c of ['frs_faltante_gamp', 'frs_sin_requisitos', 'frs_ambiguo', 'ra_existente', 'ra_ambiguo']) assert.ok(L.textoFaltante(c, 'RA').length > 20 && !L.textoFaltante(c, 'RA').includes('_'), c);
+    for (const c of ['frs_cita_urs_inexistente', 'proceso_citado_no_incluible', 'hlra_nivel_ilegible']) assert.ok(L.textoAviso(c, 'RA'), c);
+    assert.match(L.mensajeDeError('falta_confirmar', 'confirmacion', 'RA'), /S, P, D/);
+    for (const t of ['IA', 'revis'].map((x) => x)) for (const c of CODIGOS) assert.ok(!new RegExp('asistencia de ' + t).test(L.textoHallazgoAutoverificacion({ codigo: c, donde: '0' })));
+  });
+  caso('sin innerHTML en redactar.js ni en la lógica', () => {
+    for (const f of ['screens/redactar.js', 'redactar-logica.js']) {
+      const t = fs.readFileSync(path.join(UI, f), 'utf8');
+      assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/, f);
+    }
+  });
+  if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
+  console.log('TODO OK');
+})();

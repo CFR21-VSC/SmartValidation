@@ -43,7 +43,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',
   triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
   gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse',
-  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control del sistema (impedir, bloquear o restringir) que la fuente no dice',
+  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control (del sistema o ya existente) que la fuente no dice',
   actor_sin_fuente: 'un actor (rol o área) que la fuente que cita no nombra',
   cita_incompleta: 'un texto cuyo dato (rol, sigla o cifra) está en otra fuente del proyecto y no en la que cita',
   tarea_de_persona_como_funcion: 'una tarea de una persona o una regla de un procedimiento redactada como función del sistema',
@@ -63,6 +63,16 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   verif_parcial: 'un ítem aceptado con una parte que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura',
+  urs_sin_riesgo: 'un requisito en alcance sin riesgo ni exclusión con motivo', riesgo_urs_invalido: 'un riesgo que cita un requisito inexistente, fuera de alcance o de otra tanda',
+  severidad_bajo_piso: 'una severidad por debajo del piso fijado para este tipo de función', severidad_contradice_hlra: 'una severidad que contradice el nivel de riesgo del HLRA',
+  hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
+  deteccion_sin_control: 'una detectabilidad residual que baja sin un control citado', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
+  residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
+  rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',
+  fuente_ausente: 'un riesgo o una exclusión sin fuente', total_riesgos: 'una cantidad de riesgos que no coincide con lo aceptado',
+  total_urs: 'una cantidad de requisitos que no coincide con el URS', total_fuera_de_alcance: 'una cantidad de requisitos fuera de alcance que no coincide',
+  total_exclusiones: 'una cantidad de exclusiones que no coincide con lo aceptado', ri_alto_total: 'una cantidad de riesgos iniciales altos que no coincide',
+  rr_pendientes_total: 'una cantidad de riesgos residuales pendientes que no coincide',
   hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 export function textoHallazgoAutoverificacion(h) {
@@ -264,11 +274,34 @@ export const DOCUMENTOS = {
     }
   }
 };
+// El RA: la persona confirma S, P, D y los residuales de cada riesgo (enteros acotados) y la mitigación si el riesgo la trae. Los niveles y los pisos los calcula el servidor.
+DOCUMENTOS.RA = {
+  unidad: ['riesgo', 'riesgos'], confirmacion: 'Falta confirmar S, P, D y los residuales del riesgo.',
+  propuestos: { S: ['S_propuesta'], P: ['P_propuesta'], D: ['D_propuesta'], Pres: ['Pres_propuesta'], Dres: ['Dres_propuesta'] },
+  detalle: {
+    riesgo: [['URS', 'urs'], ['Control existente', 'control'], ['Mitigación propuesta', 'mitigacion'], ['Fundamento', 'fundamento']],
+    exclusion: [['URS', 'urs']]
+  },
+  editables: { riesgo: [['control', 'Control existente'], ['mitigacion', 'Mitigación propuesta']] },
+  requisitos: [
+    ['urs', 'URS guardado del proyecto', ['urs_faltante', 'urs_ambiguo', 'urs_sin_requisitos', 'urs_sin_dato'], 'documentos'],
+    ['gamp', 'Categoría GAMP decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz', 'gamp_distinto_del_urs'], 'ficha'],
+    ['frs', 'FRS guardado del proyecto (GAMP 4 y 5)', ['frs_faltante_gamp', 'frs_sin_requisitos', 'frs_ambiguo'], 'documentos'],
+    ['sin_ra', 'El proyecto todavía no tiene RA', ['ra_existente'], 'documentos']
+  ],
+  avisos: {
+    hlra_nivel_ilegible: 'No se pudo leer el nivel de riesgo del HLRA: los riesgos se redactan sin compararlos con él.',
+    frs_cita_urs_inexistente: 'El FRS cita requisitos que no están en el URS: se ignoran esas citas.',
+    proceso_citado_no_incluible: 'Hay procesos citados que no entran en este RA.',
+    urs_repetidos: 'El URS tiene ids repetidos: se usa la primera aparición de cada uno.',
+    ficha_vacia: 'La ficha del sistema está casi vacía: los riesgos van a tener menos detalle.'
+  }
+};
 export const descriptorDe = (tipo) => ({ ...DEFECTO, ...(Object.hasOwn(DOCUMENTOS, tipo) ? DOCUMENTOS[tipo] : {}) });
 export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
-  funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha',
+  funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha', riesgo: 'Riesgo', exclusion: 'Requisito sin riesgo',
   alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
@@ -357,7 +390,12 @@ const FALTANTES = {
   frs_no_aplica_gamp: 'El FRS no aplica para GAMP 3.',
   gamp_distinto_del_urs: 'El URS guardado declara otra categoría GAMP que la del proyecto. Actualizá el URS o la categoría.',
   hlra_no_aplica: 'El HLRA del proyecto dice que el FRS no aplica.',
-  frs_existente: 'El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.'
+  frs_existente: 'El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.',
+  ra_ambiguo: 'El proyecto tiene más de un RA: no se puede elegir cuál usar.',
+  frs_faltante_gamp: 'Falta el FRS del proyecto: para GAMP 4 y 5 el RA parte de los requisitos funcionales. Se carga en «Documentos» o se redacta primero.',
+  frs_sin_requisitos: 'El FRS del proyecto no tiene ningún requisito que se pueda leer.',
+  frs_ambiguo: 'El proyecto tiene más de un FRS: no se puede elegir cuál usar.',
+  ra_existente: 'El proyecto ya tiene un RA: en esta versión no se vuelve a redactar.'
 };
 const RE_ID_URS = /^URS(?:-NF)?-\d{3,4}$/;
 // Los ids de requisitos que el servidor nombra en `detalle` (solo ids con forma de URS: nunca texto libre), de a lo sumo 20.
@@ -446,6 +484,7 @@ export function modoSegun(pre) {
 const ROTULO_OPCION = {
   tipo: { M: 'Obligatorio (M)', D: 'Deseable (D)' },
   criticidad: { CRITICO: 'Crítica', ALTO: 'Alta', MEDIO: 'Media' },
+  mitigacion: { aceptada: 'Aceptada', rechazada: 'Rechazada' },
   severidad: { menor: 'Menor', mayor: 'Mayor', critico: 'Crítica', info: 'Informativa' }
 };
 export function rotuloOpcion(nombre, valor) {
@@ -453,35 +492,86 @@ export function rotuloOpcion(nombre, valor) {
 }
 
 const igual = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const esEntero = (v) => typeof v === 'number' && Number.isInteger(v);
 function confirmadoDe(fila, nombre) {
   const c = fila && fila.confirmado && typeof fila.confirmado === 'object' ? fila.confirmado : {};
-  if (typeof c[nombre] === 'string') return c[nombre];
+  if (typeof c[nombre] === 'string' || esEntero(c[nombre])) return c[nombre];
   const plano = fila ? fila[nombre + '_confirmado'] ?? fila[nombre + '_confirmada'] : null;
   return typeof plano === 'string' ? plano : null;
 }
-// Lo que propuso el agente para ese campo, llevado a una de las opciones (la propuesta puede venir en minúscula).
+// Lo que propuso el agente para ese campo, llevado a una de las opciones (la propuesta puede venir en minúscula) o, en un entero, a un valor del rango.
 export function propuestoDe(tipo, fila, campo) {
   const claves = descriptorDe(tipo).propuestos[campo.nombre] || [campo.nombre + '_propuesto', campo.nombre + '_propuesta'];
   const campos = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
   for (const k of claves) {
     const v = campos[k] ?? (fila ? fila[k] : undefined);
+    if (campo.tipo === 'entero') {
+      if (esEntero(v) && (!esEntero(campo.minimo) || v >= campo.minimo) && (!esEntero(campo.maximo) || v <= campo.maximo)) return v;
+      continue;
+    }
     const op = typeof v === 'string' ? (campo.opciones || []).find((o) => igual(o, v)) : undefined;
     if (op !== undefined) return op;
   }
   return null;
 }
-export const seExigeA = (campo, clase) => !Array.isArray(campo.clases) || !campo.clases.length || campo.clases.includes(clase);
+// `campos` son los datos vigentes de la fila: un campo con `exige_campo` solo se pide si ese dato tiene texto.
+export const seExigeA = (campo, clase, campos) => (!Array.isArray(campo.clases) || !campo.clases.length || campo.clases.includes(clase))
+  && (!campo.exige_campo || (!!campos && typeof campos === 'object' && typeof campos[campo.exige_campo] === 'string' && campos[campo.exige_campo].trim() !== ''));
+
+// El piso de severidad que fijó el servidor para el riesgo: {piso, tema}, o null.
+const TEMAS_PISO = Object.freeze({ farmacovigilancia: 'farmacovigilancia', microbiologico: 'monitoreo microbiológico', alarmas: 'monitoreo con alarmas', capacitacion: 'capacitación o aptitud del personal' });
+export function pisoDeFila(fila) {
+  const p = fila && fila.piso && typeof fila.piso === 'object' ? fila.piso : null;
+  return p && esEntero(p.piso) && p.piso >= 1 && p.piso <= 5 ? { piso: p.piso, tema: Object.hasOwn(TEMAS_PISO, p.tema) ? TEMAS_PISO[p.tema] : '' } : null;
+}
+export function textoPiso(fila) {
+  const p = pisoDeFila(fila);
+  return p ? 'Piso de severidad: mínimo ' + p.piso + (p.tema ? ' por ' + p.tema : '') + '.' : '';
+}
+const NIVELES = Object.freeze({ BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' });
+// Lo que calculó el servidor (la pantalla no calcula nada): {ri, nivel, rr, nivelResidual, Pres, Dres, respaldo}, o null si no hay.
+export function calculoDeFila(fila) {
+  const c = fila && fila.calculado && typeof fila.calculado === 'object' ? fila.calculado : null;
+  if (!c) return null;
+  const n = (v) => (esEntero(v) ? v : null);
+  const nivel = (v) => (typeof v === 'string' && Object.hasOwn(NIVELES, v) ? NIVELES[v] : null);
+  return { ri: n(c.RI), nivel: nivel(c.nivel), rr: n(c.RR), nivelResidual: nivel(c.nivel_residual), Pres: n(c.Pres), Dres: n(c.Dres), piso: pisoDeFila(fila),
+    respaldo: typeof c.respaldo === 'string' && /^[a-z_]{1,30}$/.test(c.respaldo) ? c.respaldo : null };
+}
 
 // [{nombre, rotulo, tipo, opciones, valor, confirmado: bool, propuesto}] de los campos que se piden a esta fila (según su clase).
 // `valor` es lo ya confirmado o, si no hay, lo que propuso el agente.
 export function controlesDeConfirmacion(campos, fila, tipo) {
   const lista = Array.isArray(campos) ? campos : [];
-  return lista.filter((c) => c && typeof c.nombre === 'string' && seExigeA(c, fila && fila.clase)).map((c) => {
+  const vigentes = fila && fila.campos;
+  const piso = pisoDeFila(fila);
+  return lista.filter((c) => c && typeof c.nombre === 'string' && seExigeA(c, fila && fila.clase, vigentes)).map((c) => {
     const conf = confirmadoDe(fila, c.nombre);
     const prop = propuestoDe(tipo, fila, c);
-    return { nombre: c.nombre, rotulo: c.rotulo, tipo: c.tipo, opciones: Array.isArray(c.opciones) ? c.opciones : [],
-      valor: conf || prop || null, confirmado: !!conf, propuesto: prop };
+    const entero = c.tipo === 'entero';
+    const minimo = entero && c.nombre === 'S' && piso && (!esEntero(c.minimo) || piso.piso > c.minimo) ? piso.piso : c.minimo;     // el piso lo fija el servidor y no se baja
+    return { nombre: c.nombre, rotulo: c.rotulo, tipo: c.tipo, opciones: Array.isArray(c.opciones) ? c.opciones : [], minimo, maximo: c.maximo,
+      valor: conf ?? prop ?? null, confirmado: conf !== null, propuesto: prop };
   });
+}
+
+// Lo que se manda como `confirmar` de un ítem, a partir de lo elegido en los selectores (texto): {valores} o {falta: rótulo del primer dato sin elegir
+// o fuera de rango}. Los enteros salen como enteros; el servidor valida igual.
+export function valoresAConfirmar(campos, fila, sel) {
+  const elegido = sel && typeof sel === 'object' ? sel : {};
+  const valores = {};
+  for (const c of controlesDeConfirmacion(campos, fila, fila && fila.tipo)) {
+    const v = elegido[c.nombre];
+    if (c.tipo === 'entero') {
+      const n = typeof v === 'string' && /^\d{1,2}$/.test(v) ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : null;
+      if (n === null || !opcionesDeEntero(c).includes(n)) return { falta: c.rotulo };
+      valores[c.nombre] = n;
+    } else {
+      if (typeof v !== 'string' || !v) return { falta: c.rotulo };
+      valores[c.nombre] = v;
+    }
+  }
+  return { valores };
 }
 
 // Texto de la fila que no es el requisito mismo: [{rotulo, texto|null}] según la clase (impacto, control propuesto…).
@@ -520,7 +610,7 @@ export function camposCambiados(tipo, fila, valores) {
 export function filaPendiente(f, campos) {
   if (!f || f.estado === 'descartado') return false;
   if (f.estado === 'propuesto') return true;
-  return (Array.isArray(campos) ? campos : []).some((c) => seExigeA(c, f.clase) && !confirmadoDe(f, c.nombre));
+  return (Array.isArray(campos) ? campos : []).some((c) => seExigeA(c, f.clase, f.campos) && confirmadoDe(f, c.nombre) === null);
 }
 
 // [{grupo, clase, tandas, filas, pendientes}] en el orden en que aparece cada grupo.
@@ -683,6 +773,8 @@ const ERRORES = (doc, u) => ({
   hlra_ambiguo: 'El proyecto tiene más de un HLRA: no se puede elegir cuál usar.',
   frs_existente: 'El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.',
   frs_ambiguo: 'El proyecto tiene más de un FRS: no se puede elegir cuál usar.',
+  ra_existente: 'El proyecto ya tiene un RA: en esta versión no se vuelve a redactar.',
+  ra_ambiguo: 'El proyecto tiene más de un RA: no se puede elegir cuál usar.',
   modelo_mal_configurado: 'El modelo del redactor está mal configurado en el servidor. Avisale a quien administra el servidor.',
   tope_mal_configurado: 'El tope de gasto está mal configurado. Avisale a quien administra el servidor.',
   particion_invalida: 'No se pudo repartir el trabajo en tandas. Avisale a quien administra el servidor.',
@@ -738,7 +830,7 @@ export const mensajeLargo = (rango) => (rango ? 'El texto tiene que tener entre 
 // servidor exige como valor regulatorio lo elige la persona elemento por elemento.
 export const grupoSeConfirmaJunto = (campos, clase) => !(Array.isArray(campos) ? campos : []).some((c) => c && typeof c.nombre === 'string' && seExigeA(c, clase));
 // Lo que arranca elegido en el selector de un dato: solo lo ya confirmado; la sugerencia del agente se muestra al lado, nunca elegida.
-export const valorInicialDeSelector = (control) => (control && control.confirmado && typeof control.valor === 'string' ? control.valor : '');
+export const valorInicialDeSelector = (control) => (control && control.confirmado ? (typeof control.valor === 'string' ? control.valor : esEntero(control.valor) ? String(control.valor) : '') : '');
 
 const ERRORES_TEXTO = (largo) => ({
   texto: 'El texto no es válido.',

@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  valorInicialDeSelector, valoresAConfirmar, textoPiso, calculoDeFila, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
@@ -268,14 +268,7 @@ export async function renderRedactar(ctx) {
 
   // Lo que se confirma con una decisión: los campos que el perfil exige a la clase del elemento, con lo que se ve en cada selector.
   function confirmarDe(fila, f = F()) {
-    const sel = f.sel[fila.id] || {};
-    const salida = {};
-    for (const c of camposItem(f)) {
-      if (!seExigeA(c, fila.clase)) continue;
-      if (typeof sel[c.nombre] !== 'string' || !sel[c.nombre]) return { falta: c.rotulo };
-      salida[c.nombre] = sel[c.nombre];
-    }
-    return { valores: salida };
+    return valoresAConfirmar(camposItem(f), { ...fila, tipo: f.tipo }, f.sel[fila.id] || {});
   }
 
   async function decidir(ids, decision, extra, foco) {
@@ -819,16 +812,26 @@ export async function renderRedactar(ctx) {
     }
     if (!descartado && controles.length) hijos.push(el('div', { class: 'sv-redactor-req__clasif' }, controles.map((c) => {
       const actual = sel[c.nombre];
+      const opciones = c.tipo === 'entero' ? opcionesDeEntero(c) : c.opciones;      // en un entero el mínimo ya trae el piso que fijó el servidor
       const caja = el('select', { class: 'sv-campo sv-redactor-select', 'aria-label': c.rotulo + ' del' + etiqueta, disabled: S.ocupado,
         on: { change: (e) => { sel[c.nombre] = e.target.value; f.sel[fl.id] = sel; } } },
       c.confirmado ? null : el('option', { value: '', selected: !actual }, 'Elegí…'),
-      c.opciones.map((o) => el('option', { value: o, selected: actual === o }, rotuloOpcion(c.nombre, o))));
+      opciones.map((o) => el('option', { value: String(o), selected: actual === String(o) }, rotuloOpcion(c.nombre, o))));
       // La sugerencia del agente (o del HLRA) se muestra al lado como texto: el selector arranca sin elegir, así que confirmar exige un gesto de la persona.
       const origen = c.nombre === 'criticidad' && fl.criticidad_origen === 'hlra' ? 'Sugerencia del HLRA' : 'Sugerencia del agente';
       const sugerencia = !c.confirmado ? el('span', { class: 'sv-sub sv-redactor-sugerencia' }, c.propuesto !== null ? origen + ': ' + rotuloOpcion(c.nombre, c.propuesto) : 'Sin sugerencia del agente') : null;
       return el('label', { class: 'sv-redactor-etiqueta' }, c.rotulo + ' ', caja, ' ', el('span', { class: 'sv-redactor-marca' + (c.confirmado ? ' sv-redactor-marca--ok' : '') }, c.confirmado ? 'confirmado' : 'sin confirmar'),
         sugerencia ? ' ' : null, sugerencia);
     })));
+    const calc = calculoDeFila(fl);
+    if (calc && !descartado) {       // lo calcula el servidor con lo propuesto o confirmado: acá solo se muestra
+      const pares = [['Riesgo inicial', calc.ri, calc.nivel], ['Riesgo residual', calc.rr, calc.nivelResidual]].filter((x) => x[1] !== null);
+      if (pares.length) hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub', dataset: { calculo: 'riesgo' } },
+        pares.map((x) => x[0] + ': ' + x[1] + (x[2] ? ' (' + x[2] + ')' : '')).join(' · ') + '. Calculado por el sistema con los valores vigentes.'));
+    }
+    if (fl.clase === 'riesgo' && textoPiso(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { piso: 'severidad' } }, textoPiso(fl)));
+    if (fl.clase === 'riesgo' && Number.isInteger(fl.S_sugerida) && !descartado) hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, 'Severidad sugerida por la criticidad de los URS que cita: ' + fl.S_sugerida + '.'));
+    if (fl.clase === 'exclusion') hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, 'Este requisito queda sin riesgo: el texto de arriba es el motivo. Revisalo antes de aceptarlo.'));
     hijos.push(...bloqueVerificacion(fl, etiqueta, bt, foco));
     if (f.errorFila && f.errorFila.id === fl.id && f.editando !== fl.id) hijos.push(el('p', { class: 'sv-aviso sv-aviso--error', role: 'alert' }, f.errorFila.texto));
     if (f.editando !== fl.id) {
