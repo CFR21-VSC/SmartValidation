@@ -15,16 +15,16 @@ MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripci
                      "lector_levantamiento": "claude-sonnet-5-5",
                      "lector_depuracion": "claude-sonnet-5-5", "mapeador": "claude-sonnet-5-5",
                      "redactor_urs": "claude-sonnet-5-5", "redactor_hlra": "claude-sonnet-5-5",
-                     "redactor_frs": "claude-sonnet-5-5",
+                     "redactor_frs": "claude-sonnet-5-5", "redactor_ra": "claude-sonnet-5-5",
                      "verificador": "claude-sonnet-5-5"}
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium",
                        "lector_depuracion": "medium", "mapeador": "low", "redactor_urs": "medium", "redactor_hlra": "medium",
-                       "redactor_frs": "medium", "verificador": "low"}
+                       "redactor_frs": "medium", "redactor_ra": "medium", "verificador": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000,
-                     "mapeador": 5000, "redactor_urs": 16000, "redactor_hlra": 12000, "redactor_frs": 16000,
+                     "mapeador": 5000, "redactor_urs": 16000, "redactor_hlra": 12000, "redactor_frs": 16000, "redactor_ra": 16000,
                      "verificador": 6000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300,
-                       "mapeador": 120, "redactor_urs": 300, "redactor_hlra": 300, "redactor_frs": 300,
+                       "mapeador": 120, "redactor_urs": 300, "redactor_hlra": 300, "redactor_frs": 300, "redactor_ra": 300,
                        "verificador": 120}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
 # Techo 2,0 (antes 2,5): la primera medición real dio entre 2,0 y 2,9 caracteres por token (con ~55.000 caracteres,
@@ -36,7 +36,7 @@ TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
 CAR_POR_TOKEN_ESTIMADO_POR_AGENTE = {"redactor_hlra": 2.25}
 TOKENS_SISTEMA_ESTIMADO_POR_AGENTE = {"redactor_hlra": 5000, "verificador": 1200}
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
-                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_frs": 6000,
+                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_frs": 6000, "redactor_ra": 6000,
                          "verificador": 1500}   # verificador: por lote de hasta 15 items
 # Levantamiento: caracteres de texto por bloque (una llamada); una página más larga va sola.
 LEVANTAMIENTO_BLOQUE_CAR = 12000

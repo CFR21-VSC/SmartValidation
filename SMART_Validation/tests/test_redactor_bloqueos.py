@@ -40,7 +40,7 @@ def huella_de_gasto(s, pid):
 
 def test_el_orden_de_trabajo_se_define_una_sola_vez_en_el_servidor(srv):
     assert config.TIPOS_REDACTOR == ("HLRA", "URS", "FRS", "DS", "RA", "IRA")
-    assert list(estado(srv, proyecto_listo(srv))) == ["HLRA", "URS", "FRS"]          # los registrados, en ese orden
+    assert list(estado(srv, proyecto_listo(srv))) == ["HLRA", "URS", "FRS", "RA"]          # los registrados, en ese orden
 
 
 def test_proyecto_abierto_y_documento_en_borrador_permiten(srv):
@@ -67,7 +67,7 @@ def test_proyecto_cerrado_bloquea_todo_sin_gastar(srv, como):
         sql_w(srv, "INSERT INTO documents (id, project_id, doc_type, code, title, version, rev, status, json_data, created_by, created_at, updated_at) "
                    "VALUES (?, ?, 'VSR', 'VSR-001', 'VSR', 1, 1, 'approved', '{}', 'seed', 1, 1)", (f"{pid}_VSR", pid))
     est = estado(srv, pid)
-    assert {t: d["bloqueo"] for t, d in est.items()} == {"HLRA": "proyecto_cerrado", "URS": "proyecto_cerrado", "FRS": "proyecto_cerrado"}
+    assert {t: d["bloqueo"] for t, d in est.items()} == {"HLRA": "proyecto_cerrado", "URS": "proyecto_cerrado", "FRS": "proyecto_cerrado", "RA": "proyecto_cerrado"}
     assert est["URS"]["listo"] is False and est["URS"]["trabajo"]["id"] == tid        # lo ya propuesto sigue a la vista
     pedidos = (("GET", rg(pid, "URS", "precondiciones"), None), ("POST", rg(pid, "URS", "estimar"), {"modo": "agregar"}),
                ("POST", rg(pid, "URS", "trabajos"), {"modo": "agregar", "confirmo_maximo_usd": 1.0}),

@@ -52,7 +52,7 @@ def test_registrar_rechaza_tipo_agente_y_campos_invalidos():
 def test_registro_cerrado_y_ordenado():
     rp.cargar_por_defecto()
     rp.cargar_por_defecto()
-    assert rp.registrados() == ("HLRA", "URS", "FRS")
+    assert rp.registrados() == ("HLRA", "URS", "FRS", "RA")
     with pytest.raises(KeyError):
         rp.perfil_de("DS")
     assert rp.perfil_de("URS") is pu.PERFIL
