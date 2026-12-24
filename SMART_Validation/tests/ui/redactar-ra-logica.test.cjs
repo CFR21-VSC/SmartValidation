@@ -178,6 +178,12 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.doesNotMatch(L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, fuentes_sin_tanda: [], total_fuentes_sin_tanda: 0 }).resumen, /sin revisar/);
   });
 
+  caso('RA: la fila de un riesgo muestra de dónde sale el peligro', () => {
+    const f = L.detalleDeFila('RA', riesgo({ origen: 'MAN-X-001 §4.2 | URS-001' }));
+    assert.deepStrictEqual(f.find((x) => x.rotulo === 'Origen del peligro'), { rotulo: 'Origen del peligro', texto: 'MAN-X-001 §4.2 | URS-001' });
+    assert.ok(!L.detalleDeFila('RA', riesgo()).some((x) => x.rotulo === 'Origen del peligro'));
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

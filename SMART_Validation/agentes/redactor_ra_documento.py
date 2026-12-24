@@ -124,6 +124,15 @@ def _fuente(item: dict, paquete: dict) -> str:
     return " | ".join(partes)
 
 
+def columna_origen(citas, paquete: dict) -> str:
+    """De donde sale el peligro: «MAN-X-001 v1 §4.2 pág. 3 | FRS-001 | URS-001 | GAP-001». Solo citas que existen."""
+    from . import redactor_perfil_frs as perfil          # import local, como en `_fuente`
+    vivas = [o for o in citas or [] if ca.ctl.cita_existe(o, paquete)]
+    columna = perfil.columna_fuente([o for o in vivas if o["tipo"] in ("manual", "mapa", "ficha")], paquete)
+    partes = ([columna] if columna else []) + [o["ref"] for t in ("frs", "urs", "gap") for o in vivas if o["tipo"] == t]
+    return " | ".join(dict.fromkeys(partes))
+
+
 def _control(item: dict, paquete: dict) -> str:
     """El control existente solo se escribe si esta citado (texto y una fuente que existe); con su fuente al final."""
     if not ca.control_citado(item, paquete):
@@ -138,6 +147,9 @@ def _fila(item: dict, ident: str, paquete: dict, urs: dict) -> dict:
             "S": v["S"], "P": v["P"], "D": v["D"], "control": _control(item, paquete), "RR": c["RR"], "Pres": c["Pres"], "Dres": c["Dres"]}
     if ca.mitigacion_aceptada(item):
         fila["mitigacion"] = ca._vigente(item, "mitigacion")
+    origen = columna_origen(item["campos"].get("origen_peligro"), paquete)
+    if origen:
+        fila["origen"] = origen
     return fila
 
 

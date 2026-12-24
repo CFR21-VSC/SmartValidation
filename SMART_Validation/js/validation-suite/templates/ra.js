@@ -457,10 +457,22 @@
                 margin: celdaControl.margin
             };
 
+            // Origen del peligro (RA nuevos): renglon bajo el peligro; sin el, la celda es la de siempre.
+            const origen = (typeof f.origen === 'string') ? f.origen.trim() : '';
+            const celdaPeligro = tb.vsTd(f.peligro || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 });
+            const celdaPeligroFinal = !origen ? celdaPeligro : {
+                stack: [
+                    { text: f.peligro || '', fontSize: T.tamano.chico, lineHeight: 1.3 },
+                    { text: 'Origen: ' + origen, fontSize: T.tamano.micro, italics: true, margin: [0, 3, 0, 0] }
+                ],
+                fillColor: bg,
+                margin: celdaPeligro.margin
+            };
+
             body.push([
                 tb.vsTd(f.id || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
                 tb.vsTd(f.urs || '', { italics: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.chico }),
-                tb.vsTd(f.peligro || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 }),
+                celdaPeligroFinal,
                 tb.vsTd(S > 0 ? String(S) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
                 tb.vsTd(P > 0 ? String(P) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),
                 tb.vsTd(D > 0 ? String(D) : '', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla }),

@@ -52,6 +52,14 @@ t('fila con Pres/Dres muestra la línea residual', () => {
   assert.strictEqual(cuerpo(doc([f]))[1].length, 9);
 });
 
+t('el origen del peligro se muestra bajo el peligro; sin él la celda es la de siempre', () => {
+  const s = JSON.stringify(cuerpo(doc([Object.assign(base(), { origen: 'MAN-X-001 §4.2 | URS-001' })])));
+  assert.ok(s.includes('Origen: MAN-X-001 §4.2 | URS-001'), s);
+  const sin = JSON.stringify(cuerpo(doc([base()])));
+  assert.strictEqual(JSON.stringify(cuerpo(doc([Object.assign(base(), { origen: '' })]))), sin);
+  assert.ok(!sin.includes('Origen:'));
+});
+
 t('validador avisa RR distinto de S×Pres×Dres', () => {
   const v = VS.validators.RA(doc([Object.assign(base(), { Pres: 1, Dres: 2, RR: 12 })]));
   assert.strictEqual(v.valid, true);

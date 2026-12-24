@@ -2,7 +2,7 @@
 (las filas de la matriz FMEA tal como quedaron) y desde el URS y el HLRA GUARDADOS del proyecto; este modulo no usa las cuentas con que el
 armador calculo cada dato (el nivel y el residual se vuelven a sacar con la escala unica del motor, `riesgo.clasificar_riesgo`).
 
-Controles (codigo -> donde): requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
+Controles (codigo -> donde): peligro con terminos que no estan en las fuentes que cita ni en sus URS (`premisa_sin_fuente`, id RA-NNN); requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
 en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo (`severidad_bajo_piso`), severidad que contradice una
 funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
 fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), residual que baja sin control citado ni mitigacion
@@ -37,7 +37,7 @@ from . import redactor_urs_fuentes as _fu
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
-CAMPOS_NO_TEXTO = frozenset(("urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
+CAMPOS_NO_TEXTO = frozenset(("origen_peligro", "urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                              "respaldo_residual", "gap", "fc", "marcador", "recorte"))
 CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
 
@@ -519,18 +519,49 @@ def _tiene_termino_ajeno(item, paquete, permitidos, cache) -> bool:
     vistos = base + " " + _mostrado(item, paquete, cache)
     siglas_base = vistos + " " + _fuentes_de_siglas(paquete)
     definidas = set().union(*(tx.siglas_definidas(p) for p in piezas)) if piezas else set()
-    for pieza in piezas:
-        texto = tx.sin_expresiones_de_lenguaje(pieza)
-        aclaradas = tx.aclaraciones(texto)
-        if any(c == "numero" for c, _k in _af.claves_sin_fuente(texto, vistos, permitidos)):
-            return True
-        # una cifra entre parentesis se sigue mirando (sin acentos: «dias» y «días» son la misma unidad)
-        if any(c == "numero" for a in aclaradas for c, _k in _af.claves_sin_fuente(a, _af.norm(vistos), permitidos)):
-            return True
-        for clase, clave in _af.claves_sin_fuente(texto, siglas_base, permitidos):
-            if (clase == "sigla" and clave not in definidas) or (clase == "entre_marcas" and clave not in aclaradas):
-                return True
-    return False
+    return any(_terminos_ajenos(p, vistos, siglas_base, permitidos, definidas) for p in piezas)
+
+
+def _terminos_ajenos(pieza, vistos, siglas_base, permitidos, definidas=None) -> bool:
+    """Cifras fuera de `vistos`, o siglas y datos entre marcas fuera de `siglas_base`; no cuentan las siglas que el texto define ni las
+    aclaraciones entre parentesis (salvo sus cifras)."""
+    definidas = tx.siglas_definidas(pieza) if definidas is None else definidas
+    texto = tx.sin_expresiones_de_lenguaje(pieza)
+    aclaradas = tx.aclaraciones(texto)
+    if any(c == "numero" for c, _k in _af.claves_sin_fuente(texto, vistos, permitidos)):
+        return True
+    # una cifra entre parentesis se sigue mirando (sin acentos: «dias» y «días» son la misma unidad)
+    if any(c == "numero" for a in aclaradas for c, _k in _af.claves_sin_fuente(a, _af.norm(vistos), permitidos)):
+        return True
+    return any((clase == "sigla" and clave not in definidas) or (clase == "entre_marcas" and clave not in aclaradas)
+               for clase, clave in _af.claves_sin_fuente(texto, siglas_base, permitidos))
+
+
+def _premisa_sin_sostener(item, paquete, permitidos) -> bool:
+    """Un termino (sigla, numero o dato entre marcas) del peligro que no esta ni en las fuentes que cita ni en los URS que traza. Conservador:
+    solo mira terminos, no parafrasis. Una fila guardada sin citas no se juzga."""
+    campos = alm.campos_vigentes_de(item)
+    citas = campos.get("origen_peligro")
+    if not citas:
+        return False
+    base = " ".join([ctl.texto_de_cita(o, paquete) for o in citas] + ctl.textos_de_urs(campos.get("urs"), paquete))
+    return _terminos_ajenos(item["texto"], base, base, permitidos)
+
+
+def premisas(ctx):
+    """El peligro afirma algo que lo que cita no sostiene. Sin correccion automatica: la persona lo guarda igual con su decision."""
+    paquete, out = ctx["paquete"], []
+    permitidos = [str((paquete.get("sistema") or {}).get("nombre") or ""), "RI RR"]
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("clase") != "riesgo" or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        donde = str((ctx["ids"] or {}).get(it.get("id")) or f"riesgo-{it.get('orden', 0)}")
+        try:
+            if _premisa_sin_sostener(it, paquete, permitidos):
+                out.append(("premisa_sin_fuente", donde))
+        except Exception:      # noqa: BLE001 - un item que no se pudo mirar es un hallazgo, nunca un salto
+            out.append(("autoverificacion_fallo", donde))
+    return out
 
 
 def terminos(ctx):
@@ -639,5 +670,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas
     refs={"URS": "URS", "URS-NF": "URS", "FRS": "FRS", "FRS-IF": "FRS", "GAP": "HLRA", "FC": "HLRA", "RA": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, premisas), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
     ignorables=(r"^\d+$", r"^\d+-\d+$", r"\(≥20\)|\(9-18\)", r"S = 5 nunca queda en BAJO", r"RR ≤ 8\b|RR = 8 \(BAJO\)"))

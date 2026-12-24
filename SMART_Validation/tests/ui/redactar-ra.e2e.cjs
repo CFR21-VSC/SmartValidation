@@ -27,7 +27,7 @@ const MITIGACION = 'Revision de cada baja por el responsable del laboratorio ant
 const CONTROL_SIN_FUENTE = 'El procedimiento de calibracion mensual del termometro patron';
 const MOTIVO = 'La conservacion del registro no tiene un modo de falla funcional propio';
 const FUND = 'Afecta la confiabilidad del registro de la muestra en el laboratorio';
-const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', origenes: [], mitigacion: '', S, P, D, Pres: P, Dres: D, respaldo_residual: 'ninguno', fundamento: FUND, gap: '', fc: '', ...(extra || {}) });
+const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', origenes: [], mitigacion: '', S, P, D, Pres: P, Dres: D, respaldo_residual: 'ninguno', fundamento: FUND, gap: '', fc: '', origen_peligro: [{ tipo: 'urs', ref: urs[0] }], ...(extra || {}) });
 // Una salida por tanda del escenario: T01 (URS-001 y URS-002), T02 (URS-003), T03 (URS-NF-001, exclusión), T04 (URS-NF-002).
 const GUION = [
   { riesgos: [riesgo(['URS-001'], PEL1, 4, 3, 2),                                                                   // normal

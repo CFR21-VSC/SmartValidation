@@ -9,8 +9,11 @@ dato entre marcas que ninguna de ellas traiga. Funciones puras; ninguna devuelve
 import re
 
 from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, redactor_urs_modelo as um
+from . import redactor_ra_tandas as tr
 
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "frs")
+TIPOS_CITA = TIPOS_ORIGEN + ("urs", "gap")        # las del peligro: ademas el propio requisito y una brecha o punto abierto
+CITAS_MAX, CITAS_FILA_MAX = 3, 6                  # lo que devuelve el modelo por riesgo y el tope de la union al fusionar
 
 
 # sobre el texto normalizado (sin acentos, en minuscula): una accion del sistema, y las palabras de una enumeracion de roles o permisos
@@ -218,6 +221,30 @@ def origen_existe(o, paquete: dict) -> bool:
     if tipo == "frs":
         return any(r.get("id") == ref for r in (paquete.get("frs") or {}).get("requisitos") or [])
     return fm._ficha_valor(paquete, ref) is not None
+
+
+def cita_existe(o, paquete: dict) -> bool:
+    """La cita del peligro existe en el paquete: un origen, un URS o una brecha o punto abierto."""
+    if not isinstance(o, dict) or not isinstance(o.get("ref"), str):
+        return False
+    if o.get("tipo") == "urs":
+        return o["ref"] in fu_urs.por_id(paquete["urs"])
+    if o.get("tipo") == "gap":
+        return any(g["id"] == o["ref"] for g in tr.brechas(paquete))
+    return origen_existe(o, paquete)
+
+
+def texto_de_cita(o: dict, paquete: dict) -> str:
+    """Todo lo que la fuente citada dice (para saber si sostiene el peligro). Una cita que no existe no dice nada."""
+    if not cita_existe(o, paquete):
+        return ""
+    if o["tipo"] == "urs":
+        r = fu_urs.por_id(paquete["urs"])[o["ref"]]
+        return f"{r.get('texto') or ''} {r.get('grupo') or ''}"
+    if o["tipo"] == "gap":
+        return " ".join(str(g["titulo"] or "") for g in tr.brechas(paquete) if g["id"] == o["ref"])
+    nombre = str(um._por_ref(paquete)[o["ref"]][1].get("nombre") or "") if o["tipo"] == "manual" else ""
+    return f"{nombre} {texto_del_origen(o, paquete)}"
 
 
 def origenes_vivos(item: dict, paquete: dict) -> list:

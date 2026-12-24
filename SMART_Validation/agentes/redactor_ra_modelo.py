@@ -18,14 +18,15 @@ from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
 CLASES = ("riesgo", "exclusion")
-TIPOS_ORIGEN = ctl.TIPOS_ORIGEN
+TIPOS_ORIGEN, TIPOS_CITA = ctl.TIPOS_ORIGEN, ctl.TIPOS_CITA
 URS_MAX, ORIGENES_MAX = 3, 3
+CITAS_MAX, CITAS_FILA_MAX = ctl.CITAS_MAX, ctl.CITAS_FILA_MAX
 LARGO_PELIGRO, LARGO_CONTROL, LARGO_MITIGACION, LARGO_MOTIVO, LARGO_FUNDAMENTO = (30, 300), (0, 300), (0, 300), (20, 300), (20, 300)
 RESPALDOS = ("control", "mitigacion", "ninguno")
 MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "demasiados_urs", "ref_inexistente",
                     "ref_fuera_de_tanda", "escala_fuera_de_rango", "residual_mayor", "gap_inexistente", "fc_inexistente", "contiene_id",
                     "norma_citada", "cifra_sin_origen", "juicio_de_aptitud", "duplicado",
-                    "exclusion_indebida",
+                    "exclusion_indebida", "peligro_sin_cita",
                     # ajustes visibles: el riesgo se conserva pero se tira algo del modelo (se cuentan para que no pasen en silencio)
                     "control_sin_origen_descartado", "origenes_sin_control_descartados",
                     # solo al editar el control: la fuente que cita no lo dice
@@ -38,12 +39,13 @@ _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
 _RUTA_PROMPT, _RUTA_PROMPT_Q = os.path.join(_DIR, "redactor_ra.sistema.txt"), os.path.join(_DIR, "redactor_ra.calificado.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|urs_relacionado|solo_fuentes|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
 _CLAVES_RIESGO = frozenset(("urs", "peligro", "control", "origenes", "mitigacion", "S", "P", "D", "Pres", "Dres", "respaldo_residual",
-                            "fundamento", "gap", "fc"))
+                            "fundamento", "gap", "fc", "origen_peligro"))
 _CLAVES_EXCLUSION = frozenset(("urs", "motivo"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
+_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro"))        # un RA guardado antes no las trae
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
 _RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
 # Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
@@ -71,6 +73,7 @@ EXPLICACION_DE_MOTIVO = {
     "control_sin_fuente": "la fuente citada no dice lo que afirmaba el control",
     "termino_sin_fuente": "el control traía un término que la fuente citada no trae",
     "control_sin_accion": "el control solo enumeraba roles o permisos, sin decir qué impide, exige, registra o detecta el sistema",
+    "peligro_sin_cita": "el peligro no citaba en origen_peligro ninguna fuente del mensaje",
 }
 _ESCALAS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 
@@ -128,15 +131,17 @@ def esquema_salida() -> dict:
     las que no corresponden van como cadena vacia."""
     cad, ent = {"type": "string"}, {"type": "integer"}
     origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
+    cita = _obj({"tipo": {"type": "string", "enum": list(TIPOS_CITA)}, "ref": cad})
     riesgo = _obj({"urs": {"type": "array", "items": cad}, "peligro": cad, "control": cad,
                    "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "mitigacion": cad,
                    "S": ent, "P": ent, "D": ent, "Pres": ent, "Dres": ent,
-                   "respaldo_residual": {"type": "string", "enum": list(RESPALDOS)}, "fundamento": cad, "gap": cad, "fc": cad})
+                   "respaldo_residual": {"type": "string", "enum": list(RESPALDOS)}, "fundamento": cad, "gap": cad, "fc": cad,
+                   "origen_peligro": {"type": "array", "items": {"$ref": "#/$defs/cita"}}})
     exclusion = _obj({"urs": {"type": "array", "items": cad}, "motivo": cad})
     return {"type": "object", "properties": {"riesgos": {"type": "array", "items": {"$ref": "#/$defs/riesgo"}},
                                              "exclusiones": {"type": "array", "items": {"$ref": "#/$defs/exclusion"}}},
             "required": ["exclusiones", "riesgos"], "additionalProperties": False,
-            "$defs": {"origen": origen, "riesgo": riesgo, "exclusion": exclusion}}
+            "$defs": {"origen": origen, "cita": cita, "riesgo": riesgo, "exclusion": exclusion}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -241,9 +246,9 @@ def _es_entero(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _forma_origenes(o) -> bool:
-    return (isinstance(o, list) and len(o) <= ORIGENES_MAX
-            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and isinstance(x["tipo"], str) and x["tipo"] in TIPOS_ORIGEN
+def _forma_origenes(o, maximo=ORIGENES_MAX, tipos=TIPOS_ORIGEN) -> bool:
+    return (isinstance(o, list) and len(o) <= maximo
+            and all(isinstance(x, dict) and set(x) == _CLAVES_ORIGEN and isinstance(x["tipo"], str) and x["tipo"] in tipos
                     and isinstance(x["ref"], str) and 0 < len(x["ref"]) <= 80 for x in o))
 
 
@@ -254,6 +259,7 @@ def _forma_urs(u) -> bool:
 
 def _forma_riesgo(r) -> bool:
     return (isinstance(r, dict) and set(r) == _CLAVES_RIESGO and _forma_urs(r["urs"]) and _forma_origenes(r["origenes"])
+            and _forma_origenes(r["origen_peligro"], CITAS_MAX, TIPOS_CITA)
             and all(isinstance(r[k], str) and not ld._tiene_control(r[k]) for k in ("peligro", "control", "mitigacion", "fundamento", "gap", "fc"))
             and all(_es_entero(r[k]) for k in _ESCALAS) and isinstance(r["respaldo_residual"], str) and r["respaldo_residual"] in RESPALDOS)
 
@@ -279,6 +285,19 @@ def _motivo_ref(o: dict, ctx: dict, paquete: dict):
     if o["ref"] in ctx["frs"]:
         return None
     return "ref_fuera_de_tanda" if any(r["id"] == o["ref"] for r in (paquete.get("frs") or {}).get("requisitos") or []) else "ref_inexistente"
+
+
+def _motivo_cita(o: dict, tanda: dict, ctx: dict, paquete: dict):
+    """La cita del peligro tiene que estar en el mensaje de la tanda."""
+    if o["tipo"] == "urs":
+        if o["ref"] in (tanda.get("items") or []) or o["ref"] in ctx["relacionados"]:
+            return None
+        return "ref_fuera_de_tanda" if o["ref"] in fu_urs.por_id(paquete["urs"]) else "ref_inexistente"
+    if o["tipo"] == "gap":
+        if o["ref"] in ctx["gaps"]:
+            return None
+        return "ref_fuera_de_tanda" if any(g["id"] == o["ref"] for g in tr.brechas(paquete)) else "ref_inexistente"
+    return _motivo_ref(o, ctx, paquete)
 
 
 _texto_del_origen, _base, _fuente_norma = ctl.texto_del_origen, ctl.base, ctl.fuente_norma
@@ -338,6 +357,11 @@ def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict, mostrado: str = "")
     motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in r["origenes"]) if m), None)
     if motivo:
         return motivo
+    if not r["origen_peligro"]:
+        return "peligro_sin_cita"
+    motivo = next((m for m in (_motivo_cita(o, tanda, ctx, paquete) for o in r["origen_peligro"]) if m), None)
+    if motivo:
+        return motivo
     if any(not _ESCALAS[k][0] <= r[k] <= _ESCALAS[k][1] for k in _ESCALAS):
         return "escala_fuera_de_rango"
     if r["Pres"] > r["P"] or r["Dres"] > r["D"]:
@@ -359,6 +383,10 @@ def _motivo_exclusion(e, tanda: dict, paquete: dict, mostrado: str = ""):
         return motivo
     por_id = fu_urs.por_id(paquete["urs"])
     return "exclusion_indebida" if any(ctl.exclusion_indebida(e["motivo"], por_id[u]["texto"], por_id[u].get("grupo")) for u in e["urs"]) else None
+
+
+def _sin_repetir(citas: list) -> list:
+    return [dict(c) for k, c in enumerate(citas) if c not in citas[:k]]
 
 
 def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False, paquete: dict = None) -> dict:
@@ -384,7 +412,8 @@ def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False, paquete: dic
     item = {"tanda": tanda["id"], "clase": "riesgo", "grupo": grupo, "texto": _plano(r["peligro"]), "origenes": origenes if control else [],
             "campos": {"urs": list(r["urs"]), "control": control, "mitigacion": mitigacion, "S_propuesta": r["S"], "P_propuesta": r["P"],
                        "D_propuesta": r["D"], "Pres_propuesta": indebido.get("Pres", r["Pres"]), "Dres_propuesta": indebido.get("Dres", r["Dres"]),
-                       "respaldo_residual": respaldo, "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"]}}
+                       "respaldo_residual": respaldo, "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"],
+                       "origen_peligro": _sin_repetir(r["origen_peligro"])}}
     if indebido:
         item["campos"]["recorte"] = {"motivo": motivo, **{k: r[k] for k in indebido}}
     return item
@@ -561,6 +590,9 @@ def _sumar_citas(destino: dict, item: dict) -> None:
     origenes = list(destino.get("origenes") or [])
     origenes += [o for o in item.get("origenes") or [] if o not in origenes]
     destino["origenes"] = origenes[:ORIGENES_MAX]
+    citas = _sin_repetir(list(destino["campos"].get("origen_peligro") or []) + list(item["campos"].get("origen_peligro") or []))
+    if citas:
+        destino["campos"]["origen_peligro"] = citas[:CITAS_FILA_MAX]
 
 
 def _unir(riesgos: list, item: dict, pares: dict) -> bool:
@@ -644,5 +676,5 @@ def campos_ok(c) -> bool:
         return False
     if set(c) == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)
-    return (set(c) - {"recorte"} == _CLAVES_CAMPOS_RIESGO and isinstance(c.get("recorte", {}), dict) and all(isinstance(c[k], str) for k in ("control", "mitigacion", "fundamento", "gap", "fc"))
+    return (set(c) - _CLAVES_OPCIONALES == _CLAVES_CAMPOS_RIESGO and _forma_origenes(c.get("origen_peligro", []), CITAS_FILA_MAX, TIPOS_CITA) and isinstance(c.get("recorte", {}), dict) and all(isinstance(c[k], str) for k in ("control", "mitigacion", "fundamento", "gap", "fc"))
             and all(_es_entero(c[k + "_propuesta"]) for k in _ESCALAS) and c["respaldo_residual"] in RESPALDOS)

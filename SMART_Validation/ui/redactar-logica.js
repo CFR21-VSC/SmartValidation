@@ -43,7 +43,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',
   triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
   gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse',
-  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', control_sin_fuente: 'un control (del sistema o ya existente) que la fuente no dice',
+  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', premisa_sin_fuente: 'un peligro que afirma algo que las fuentes que cita no dicen', control_sin_fuente: 'un control (del sistema o ya existente) que la fuente no dice',
   actor_sin_fuente: 'un actor (rol o área) que la fuente que cita no nombra',
   cita_incompleta: 'un texto cuyo dato (rol, sigla o cifra) está en otra fuente del proyecto y no en la que cita',
   tarea_de_persona_como_funcion: 'una tarea de una persona o una regla de un procedimiento redactada como función del sistema',
@@ -609,6 +609,7 @@ export function detalleDeFila(tipo, fila) {
     else if (typeof v === 'string' && v.trim()) salida.push({ rotulo, texto: v });
     else if (typeof vacio === 'string' && (v === '' || v === undefined)) salida.push({ rotulo, texto: vacio });
   }
+  if (fila && fila.clase === 'riesgo' && typeof fila.origen === 'string' && fila.origen.trim()) salida.push({ rotulo: 'Origen del peligro', texto: fila.origen });
   return salida;
 }
 
@@ -780,7 +781,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

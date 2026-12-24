@@ -35,6 +35,8 @@ def riesgo(**kw):
          "control": "", "origenes": [], "mitigacion": "", "S": 4, "P": 2, "D": 2, "Pres": 2, "Dres": 2, "respaldo_residual": "ninguno",
          "fundamento": "El acceso indebido afecta la integridad de los registros de la muestra", "gap": "", "fc": ""}
     r.update(kw)
+    u = r["urs"]
+    r.setdefault("origen_peligro", [{"tipo": "urs", "ref": u[0]}] if u else [])
     return r
 
 
@@ -48,7 +50,7 @@ def ver(riesgos=(), exclusiones=(), tanda=T_ACC, p=P):
 
 def test_esquema_objetos_repetidos_en_defs():
     esq = mod.esquema_salida()
-    assert set(esq["$defs"]) == {"origen", "riesgo", "exclusion"}
+    assert set(esq["$defs"]) == {"origen", "cita", "riesgo", "exclusion"}
     texto = json.dumps(esq, sort_keys=True)
     assert texto.count('"#/$defs/origen"') == 1 and texto.count('"#/$defs/riesgo"') == 1 and texto.count('"#/$defs/exclusion"') == 1
     assert set(esq["properties"]) == {"riesgos", "exclusiones"} and sorted(esq["required"]) == ["exclusiones", "riesgos"]
@@ -72,7 +74,7 @@ def test_riesgo_valido_pasa():
     assert it["clase"] == "riesgo" and it["tanda"] == T_ACC["id"] and it["texto"].startswith("Una cuenta")
     assert it["campos"]["urs"] == ["URS-003"] and it["campos"]["S_propuesta"] == 4 and it["campos"]["Dres_propuesta"] == 2
     assert set(it["campos"]) == {"urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
-                                 "respaldo_residual", "fundamento", "gap", "fc"}
+                                 "respaldo_residual", "fundamento", "gap", "fc", "origen_peligro"}
 
 
 def test_exclusion_valida_pasa_con_forma_de_item():

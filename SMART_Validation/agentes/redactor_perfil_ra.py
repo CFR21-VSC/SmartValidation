@@ -99,6 +99,10 @@ def fila_publica(item: dict, paquete) -> dict:
         except Exception:   # noqa: BLE001
             fila["piso"] = None
         fila["S_sugerida"] = ca.S_sugerida(item, paquete)
+        try:
+            fila["origen"] = doc.columna_origen(campos.get("origen_peligro"), paquete)
+        except Exception:   # noqa: BLE001
+            fila["origen"] = ""
     return fila
 
 
