@@ -36,9 +36,12 @@ def pq(d):
 
 
 def items_base():
-    """Cinco riesgos y una exclusion que cubren todo el URS en alcance, con RI BAJO, MEDIO y ALTO (nada plano)."""
-    return trd.escenario() + [trd.riesgo("f5", ("URS-NF-002",), "Desempeño", 2, 1, 1, 1, 1, tanda="T04", orden=1,
-                                         texto="Consulta que supera el tiempo de respuesta definido")]
+    """Cinco riesgos y una exclusion que cubren todo el URS en alcance, con RI BAJO, MEDIO y ALTO (nada plano); el primero trata la brecha
+    GAP-001 del HLRA."""
+    items = trd.escenario() + [trd.riesgo("f5", ("URS-NF-002",), "Desempeño", 2, 1, 1, 1, 1, tanda="T04", orden=1,
+                                          texto="Consulta que supera el tiempo de respuesta definido")]
+    items[0]["campos"]["gap"] = "GAP-001"
+    return items
 
 
 def item(items, fid):
@@ -743,3 +746,43 @@ def test_urs_con_piso_con_riesgo_o_urs_sin_piso_excluido_no_dispara():
     assert hall(items, d=d)[0] == []
     items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]
     assert hall(items)[0] == []
+
+
+# ── toda brecha del HLRA y todo punto abierto del URS termina en un riesgo ────────────────────────
+
+def _sin_brecha():
+    items = items_base()
+    items[0]["campos"]["gap"] = ""
+    return items
+
+
+def test_brecha_sin_riesgo_dispara_sin_correccion():
+    h, fx = hall(_sin_brecha())
+    assert claves(h) == {("brecha_sin_riesgo", "GAP-001")} and fx == {}
+
+
+def test_brecha_vinculada_a_un_riesgo_no_dispara():
+    assert hall(items_base())[0] == []
+
+
+def test_brecha_de_un_riesgo_descartado_no_cuenta():
+    items = items_base()
+    items[0]["estado"] = "descartado"
+    assert ("brecha_sin_riesgo", "GAP-001") in claves(hall(items)[0])
+
+
+def test_punto_abierto_del_urs_sin_riesgo_dispara_y_vinculado_no():
+    d = docs()
+    d["URS"]["secciones"].append({"tipo": "tabla", "titulo": rav._af.TITULO_PUNTOS, "columnas": ["Punto abierto", "Fuentes"],
+                                  "filas": [["El manual fija un plazo de baja y el procedimiento fija otro", "MAN | SOP"]]})
+    assert fu_urs.urs_de_documento(d["URS"])["puntos_abiertos"]
+    assert claves(hall(items_base(), d=d)[0]) == {("brecha_sin_riesgo", "PA-001")}
+    items = items_base()
+    items[1]["campos"]["gap"] = "PA-001"
+    assert hall(items, d=d)[0] == []
+
+
+def test_sin_hlra_ni_puntos_no_hay_brechas():
+    d = docs()
+    d.pop("HLRA")
+    assert "brecha_sin_riesgo" not in codigos(hall(_sin_brecha(), d=d)[0])

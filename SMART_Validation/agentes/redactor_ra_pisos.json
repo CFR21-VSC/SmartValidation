@@ -4,7 +4,8 @@
     "farmacovigilancia": {
       "piso": 4,
       "grupos": [
-        ["farmacovigilancia", "evento adverso", "eventos adversos", "reaccion adversa", "reacciones adversas"]
+        ["farmacovigilancia", "evento adverso", "eventos adversos", "reaccion adversa", "reacciones adversas",
+         "caso grave", "casos graves", "caso no grave", "casos no graves", "notificador", "notificadora"]
       ]
     },
     "microbiologico": {
@@ -18,13 +19,15 @@
       "piso": 4,
       "grupos": [
         ["alarma", "alerta", "aviso"],
-        ["temperatura", "humedad", "cadena de frio", "monitoreo", "fuera de rango", "excursion"]
+        ["temperatura", "humedad", "cadena de frio", "monitoreo", "fuera de rango", "excursion",
+         "limite de alerta", "limites de alerta", "limite de accion", "limites de accion"]
       ]
     },
     "capacitacion": {
       "piso": 4,
       "grupos": [
-        ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud", "formacion", "calificacion del personal"],
+        ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud", "formacion", "calificacion del personal",
+         "confirmacion de lectura"],
         ["personal", "usuario", "operador", "analista", "empleado", "colaborador"]
       ]
     }

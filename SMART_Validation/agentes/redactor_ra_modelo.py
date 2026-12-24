@@ -12,7 +12,7 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, versiones
-from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_tandas as tr, redactor_urs_modelo as um
+from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
@@ -32,7 +32,7 @@ CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
 _RUTA_PROMPT, _RUTA_PROMPT_Q = os.path.join(_DIR, "redactor_ra.sistema.txt"), os.path.join(_DIR, "redactor_ra.calificado.txt")
-_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|riesgo|exclusion|control|mitigacion)\b", re.IGNORECASE)
+_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
 _CLAVES_RIESGO = frozenset(("urs", "peligro", "control", "origenes", "mitigacion", "S", "P", "D", "Pres", "Dres", "respaldo_residual",
                             "fundamento", "gap", "fc"))
 _CLAVES_EXCLUSION = frozenset(("urs", "motivo"))
@@ -40,7 +40,31 @@ _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
-_RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b", re.IGNORECASE)      # ids de las funciones y las brechas del HLRA dentro de un texto
+_RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
+# Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
+EXPLICACION_DE_MOTIVO = {
+    "forma": "la respuesta no tenía la forma pedida (todas las claves, sin saltos de línea)",
+    "largo": "un texto quedó fuera del largo permitido",
+    "urs_inexistente": "citaba un requisito que no existe",
+    "urs_fuera_de_alcance": "citaba un requisito fuera de alcance",
+    "urs_fuera_de_tanda": "citaba un requisito que no está en el mensaje",
+    "demasiados_urs": "citaba más de 3 requisitos",
+    "ref_inexistente": "citaba un origen que no existe",
+    "ref_fuera_de_tanda": "citaba un origen que no está en el mensaje",
+    "escala_fuera_de_rango": "S, P, D, Pres o Dres estaban fuera de su rango",
+    "residual_mayor": "Pres o Dres superaban a P o D",
+    "gap_inexistente": "el gap no es un id de un gap del mensaje",
+    "fc_inexistente": "el fc no es un ref de una función del mensaje",
+    "contiene_id": "un texto escribía identificadores",
+    "norma_citada": "un texto citaba una norma o un documento regulatorio",
+    "cifra_sin_origen": "un texto traía un número o una cantidad que los datos no dan (en el control solo valen los de las fuentes citadas)",
+    "juicio_de_aptitud": "un texto opinaba sobre el sistema o su cumplimiento, o hacía una recomendación",
+    "duplicado": "repetía un riesgo ya propuesto",
+    "control_sin_origen_descartado": "el control no citaba ninguna fuente",
+    "origenes_sin_control_descartados": "citaba orígenes sin describir un control",
+    "control_sin_fuente": "la fuente citada no dice lo que afirmaba el control",
+    "termino_sin_fuente": "el control traía un término que la fuente citada no trae",
+}
 _ESCALAS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 
 
@@ -59,7 +83,7 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema())
 
 
-_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json",
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_textos.py",
                     "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
@@ -166,11 +190,25 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     funciones = {f["ref"]: f for f in hlra.get("funciones") or []}
     for ref in ctx["funciones"]:
         partes.append(f'<funcion ref="{_attr(ref)}">{_san(funciones[ref].get("funcion"))}</funcion>')
-    titulos = {g["id"]: g for g in hlra.get("gaps") or []}
+    titulos = {g["id"]: g for g in tr.brechas(paquete)}
     for gid in ctx["gaps"]:
         partes.append(f'<gap id="{_attr(gid)}">{_san(titulos[gid].get("titulo"))}</gap>')
+    partes += _bloques_de_repesca(tanda)
     partes.append("</tanda>")
     return "\n".join(partes)
+
+
+def _bloques_de_repesca(tanda: dict) -> list:
+    """Por que se vuelve a pedir cada requisito: codigo cerrado y explicacion fija. Solo las tandas de repesca informada."""
+    motivos, cubiertos = tanda.get("motivos") or {}, tanda.get("cubiertos") or []
+    out = []
+    for u in tanda.get("items") or [] if "ronda" in tanda else []:
+        cods = [c for c in motivos.get(u) or [] if c in EXPLICACION_DE_MOTIVO]
+        texto = (" ".join(f"Se descartó ({c}): {EXPLICACION_DE_MOTIVO[c]}." for c in cods)
+                 or "El pedido anterior no dejó ni riesgo ni exclusión para este requisito.")
+        partes_si = "si" if u in cubiertos else "no"
+        out.append(f'<repesca urs="{_attr(u)}" ya_tiene_otro_riesgo="{partes_si}">{texto}</repesca>')
+    return out
 
 
 def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
@@ -230,22 +268,49 @@ def _motivo_ref(o: dict, ctx: dict, paquete: dict):
 _texto_del_origen, _base, _fuente_norma = ctl.texto_del_origen, ctl.base, ctl.fuente_norma
 
 
-def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict):
-    """contiene_id, norma_citada, juicio_de_aptitud y cifra_sin_origen de los textos libres de un item."""
+def respaldo_del_mensaje(tanda, paquete: dict) -> str:
+    """Los datos que el mensaje de la tanda mostro: respaldan las cifras de peligro, fundamento, mitigacion y motivo (nunca del control).
+    La cantidad de usuarios de cada rol va con sus unidades posibles para respaldar un conteo."""
+    if not isinstance(tanda, dict) or not tanda.get("items"):
+        return ""
+    roles = []
+    for r in (paquete.get("ficha") or {}).get("roles_usuarios") or []:
+        rol, n = r.get("rol"), r.get("cantidad")
+        if isinstance(rol, str) and isinstance(n, int) and not isinstance(n, bool):
+            roles.append(f"{n} usuarios; {n} personas; {n} {rol}; {n} {rol}s; {n} {rol}es")
+    visto = tx.contenido_del_mensaje(mensaje_usuario(tanda, paquete))
+    if tr.contexto_de_tanda(tanda, paquete)["roles"]:
+        visto += " " + "; ".join(roles)
+    return visto
+
+
+def _cifras_respaldadas(texto: str, base: str) -> bool:
+    """La cuenta de siempre; si no alcanza, se vuelve a mirar sin las expresiones que no son cifras."""
+    return fm._cifras_ok(texto, base) or fm._cifras_ok(tx.sin_expresiones_de_lenguaje(texto), base)
+
+
+def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict, control: str = "", mostrado: str = ""):
+    """contiene_id, norma_citada, juicio_de_aptitud y cifra_sin_origen de los textos libres de un item. `control` se mira solo contra lo
+    que citan los origenes; `textos` tambien contra lo que mostro el mensaje de la tanda."""
     textos = [_plano(t) for t in textos if t and t.strip()]
+    control = _plano(control)
+    todos = textos + ([control] if control else [])
     fuente = _fuente_norma(urs_ids, origenes, paquete)
-    for t in textos:
+    for t in todos:
         if um._RE_ID.search(t) or um._RE_GAP.search(t) or fm._RE_ID_PROPIO.search(t) or _RE_ID_HLRA.search(t):
             return "contiene_id"
         if um.norma_sin_fuente(t, fuente):
             return "norma_citada"
-    if any(af.tiene_juicio(t) for t in textos):
+    nombre = str((paquete.get("sistema") or {}).get("nombre") or "")
+    if any(tx.juicio_sobre_el_sistema(t, nombre) for t in todos):
         return "juicio_de_aptitud"
     base = _base(urs_ids, origenes, paquete)
-    return "cifra_sin_origen" if any(not fm._cifras_ok(t, base) for t in textos) else None
+    if control and not fm._cifras_ok(control, base):
+        return "cifra_sin_origen"
+    return "cifra_sin_origen" if any(not _cifras_respaldadas(t, base + " " + mostrado) for t in textos) else None
 
 
-def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict):
+def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict, mostrado: str = ""):
     if not _forma_riesgo(r):
         return "forma"
     if not (_dentro(r["peligro"], LARGO_PELIGRO) and _dentro(r["control"], LARGO_CONTROL) and _dentro(r["mitigacion"], LARGO_MITIGACION)
@@ -261,20 +326,20 @@ def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict):
         return "escala_fuera_de_rango"
     if r["Pres"] > r["P"] or r["Dres"] > r["D"]:
         return "residual_mayor"
-    if r["gap"] and r["gap"] not in {g.get("id") for g in (paquete.get("hlra") or {}).get("gaps") or []}:
+    if r["gap"] and r["gap"] not in {g["id"] for g in tr.brechas(paquete)}:
         return "gap_inexistente"
     if r["fc"] and r["fc"] not in {f.get("ref") for f in (paquete.get("hlra") or {}).get("funciones") or []}:
         return "fc_inexistente"
-    return _motivo_textos([r["peligro"], r["control"], r["mitigacion"], r["fundamento"]], r["urs"], r["origenes"], paquete)
+    return _motivo_textos([r["peligro"], r["mitigacion"], r["fundamento"]], r["urs"], r["origenes"], paquete, r["control"], mostrado)
 
 
-def _motivo_exclusion(e, tanda: dict, paquete: dict):
+def _motivo_exclusion(e, tanda: dict, paquete: dict, mostrado: str = ""):
     if not _forma_exclusion(e):
         return "forma"
     if not _dentro(e["motivo"], LARGO_MOTIVO):
         return "largo"
     motivo = _motivo_urs(e["urs"], tanda, paquete)
-    return motivo or _motivo_textos([e["motivo"]], e["urs"], [], paquete)
+    return motivo or _motivo_textos([e["motivo"]], e["urs"], [], paquete, mostrado=mostrado)
 
 
 def _item_riesgo(r: dict, tanda: dict) -> dict:
@@ -317,13 +382,16 @@ def _marcador(tanda_id, grupo, urs_id: str) -> dict:
             "campos": {"urs": [urs_id], "marcador": True}}
 
 
-def _fusionar(destino: dict, urs: list) -> bool:
-    """Suma a `destino` los URS de un duplicado si entran todos (hasta URS_MAX); si no entran no toca nada y devuelve False."""
+def _fusionar(destino: dict, urs: list, gap: str = "") -> bool:
+    """Suma a `destino` los URS de un duplicado si entran todos (hasta URS_MAX); si no entran no toca nada y devuelve False. La brecha del
+    duplicado no se pierde si el que queda no tenia."""
     actuales = destino["campos"]["urs"]
     nuevos = [u for u in urs if u not in actuales]
     if len(actuales) + len(nuevos) > URS_MAX:
         return False
     actuales.extend(nuevos)
+    if gap and not destino["campos"].get("gap"):
+        destino["campos"]["gap"] = gap
     return True
 
 
@@ -343,9 +411,11 @@ def origenes_heredados(item: dict, paquete: dict) -> dict:
 
 
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
-    """{"forma_ok", "items", "documento": {}, "descartados": {motivo: n}}. Un item descartado cuenta un solo motivo (el primero que falla).
+    """{"forma_ok", "items", "documento": {}, "descartados": {motivo: n}, "urs_descartados": {URS de la tanda: [motivos]}}. Un item
+    descartado cuenta un solo motivo (el primero que falla).
     `forma_ok` es False solo si la salida entera no se puede leer (dispara el reintento). En una tanda de repesca («R..»), cada URS de la
-    tanda sin riesgo ni exclusion recibe un marcador que la persona debe escribir o descartar."""
+    tanda sin riesgo ni exclusion recibe un marcador que la persona debe escribir o descartar (en la repesca informada, `sin_marcadores`,
+    los pone el trabajador al terminar la ultima ronda)."""
     vacio = {"forma_ok": False, "items": [], "documento": {}, "descartados": {}}
     try:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
@@ -355,31 +425,42 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             or not isinstance(crudo["exclusiones"], list)):
         return vacio
     descartados: dict = {}
+    urs_descartados: dict = {}
+    en_tanda = set(tanda.get("items") or [])
     ctx = tr.contexto_de_tanda(tanda, paquete)
+    mostrado = respaldo_del_mensaje(tanda, paquete)
     items, riesgos = [], []
-    for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx), _item_riesgo),
-                                           ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete), _item_exclusion)):
+    for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
+                                           ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):
         for x in lista:
             motivo = motivo_de(x)
             if motivo is not None:
                 descartados[motivo] = descartados.get(motivo, 0) + 1
+                citados = x.get("urs") if clase == "riesgo" and isinstance(x, dict) else None
+                for u in citados if isinstance(citados, list) else []:
+                    if isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, []):
+                        urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
             if clase == "riesgo":
                 x = _sin_respaldo(x, paquete)
             item = armar(x, tanda)
             if clase == "riesgo":
                 igual = next((r for r in riesgos if um._parecido(item["texto"], r["texto"])), None)
-                if igual is not None and _fusionar(igual, item["campos"]["urs"]):
+                if igual is not None and _fusionar(igual, item["campos"]["urs"], item["campos"]["gap"]):
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
                     continue
                 for aj in _ajustes(x):
                     descartados[aj] = descartados.get(aj, 0) + 1
                 riesgos.append(item)
             items.append(item)          # una exclusion nunca se descarta por repetida: dos requisitos distintos pueden tener el mismo motivo
-    if str(tanda.get("id", "")).startswith("R"):
+    con_riesgo = {u for r in riesgos for u in r["campos"]["urs"]}
+    for u in tanda.get("cubiertos") or []:          # se volvio a pedir el riesgo perdido y no llego: sigue pendiente
+        if u not in con_riesgo and u not in urs_descartados:
+            urs_descartados[u] = list((tanda.get("motivos") or {}).get(u) or [])
+    if str(tanda.get("id", "")).startswith("R") and not tanda.get("sin_marcadores"):
         cubiertos = tr.cubiertos([{"clase": i["clase"], "estado": "propuesto", "texto": i["texto"], "campos": i["campos"]} for i in items])
         items += [_marcador(tanda["id"], tanda["grupo"], u) for u in tanda.get("items") or [] if u not in cubiertos]
-    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados}
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "urs_descartados": urs_descartados}
 
 
 def _urs_del_item(item: dict) -> list:
@@ -393,7 +474,7 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
         return "forma"
     if not _dentro(texto, LARGO_PELIGRO if item.get("clase") == "riesgo" else LARGO_MOTIVO):
         return "largo"
-    return _motivo_textos([texto], _urs_del_item(item), item.get("origenes") or [], paquete)
+    return _motivo_textos([texto], _urs_del_item(item), item.get("origenes") or [], paquete, mostrado=respaldo_del_mensaje(tanda, paquete))
 
 
 def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
@@ -406,7 +487,8 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
         return "largo"
     if _plano(campos.get("control", "")) and not item.get("origenes"):
         return "ref_inexistente"       # un control existente solo vale con la fuente que lo describe
-    motivo = _motivo_textos(list(campos.values()), _urs_del_item(item), item.get("origenes") or [], paquete)
+    motivo = _motivo_textos([campos.get("mitigacion", "")], _urs_del_item(item), item.get("origenes") or [], paquete, campos.get("control", ""),
+                            respaldo_del_mensaje(tanda, paquete))
     if motivo or not _plano(campos.get("control", "")):
         return motivo
     conf = item.get("confirmado") if isinstance(item.get("confirmado"), dict) else {}
@@ -437,7 +519,7 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             perdidos.append(it)
             continue
         igual = next((a for a in aceptados if a["clase"] == "riesgo" and um._parecido(it["texto"], a["texto"])), None)
-        if igual is not None and _fusionar(igual, [u for u in it["campos"]["urs"]]):
+        if igual is not None and _fusionar(igual, it["campos"]["urs"], it["campos"]["gap"]):
             n += 1
             continue
         aceptados.append(it)

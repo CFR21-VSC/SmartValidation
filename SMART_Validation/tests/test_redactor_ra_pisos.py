@@ -2,6 +2,8 @@
 import json
 import os
 
+import pytest
+
 from _ra_helper import paquete
 from agentes import redactor_ra_pisos as pi
 
@@ -159,3 +161,33 @@ def test_sinonimos_microbiologicos_bioburden_carga_microbiana_y_biocarga():
     for t in ("monitoreo del bioburden en la sala", "recuento de la carga microbiana", "muestreo de biocarga del producto"):
         assert (pi.piso_desde_textos([t]) or {}).get("tema") == "microbiologico", t
     assert pi.piso_desde_textos(["informe del bioburden del lote"]) is None
+
+
+# ── sinonimos genericos de los cuatro temas ──────────────────────────────────
+
+@pytest.mark.parametrize("texto, tema", [
+    ("registrar cada caso grave recibido por el centro de atención", "farmacovigilancia"),
+    ("los casos graves se derivan el mismo día", "farmacovigilancia"),
+    ("un caso no grave se clasifica y se archiva", "farmacovigilancia"),
+    ("los casos no graves se revisan por lote", "farmacovigilancia"),
+    ("enviar la constancia al notificador", "farmacovigilancia"),
+    ("avisar cuando el valor de conductividad supera el límite de alerta", "alarmas"),
+    ("emitir un aviso al superar el límite de acción del agua", "alarmas"),
+    ("generar una alerta al superar el límite de acción del agua", "alarmas"),
+    ("revisar los límites de alerta del agua purificada", "alarmas"),
+    ("el usuario deja la confirmación de lectura del procedimiento", "capacitacion"),
+])
+def test_sinonimos_de_los_temas(texto, tema):
+    piso = pi.piso_desde_textos([texto])
+    assert (piso or {}).get("tema") == tema
+
+
+@pytest.mark.parametrize("texto", [
+    "cerrar el caso de soporte más grave de la semana",
+    "notificar el vencimiento de la licencia a la autoridad del área",
+    "respetar el límite de crédito del proveedor y avisar al comprador",
+    "la confirmación de lectura del código de barras en el depósito",
+    "el límite de acción comercial del mes",
+])
+def test_sinonimos_no_disparan_fuera_del_tema(texto):
+    assert pi.piso_desde_textos([texto]) is None

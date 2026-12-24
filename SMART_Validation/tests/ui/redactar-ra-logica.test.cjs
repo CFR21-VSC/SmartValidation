@@ -71,7 +71,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   const CODIGOS = ['urs_sin_riesgo', 'riesgo_urs_invalido', 'severidad_bajo_piso', 'severidad_contradice_hlra', 'hlra_alto_sin_riesgo_alto', 'control_sin_fuente',
     'deteccion_sin_control', 'residual_sin_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'rr_calculo', 'aplanamiento', 'id_duplicado', 'id_secuencia',
     'id_preexistente', 'id_sin_item', 'id_asignado_ausente', 'id_formato', 'fuente_ausente', 'autoverificacion_fallo', 'total_riesgos', 'total_urs', 'total_fuera_de_alcance',
-    'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total', 'exclusion_con_piso', 'termino_sin_fuente'];
+    'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total', 'exclusion_con_piso', 'termino_sin_fuente', 'brecha_sin_riesgo'];
   caso('RA: cada código de la autoverificación tiene texto propio, sin repetir el código', () => {
     for (const c of CODIGOS) {
       const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'RA-003' });
@@ -95,6 +95,19 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   caso('RA: «exclusion_con_piso» solo ofrece guardar igual (sin corrección automática)', () => {
     const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'exclusion_con_piso', donde: 'URS-005' }] });
     assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual']);
+  });
+  caso('RA: «brecha_sin_riesgo» se lee en español y solo ofrece guardar igual', () => {
+    const t = L.textoHallazgoAutoverificacion({ codigo: 'brecha_sin_riesgo', donde: 'GAP-002' });
+    assert.strictEqual(t, 'una brecha del HLRA o un punto abierto del URS que ningún riesgo trata (GAP-002)');
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'brecha_sin_riesgo', donde: 'PA-001' }] });
+    assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual']);
+  });
+  caso('RA: aviso de requisitos cuyo riesgo descartado no se pudo rehacer', () => {
+    assert.strictEqual(L.avisoDeRiesgosSinRehacer({}), '');
+    assert.strictEqual(L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: {} }), '');
+    assert.strictEqual(L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: { cifra_sin_origen: 2, juicio_de_aptitud: 1 } }),
+      'Hay requisitos con un riesgo descartado que no se pudo rehacer. Revisalos antes de guardar: 2 · cifra sin origen; 1 · afirmaba viabilidad o aptitud, o recomendaba.');
+    assert.ok(!L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: { '<img>': 1 } }).includes('<'));
   });
   caso('RA: hallazgo con corrección ofrece las dos salidas', () => {
     const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'rr_calculo', donde: 'RA-001', correccion: { a: 'RR 6' } }] });

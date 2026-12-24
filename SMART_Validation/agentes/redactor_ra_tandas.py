@@ -4,7 +4,7 @@ La particion y su verificacion son las del FRS (se reexportan, no se copian). Un
 o una exclusion viva con motivo escrito: un marcador sin editar («Requisito sin riesgo propuesto...») no cubre. Lo no cubierto se repesca.
 Nada de este modulo copia texto de las fuentes a un mensaje de error.
 """
-from . import redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu
+from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu
 
 particionar = frs_ta.particionar
 verificar_particion = frs_ta.verificar_particion
@@ -13,6 +13,13 @@ urs_de_tanda = frs_ta.urs_de_tanda
 CONTEXTO_MAX_CAR = frs_ta.CONTEXTO_MAX_CAR      # 12000
 TOPE_SIN_RIESGO = 200
 TEXTO_MARCADOR = "Requisito sin riesgo propuesto: escribí el motivo de la exclusión o descartá este ítem."
+
+
+def brechas(paquete: dict) -> list:
+    """[{"id", "titulo"}] de lo que el RA tiene que tratar: las brechas del HLRA y los puntos abiertos del URS («PA-001» por su posicion)."""
+    puntos = (paquete.get("urs") or {}).get("puntos_abiertos") or []
+    return [{"id": g["id"], "titulo": g.get("titulo")} for g in (paquete.get("hlra") or {}).get("gaps") or []] + \
+           [{"id": f"PA-{n:03d}", "titulo": p.get("texto")} for n, p in enumerate(puntos, 1)]
 
 
 def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
@@ -25,7 +32,7 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     texto = fu._norm(" ".join([tanda.get("grupo") or ""] + [(r.get("texto") or "") for r in urs_de_tanda(tanda, paquete)]))
     hlra = paquete.get("hlra") or {}
     funciones = [f["ref"] for f in hlra.get("funciones") or [] if fu._norm(f.get("funcion")) and fu._norm(f.get("funcion")) in texto]
-    gaps = [g["id"] for g in hlra.get("gaps") or []]
+    gaps = [g["id"] for g in brechas(paquete)]
     return {"items": base["items"], "pasos": base["pasos"], "interfaces": base["interfaces"], "roles": base["roles"],
             "frs": list(dict.fromkeys(frs)), "funciones": list(dict.fromkeys(funciones)), "gaps": list(dict.fromkeys(gaps))}
 
@@ -73,3 +80,30 @@ def cobertura(filas: list, paquete: dict) -> dict:
 def repesca(filas: list, paquete: dict, tandas: list) -> list:
     """Tandas «R01»... solo con los URS en alcance que ni un riesgo ni una exclusion escrita cubren (mismas reglas que el FRS)."""
     return frs_ta.repesca([{"id": r["id"]} for r in _sin_cubrir(filas, paquete)], paquete, tandas)
+
+
+def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, ronda: int) -> list:
+    """Tandas de repesca de la ronda `ronda` (1 o 2): lo no cubierto y, solo en la primera, lo cubierto que perdio un riesgo propio por
+    descarte (se reintenta una vez). Cada tanda lleva el motivo (codigos) de cada requisito y deja los marcadores para el final."""
+    pendientes = bm.descartes_pendientes(progreso, tandas)
+    hechos = cubiertos(filas)
+    pedir = [r["id"] for r in _sin_cubrir(filas, paquete)]
+    if ronda == 1:
+        pedir += [u for u in pendientes if u in hechos]
+    salida = frs_ta.repesca([{"id": u} for u in pedir], paquete, tandas)
+    for t in salida:
+        t.update({"ronda": ronda, "sin_marcadores": True, "motivos": {u: list(pendientes[u]) for u in t["items"] if u in pendientes},
+                  "cubiertos": [u for u in t["items"] if u in hechos]})
+    return salida
+
+
+def marcadores(filas: list, paquete: dict, tandas: list, hechas) -> list:
+    """Marcadores de lo que se repesco (tandas informadas ya redactadas) y sigue sin cubrir, uno por requisito y solo si no tiene ya uno
+    (descartado o no). Cada uno va en la ultima tanda que lo pidio."""
+    ultima = {u: t for t in tandas if t.get("sin_marcadores") and t["id"] in hechas for u in t["items"]}
+    hechos = cubiertos(filas)
+    con_marcador = {u for f in filas or [] if (f.get("campos") or {}).get("marcador") for u in _urs_de_fila(f)}
+    return [{"tanda": t["id"], "clase": "exclusion", "grupo": t["grupo"], "texto": TEXTO_MARCADOR, "origenes": [],
+             "campos": {"urs": [u], "marcador": True}}
+            for r in paquete["urs"].get("requisitos") or [] for u in [r["id"]]
+            for t in [ultima.get(u)] if t is not None and u not in hechos and u not in con_marcador]

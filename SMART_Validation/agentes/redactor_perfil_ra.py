@@ -6,6 +6,8 @@ numera y arma el documento. Nada de este modulo toca la base ni la red.
 Item canonico: clase riesgo|exclusion; `campos` exactos de un riesgo {"urs", "control", "mitigacion", "S_propuesta", ..., "respaldo_residual",
 "fundamento", "gap", "fc"} o de una exclusion {"urs", "marcador"}. Lo que la persona confirma (S, P, D, Pres, Dres, mitigacion) vive en `confirmado`.
 """
+import dataclasses
+
 from . import redactor_base_almacen as alm, redactor_base_modelo as bm, redactor_frs_urs as fu_urs, redactor_perfil_frs as pfrs
 from . import redactor_ra_autoverificar as autov, redactor_ra_calculo as ca, redactor_ra_documento as doc, redactor_ra_fuentes as fr
 from . import redactor_ra_modelo as mod, redactor_ra_pisos as pisos, redactor_ra_tandas as tr
@@ -31,7 +33,16 @@ def campos_de_item(item: dict) -> dict:
 
 def redactar_tanda(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None) -> dict:
     kw = {} if reloj is None else {"reloj": reloj}
-    return bm.redactar_tanda_generico(PERFIL, tanda, paquete, proveedor, modelo=modelo, tope_usd=tope_usd, **kw)
+    visto = {}
+
+    def verificar_y_anotar(texto, t, p):       # la base no conoce los requisitos de lo descartado: se anotan aca (ids y codigos)
+        v = verificar(texto, t, p)
+        visto.clear()
+        visto.update(v.get("urs_descartados") or {})
+        return v
+    perfil = dataclasses.replace(PERFIL, verificar=verificar_y_anotar)
+    res = bm.redactar_tanda_generico(perfil, tanda, paquete, proveedor, modelo=modelo, tope_usd=tope_usd, **kw)
+    return {**res, "urs_descartados": dict(visto)} if res["resultado"] == "redactado" and visto else res
 
 
 def verificar(texto, tanda, paquete) -> dict:
@@ -107,5 +118,5 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, texto_sistema_calificado=mod.texto_sistema_calificado,
     mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
-    repetidos=mod.repetidos, repesca=tr.repesca, campos_de_item=campos_de_item, fila_publica=fila_publica,
+    repetidos=mod.repetidos, repesca=tr.repesca, rondas_repesca=2, repesca_informada=tr.repesca_informada, marcadores=tr.marcadores, campos_de_item=campos_de_item, fila_publica=fila_publica,
     armar=armar, autoverificacion=autov.DECLARACION, meta_de=doc.meta_de, cobertura=tr.cobertura, versiones_vigentes=mod.versiones_vigentes)

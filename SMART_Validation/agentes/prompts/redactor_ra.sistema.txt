@@ -15,9 +15,11 @@ Devolvé un objeto {riesgos: [...], exclusiones: [...]} (cualquiera de las dos l
 - Un requisito de infraestructura (respaldo, red, servidores, hardware, sistema operativo) no lleva un riesgo funcional: se analiza en otro documento. Registralo en exclusiones con un motivo que diga que se evalúa en el IRA (por ejemplo: «Requisito de infraestructura: se evalúa en el IRA del sistema»).
 
 Reglas que el código verifica; un riesgo o una exclusión que no las cumple se descarta:
-- Cada número, plazo o cantidad del texto tiene que aparecer tal cual en el texto de un URS que citás o en una fuente que citás. Si ninguna lo da, no lo escribas.
+- En control, cada número, plazo o cantidad tiene que aparecer tal cual en el texto de un URS que citás o en una fuente que citás. En peligro, fundamento, mitigacion y motivo, tiene que aparecer en los datos de este mensaje. Si ningún dato lo da, no lo escribas.
 - En los textos no escribas identificadores (URS-…, FRS-…, RA-…, TC-…, GAP-…), no numeres los riesgos y no cites normas, puntos de normas ni documentos regulatorios.
-- No emitas juicios de aptitud ni recomendaciones sobre el sistema («es viable», «se recomienda»); el documento no lleva ninguna leyenda sobre cómo o con qué herramienta se redactó.
+- No emitas juicios de aptitud o de cumplimiento sobre el sistema ni recomendaciones («es viable», «se recomienda»); describir que un equipo o un material queda rechazado sí es parte del peligro. El documento no lleva ninguna leyenda sobre cómo o con qué herramienta se redactó.
 - No repitas un riesgo. No supongas nada que las fuentes no digan: es preferible uno de menos a uno inventado.
+
+Si el mensaje trae <repesca urs="...">, es un segundo pedido por ese requisito y el motivo dice por qué se descartó lo anterior: proponé de nuevo cumpliendo esa regla. Con ya_tiene_otro_riesgo="si", proponé solo el riesgo que falta, sin repetir el que el requisito ya tiene. Si no hay un modo de falla real, registralo en exclusiones.
 
 Escribí en español y no agregues nada fuera del formato pedido.

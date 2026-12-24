@@ -11,7 +11,7 @@ import { buildHash } from '../router.js';
 import {
   PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, documentoExistente, avisosDeEstado, avisoDeDocumento,
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
-  agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, mensajeDeError, mensajeDeErrorApi,
+  agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
   valorInicialDeSelector, valoresAConfirmar, textoPiso, calculoDeFila, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
@@ -693,6 +693,8 @@ export async function renderRedactar(ctx) {
     const des = descartesPorMotivo(t.descartados);
     if (des.length) hijos.push(el('details', { class: 'sv-redactor-detalles' }, el('summary', null, 'Descartados automáticamente (' + des.reduce((a, d) => a + d.n, 0) + ')'),
       el('ul', { class: 'sv-redactor-lista' }, des.map((d) => el('li', null, d.n + ' · ' + d.texto)))));
+    const sinRehacer = avisoDeRiesgosSinRehacer(t);
+    if (sinRehacer) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, sinRehacer));
     hijos.push(coberturaPanel(p.cobertura));
     if (rv) hijos.push(panelVerificacion(rv));
     if (p.camposDoc.length) hijos.push(panelDocumento());

@@ -9,12 +9,14 @@ fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`)
 `residual_sin_control`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
-«0»: nunca texto del documento. Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
+«0»: nunca texto del documento. Toda brecha del HLRA y todo punto
+abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
 Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
 `corregir_item` vuelve a calcular con el paquete del propio proyecto: solo vale lo que el codigo recalcula, nunca una severidad menor ni un
 residual menor. Los controles de juicio (contradiccion con el HLRA, aplanamiento) no proponen correccion.
 """
+import json
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
@@ -23,7 +25,10 @@ from . import redactor_base_almacen as alm
 from . import redactor_base_autoverificar as _ab
 from . import redactor_frs_urs as _fu_urs
 from . import redactor_ra_control as ctl
+from . import redactor_ra_modelo as mod
 from . import redactor_ra_pisos as pisos
+from . import redactor_ra_tandas as tr
+from . import redactor_ra_textos as tx
 from . import redactor_urs_fuentes as _fu
 
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
@@ -436,14 +441,69 @@ def _base_de_item(item, paquete) -> str:
     hlra = paquete.get("hlra") or {}
     fc, gap = alm.campos_vigentes_de(item).get("fc"), alm.campos_vigentes_de(item).get("gap")
     extra = [str(f.get("funcion") or "") for f in hlra.get("funciones") or [] if fc and f.get("ref") == fc]
-    extra += [str(g.get("titulo") or "") for g in hlra.get("gaps") or [] if gap and g.get("id") == gap]
+    extra += [str(g.get("titulo") or "") for g in tr.brechas(paquete) if gap and g["id"] == gap]
     return " ".join([ctl.base(urs, og, paquete), ctl.fuente_norma(urs, og, paquete)] + extra)
 
 
+def _mostrado(item, paquete, cache: dict) -> str:
+    """Los datos que vieron las tandas de los URS que cita el riesgo (el mensaje se rearma: es determinista)."""
+    urs = {u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)}
+    if "tandas" not in cache:
+        cache["tandas"] = tr.particionar(paquete)
+    partes = []
+    for t in cache["tandas"]:
+        if urs & set(t["items"]):
+            if t["id"] not in cache:
+                cache[t["id"]] = mod.respaldo_del_mensaje(t, paquete)
+            partes.append(cache[t["id"]])
+    return " ".join(partes)
+
+
+def _fuentes_de_siglas(paquete) -> str:
+    """Una sigla que figura en el URS, el FRS o la ficha del paquete no es un termino inventado."""
+    partes = [str(r.get("texto") or "") for k in ("urs", "frs") for r in (paquete.get(k) or {}).get("requisitos") or []]
+    return " ".join(partes + [json.dumps(paquete.get("ficha") or {}, ensure_ascii=False)])
+
+
+def _tiene_termino_ajeno(item, paquete, permitidos, cache) -> bool:
+    campos = item.get("campos") or {}
+    base = _base_de_item(item, paquete)
+    control = campos.get("control")
+    if isinstance(control, str) and _af.terminos_sin_fuente(control, base, permitidos):      # el control no se afloja
+        return True
+    piezas = [item["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in CAMPOS_TEXTO and k != "control"]
+    vistos = base + " " + _mostrado(item, paquete, cache)
+    siglas_base = vistos + " " + _fuentes_de_siglas(paquete)
+    definidas = set().union(*(tx.siglas_definidas(p) for p in piezas)) if piezas else set()
+    for pieza in piezas:
+        texto = tx.sin_expresiones_de_lenguaje(pieza)
+        aclaradas = tx.aclaraciones(texto)
+        if any(c == "numero" for c, _k in _af.claves_sin_fuente(texto, vistos, permitidos)):
+            return True
+        # una cifra entre parentesis se sigue mirando (sin acentos: «dias» y «días» son la misma unidad)
+        if any(c == "numero" for a in aclaradas for c, _k in _af.claves_sin_fuente(a, _af.norm(vistos), permitidos)):
+            return True
+        for clase, clave in _af.claves_sin_fuente(texto, siglas_base, permitidos):
+            if (clase == "sigla" and clave not in definidas) or (clase == "entre_marcas" and clave not in aclaradas):
+                return True
+    return False
+
+
 def terminos(ctx):
-    """Los terminos se miran sobre lo vigente (lo propuesto con lo que la persona corrigio por encima), no solo sobre lo propuesto."""
-    vigentes = {**ctx, "items": [{**i, "campos": alm.campos_vigentes_de(i)} if isinstance(i, dict) else i for i in ctx["items"] or []]}
-    return _af.hallazgos_de_terminos(vigentes, _base_de_item, lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")], campos_texto=CAMPOS_TEXTO)
+    """Los terminos se miran sobre lo vigente (lo propuesto con lo que la persona corrigio por encima). El control, contra lo que citan sus
+    fuentes; lo demas tambien contra lo que vio el modelo, sin juzgar las aclaraciones entre parentesis ni las siglas definidas."""
+    paquete, out, cache = ctx["paquete"], [], {}
+    permitidos = [str((paquete.get("sistema") or {}).get("nombre") or ""), "RI RR"]
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
+            continue
+        donde = str((ctx["ids"] or {}).get(it.get("id")) or f"{it.get('clase') or 'item'}-{it.get('orden', 0)}")
+        try:
+            if _tiene_termino_ajeno({**it, "campos": alm.campos_vigentes_de(it)}, paquete, permitidos, cache):
+                out.append((_af.CODIGO_TERMINO, donde))
+        except Exception:      # noqa: BLE001 - un item que no se pudo mirar es un hallazgo, nunca un salto
+            out.append(("autoverificacion_fallo", donde))
+    return out
 
 
 # ── nada en alcance queda fuera en silencio ──────────────────────────────────────────────────────
@@ -457,6 +517,15 @@ def _exclusiones(ctx) -> list:
                 if isinstance(f, list) and len(f) >= 3:
                     out.append((g._texto_celda(f[0]), _urs_de_fila({"urs": f[1]}), g._texto_celda(f[2])))
     return out
+
+
+def brechas_sin_riesgo(ctx) -> list:
+    """Toda brecha del HLRA guardado y todo punto abierto del URS guardado termina vinculado (`gap`) a un riesgo del documento. Sin
+    correccion automatica: la persona lo guarda igual con su decision."""
+    hlra = _hlra(ctx)
+    paquete = {"urs": _urs_guardado(ctx), "hlra": {"gaps": _fu.hlra_de_documento(hlra)["gaps"]} if hlra is not None else {}}
+    tratadas = {alm.campos_vigentes_de(i).get("gap") for i in _por_ra(ctx).values()}
+    return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in tratadas]
 
 
 def completitud(ctx) -> list:
@@ -511,5 +580,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas
     refs={"URS": "URS", "URS-NF": "URS", "FRS": "FRS", "FRS-IF": "FRS", "GAP": "HLRA", "FC": "HLRA", "RA": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos), completitud=(completitud,), items=corregir_item, ids_propios=ids_propios,
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
     ignorables=(r"^\d+$", r"^\d+-\d+$", r"\(≥20\)|\(9-18\)", r"S = 5 nunca queda en BAJO", r"RR ≤ 8\b|RR = 8 \(BAJO\)"))
