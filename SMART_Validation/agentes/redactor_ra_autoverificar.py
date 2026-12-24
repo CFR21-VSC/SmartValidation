@@ -419,12 +419,13 @@ def _g_pendientes_citados(ctx) -> list:
 
 def _g_exclusion_con_piso(ctx) -> list:
     """Un URS en alcance cuyo texto cae en un tema con piso (farmacovigilancia, microbiologico, alarmas, capacitacion, trazabilidad) y que quedo cerrado con una
-    exclusion, sin ningun riesgo que lo cite: el piso no se saltea. Sin correccion automatica; la persona lo guarda igual con su decision."""
+    exclusion, sin ningun riesgo que lo cite: el piso no se saltea (salvo un requisito accesorio del tema, ver `pisos.piso_de_requisito`).
+    Sin correccion automatica; la persona lo guarda igual con su decision."""
     con_riesgo = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
     excluidos = {u for _n, us, motivo in _exclusiones(ctx) if motivo.strip() for u in us} - con_riesgo
     out = []
     for r in _urs_guardado(ctx)["requisitos"]:
-        if r["id"] in excluidos and pisos.piso_desde_textos([r.get("texto"), r.get("grupo")]):
+        if r["id"] in excluidos and pisos.piso_de_requisito(r.get("texto"), r.get("grupo")):
             out.append(("exclusion_con_piso", r["id"]))
     return out
 
@@ -527,12 +528,14 @@ def _exclusiones(ctx) -> list:
 
 
 def brechas_sin_riesgo(ctx) -> list:
-    """Toda brecha del HLRA guardado y todo punto abierto del URS guardado termina vinculado (`gap`) a un riesgo del documento. Sin
-    correccion automatica: la persona lo guarda igual con su decision."""
+    """Toda brecha del HLRA guardado y todo punto abierto del URS guardado termina vinculado (`gap`) a un riesgo del documento. La brecha y
+    el punto abierto que dicen lo mismo se cuentan una vez y los cubre cualquiera de los dos ids. Sin correccion automatica: la persona lo
+    guarda igual con su decision."""
     hlra = _hlra(ctx)
     paquete = {"urs": _urs_guardado(ctx), "hlra": {"gaps": _fu.hlra_de_documento(hlra)["gaps"]} if hlra is not None else {}}
-    tratadas = {alm.campos_vigentes_de(i).get("gap") for i in _por_ra(ctx).values()}
-    return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in tratadas]
+    pares = tr.pares_de_brechas(paquete)
+    tratadas = {pares.get(g, g) for g in (alm.campos_vigentes_de(i).get("gap") for i in _por_ra(ctx).values())}
+    return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in pares and g["id"] not in tratadas]
 
 
 def completitud(ctx) -> list:

@@ -6,6 +6,7 @@ y descarta lo que no pasa, contando por motivo. Calcular niveles, residuales y a
 de las fuentes van al modelo saneados y delimitados como dato, nunca como instruccion. Ningun mensaje, motivo ni error copia texto de las
 fuentes ni del modelo. Reutiliza (sin editarlas) las funciones de verificacion del URS y del FRS.
 """
+import copy
 import json
 import os
 import re
@@ -27,7 +28,9 @@ MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance",
                     # ajustes visibles: el riesgo se conserva pero se tira algo del modelo (se cuentan para que no pasen en silencio)
                     "control_sin_origen_descartado", "origenes_sin_control_descartados",
                     # solo al editar el control: la fuente que cita no lo dice
-                    "control_sin_fuente", "termino_sin_fuente")
+                    "control_sin_fuente", "termino_sin_fuente",
+                    # al editar el control, o como ajuste visible de lo que propuso el modelo: una lista de roles no es un control
+                    "control_sin_accion")
 CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
@@ -37,6 +40,7 @@ _CLAVES_RIESGO = frozenset(("urs", "peligro", "control", "origenes", "mitigacion
                             "fundamento", "gap", "fc"))
 _CLAVES_EXCLUSION = frozenset(("urs", "motivo"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
+_FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
@@ -64,6 +68,7 @@ EXPLICACION_DE_MOTIVO = {
     "origenes_sin_control_descartados": "citaba orígenes sin describir un control",
     "control_sin_fuente": "la fuente citada no dice lo que afirmaba el control",
     "termino_sin_fuente": "el control traía un término que la fuente citada no trae",
+    "control_sin_accion": "el control solo enumeraba roles o permisos, sin decir qué impide, exige, registra o detecta el sistema",
 }
 _ESCALAS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 
@@ -286,7 +291,7 @@ def respaldo_del_mensaje(tanda, paquete: dict) -> str:
 
 def _cifras_respaldadas(texto: str, base: str) -> bool:
     """La cuenta de siempre; si no alcanza, se vuelve a mirar sin las expresiones que no son cifras."""
-    return fm._cifras_ok(texto, base) or fm._cifras_ok(tx.sin_expresiones_de_lenguaje(texto), base)
+    return fm._cifras_ok(texto, base) or tx.cifras_respaldadas(texto, base)
 
 
 def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict, control: str = "", mostrado: str = ""):
@@ -363,7 +368,10 @@ def _sin_respaldo(r: dict, paquete: dict) -> dict:
     if not _plano(r["control"]) or not r["origenes"]:
         return r
     visto = {"origenes": r["origenes"], "campos": {"urs": r["urs"], "control": r["control"]}}
-    return r if ctl.motivo_control(visto, paquete) is None else {**r, "origenes": []}
+    motivo = ctl.motivo_control(visto, paquete)
+    if motivo == "control_sin_accion":          # una lista de roles tampoco es una mitigacion: se quita entera
+        return {**r, "control": "", "origenes": [], "respaldo_residual": "mitigacion" if _plano(r["mitigacion"]) else "ninguno"}
+    return r if motivo is None else {**r, "origenes": []}
 
 
 def _ajustes(r: dict) -> list:
@@ -430,6 +438,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     ctx = tr.contexto_de_tanda(tanda, paquete)
     mostrado = respaldo_del_mensaje(tanda, paquete)
     items, riesgos = [], []
+    pares = tr.pares_de_brechas(paquete)
     for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
                                            ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):
         for x in lista:
@@ -441,15 +450,17 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                     if isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, []):
                         urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
+            sin_accion = False
             if clase == "riesgo":
+                con_control = bool(_plano(x["control"]))
                 x = _sin_respaldo(x, paquete)
+                sin_accion = con_control and not _plano(x["control"])
             item = armar(x, tanda)
             if clase == "riesgo":
-                igual = next((r for r in riesgos if um._parecido(item["texto"], r["texto"])), None)
-                if igual is not None and _fusionar(igual, item["campos"]["urs"], item["campos"]["gap"]):
+                if _unir(riesgos, item, pares):
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
                     continue
-                for aj in _ajustes(x):
+                for aj in _ajustes(x) + (["control_sin_accion"] if sin_accion else []):
                     descartados[aj] = descartados.get(aj, 0) + 1
                 riesgos.append(item)
             items.append(item)          # una exclusion nunca se descarta por repetida: dos requisitos distintos pueden tener el mismo motivo
@@ -496,7 +507,56 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
     return ctl.motivo_control({**item, "confirmado": {**conf, "campos": {**editados, **campos}}}, paquete)      # la fuente tiene que decirlo
 
 
-def repetidos(items: list, previos, existentes, previas=()) -> tuple:
+PARECIDO_EN_LA_MISMA_BRECHA = 0.5      # raices en comun sobre el total, entre dos riesgos que ya citan la misma brecha
+_VALORES = ("S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta")
+
+
+def _misma_brecha(a: dict, b: dict, pares: dict) -> bool:
+    """Dos riesgos sobre la misma brecha (o su punto abierto) que describen el mismo peligro, aunque esten en requisitos distintos."""
+    ga, gb = a["campos"].get("gap"), b["campos"].get("gap")
+    if not ga or not gb or pares.get(ga, ga) != pares.get(gb, gb) or um.cifras_de(a["texto"]) != um.cifras_de(b["texto"]):
+        return False
+    x, y = tr.raices(a["texto"]), tr.raices(b["texto"])
+    return bool(x | y) and len(x & y) / len(x | y) >= PARECIDO_EN_LA_MISMA_BRECHA
+
+
+def _unir(riesgos: list, item: dict, pares: dict) -> bool:
+    """Fusiona `item` en el primer riesgo de `riesgos` que lo repite y tiene lugar para sus URS. Por brecha, queda la S, P, D y residual mas
+    altos de los dos: unir no baja nada."""
+    for r in riesgos:
+        por_brecha = _misma_brecha(item, r, pares)
+        if (por_brecha or um._parecido(item["texto"], r["texto"])) and _fusionar(r, item["campos"]["urs"], item["campos"]["gap"]):
+            if por_brecha:
+                r["campos"].update({k: max(r["campos"][k], item["campos"][k]) for k in _VALORES})
+            return True
+    return False
+
+
+def vincular(vinculos: list, previas=()) -> tuple:
+    """(items a conservar, [(id de fila, campos nuevos)], 0). Un riesgo que repite, sobre la misma brecha, el de una fila de otra tanda le suma
+    sus URS (si entran todos); si no, se conserva. Cada fusionado deja una marca que `repetidos` cuenta como duplicado."""
+    conservar, cambios = [], {}
+    filas = [f for f in previas or [] if f.get("clase") == "riesgo" and f.get("estado") != "descartado"]
+    for v in vinculos or []:
+        item = v["item"]
+        for f in filas:
+            destino = {**f, "campos": cambios.get(f["id"]) or copy.deepcopy(f["campos"])}
+            if not _misma_brecha(item, destino, v.get("pares") or {}):
+                continue
+            if set(_urs_del_item(item)) <= set(_urs_del_item(destino)):
+                conservar.append(dict(_FUSIONADO))
+                break
+            if _fusionar(destino, item["campos"]["urs"], item["campos"]["gap"]):
+                destino["campos"].update({k: max(destino["campos"][k], item["campos"][k]) for k in _VALORES})
+                cambios[f["id"]] = destino["campos"]
+                conservar.append(dict(_FUSIONADO))
+                break
+        else:
+            conservar.append(item)
+    return conservar, list(cambios.items()), 0
+
+
+def repetidos(items: list, previos, existentes, previas=(), pares=None) -> tuple:
     """Pasada global al unir tandas. Solo se comparan riesgos (las exclusiones nunca se descartan por repetidas: dos requisitos distintos
     pueden tener el mismo motivo; los marcadores tampoco). Un riesgo casi igual a otro de esta lista le suma sus URS (hasta URS_MAX) y se
     descarta; si sus URS no entran no se descarta. Contra un riesgo de otra tanda (`previas`: las filas ya guardadas, que aca no se pueden
@@ -510,6 +570,9 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     previos_con_urs = [(_plano(f["texto"]), set(_urs_del_item(f))) for f in filas_previas]
     aceptados, perdidos, n = [], [], 0
     for it in items:
+        if it["clase"] == _FUSIONADO["clase"]:       # ya sumado a la fila de otra tanda por `vincular`
+            n += 1
+            continue
         if it["clase"] != "riesgo":
             aceptados.append(it)
             continue
@@ -518,8 +581,7 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             n += 1
             perdidos.append(it)
             continue
-        igual = next((a for a in aceptados if a["clase"] == "riesgo" and um._parecido(it["texto"], a["texto"])), None)
-        if igual is not None and _fusionar(igual, it["campos"]["urs"], it["campos"]["gap"]):
+        if _unir([a for a in aceptados if a["clase"] == "riesgo"], it, pares or {}):
             n += 1
             continue
         aceptados.append(it)

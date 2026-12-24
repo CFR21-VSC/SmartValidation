@@ -748,7 +748,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', control_sin_fuente: 'un control que su fuente no dice'
+  desempeno_sin_cifra: 'desempeño sin cifra', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

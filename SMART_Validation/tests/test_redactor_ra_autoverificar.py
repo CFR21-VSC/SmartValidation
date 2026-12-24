@@ -809,3 +809,34 @@ def test_sin_hlra_ni_puntos_no_hay_brechas():
     d = docs()
     d.pop("HLRA")
     assert "brecha_sin_riesgo" not in codigos(hall(_sin_brecha(), d=d)[0])
+
+
+# ── la brecha del HLRA y su punto abierto del URS son una sola ────────────────
+
+def _docs_par(punto="Las fuentes difieren sobre si la copia de seguridad está documentada o no"):
+    d = docs()
+    d["URS"]["secciones"].append({"tipo": "tabla", "titulo": rav._af.TITULO_PUNTOS, "columnas": ["Punto abierto", "Fuentes"],
+                                  "filas": [[punto, "MAN | SOP"]]})
+    return d
+
+
+@pytest.mark.parametrize("citado", ["GAP-001", "PA-001"])
+def test_la_brecha_y_su_punto_abierto_quedan_cubiertos_con_cualquiera_de_los_dos(citado):
+    items = _sin_brecha()
+    items[0]["campos"]["gap"] = citado
+    assert "brecha_sin_riesgo" not in codigos(hall(items, d=_docs_par())[0])
+
+
+def test_la_brecha_y_su_punto_abierto_sin_riesgo_se_cuentan_una_vez():
+    h = hall(_sin_brecha(), d=_docs_par())[0]
+    assert claves(h) == {("brecha_sin_riesgo", "GAP-001")}
+
+
+def test_una_brecha_y_un_punto_abierto_de_otro_tema_se_cuentan_aparte():
+    h = hall(_sin_brecha(), d=_docs_par("El manual fija un plazo de baja y el procedimiento fija otro"))[0]
+    assert claves(h) == {("brecha_sin_riesgo", "GAP-001"), ("brecha_sin_riesgo", "PA-001")}
+
+
+def test_la_exclusion_de_un_requisito_accesorio_de_un_tema_con_piso_no_dispara():
+    d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "conservar los legajos de formación del personal", "M", "MEDIO")])
+    assert hall(items_base() + [trd.exclusion("f6", ("URS-005",), grupo="Accesos")], d=d)[0] == []

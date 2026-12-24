@@ -1,5 +1,5 @@
 {
-  "_nota": "Pisos de severidad del RA (decisiones del dueno 2026-12-22 y 2026-12-24). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra; con * al final vale cualquier terminacion). El piso rige para la falla principal del tema: se anula si el peligro del riesgo nombra una funcion accesoria (`accesorias`, comunes a todos, mas las del tema) y ningun termino de `falla_principal`; en la duda se mantiene. `ignorar` son frases que se quitan antes de buscar. Archivo propio del RA: lo revisa Federico antes de liberar.",
+  "_nota": "Pisos de severidad del RA (decisiones del dueno 2026-12-22 y 2026-12-24). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra; con * al final vale cualquier terminacion). El piso rige para la falla principal del tema: se anula si el peligro del riesgo nombra una funcion accesoria (`accesorias`, comunes a todos, mas las del tema) y ningun termino de `falla_principal`; en la duda se mantiene. `ignorar` son frases que se quitan antes de buscar. Una exclusion no saltea el piso, salvo que el requisito sea accesorio: en los temas con `funcion_principal`, si nombra una accesoria (o una de `accesorias_de_requisito`) y ningun termino de `funcion_principal` ni de `falla_principal`. Archivo propio del RA: lo revisa Federico antes de liberar.",
   "accesorias": ["acuse", "confirmacion de lectura", "historial", "listado", "reporte de gestion", "informe de gestion",
                  "exportar", "exportacion", "imprimir", "impresion"],
   "temas": {
@@ -24,7 +24,8 @@
     "alarmas": {
       "piso": 4,
       "accesorias": ["reconocimiento de la alarma", "reconocimiento de alarma", "reconocimiento de la alerta", "reconocimiento de alerta",
-                     "reconocer la alarma", "reconocer la alerta"],
+                     "reconocer la alarma", "reconocer la alerta", "alarma reconocida", "alerta reconocida"],
+      "funcion_principal": ["avis*", "alert*", "dispar*", "activ*", "sonar", "suene", "notific*", "emit*", "gener*", "detect*"],
       "falla_principal": ["no dispar*", "no se dispar*", "no suen*", "no activ*", "no se activ*", "no avis*", "no se avis*", "no alert*",
                           "no notific*", "no se notific*", "no detect*", "no se detect*", "no genera", "no se genera", "no emite", "no se emite",
                           "inhib*", "desactiv*", "silenci*", "sin aviso", "sin alarma", "sin alerta", "falla la alarma", "falla de la alarma"],
@@ -39,6 +40,8 @@
       "falla_principal": ["sin capacitacion", "sin entrenamiento", "sin formacion", "sin habilitacion", "no habilitad*", "no capacitad*",
                           "no entrenad*", "sin estar capacitad*", "sin haber sido capacitad*", "capacitacion vencida", "entrenamiento vencido",
                           "formacion vencida"],
+      "accesorias_de_requisito": ["conservar", "conservacion", "retencion"],
+      "funcion_principal": ["impedir", "impid*", "bloque*", "restring*", "restrinj*", "habilit*", "asign*", "vencid*", "vencimiento", "firm*", "ejecut*"],
       "grupos": [
         ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud", "formacion", "calificacion del personal",
          "confirmacion de lectura"],
@@ -52,14 +55,22 @@
       "falla_principal": ["sin registrar", "no queda registr*", "no se registr*", "no registr*", "sin registro", "sin rastro", "sin dejar rastro",
                           "no se puede reconstruir", "imposible reconstruir", "no permite reconstruir", "pierde el vinculo", "pierden el vinculo",
                           "perdida del vinculo", "sin vinculo", "perdida de trazabilidad", "se pierde la trazabilidad", "sin trazabilidad",
-                          "sin conservar", "no conserva*", "sobrescri*", "se borr*", "usuario generico", "cuenta compartida"],
+                          "sin conservar", "no conserva*", "sobrescri*", "se borr*", "usuario generico", "cuenta compartida",
+                          "sesion compartida", "sesion de windows compartida", "sesion de windows se comparte", "sin usuarios propios",
+                          "cuenta de administrador compartida", "no se puede atribuir", "impide atribuir", "impide reconstruir",
+                          "sin identificar al usuario", "no identifica al usuario", "quien lo hizo", "no queda constancia", "sin fecha y hora",
+                          "se sobrescri*", "sin origen del dato", "se pierde el origen del dato"],
       "grupos": [
         ["trazabilidad", "rastro de auditoria", "registro de auditoria", "pista de auditoria", "audit trail", "sin registrar quien",
          "sin registrar el usuario", "no queda registro de quien", "no queda registrado quien", "sin conservar el valor anterior",
          "no conserva el valor anterior", "sin dejar rastro", "no se puede reconstruir", "imposible reconstruir", "no permite reconstruir",
-         "pierde el vinculo", "pierden el vinculo", "perdida del vinculo", "sin vinculo con", "usuario generico", "cuenta compartida"],
+         "pierde el vinculo", "pierden el vinculo", "perdida del vinculo", "sin vinculo con", "usuario generico", "cuenta compartida",
+                          "sesion compartida", "sesion de windows compartida", "sesion de windows se comparte", "sin usuarios propios",
+                          "cuenta de administrador compartida", "no se puede atribuir", "impide atribuir", "impide reconstruir",
+                          "sin identificar al usuario", "no identifica al usuario", "quien lo hizo", "no queda constancia", "sin fecha y hora",
+                          "se sobrescri*", "sin origen del dato", "se pierde el origen del dato"],
         ["liberacion", "liberar", "disposicion", "aprobacion", "decision de calidad", "resultado", "lote", "muestra", "unidad", "donante",
-         "equipo", "desvio", "registro gxp", "registro critico", "especificacion", "calibracion", "dato crudo", "datos crudos",
+         "equipo", "desvio", "desviacion menor", "desviacion mayor", "registro de desviacion", "registro de una desviacion", "datos gxp", "registro gxp", "registro critico", "especificacion", "calibracion", "dato crudo", "datos crudos",
          "certificado de analisis"]
       ]
     }

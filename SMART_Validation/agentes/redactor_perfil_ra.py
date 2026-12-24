@@ -31,6 +31,15 @@ def campos_de_item(item: dict) -> dict:
     return dict(c)
 
 
+def apartar_vinculos(verificado: dict, pares=None) -> dict:
+    """Los riesgos con brecha salen de `items` como vinculos: la base los pasa por `vincular`, que puede sumarlos a una fila de otra tanda."""
+    con = [i for i in verificado.get("items") or [] if i["clase"] == "riesgo" and i["campos"].get("gap")]
+    if not con:
+        return verificado
+    return {**verificado, "items": [i for i in verificado["items"] if not any(i is c for c in con)],
+            "vinculos": [{"item": i, "pares": pares or {}} for i in con]}
+
+
 def redactar_tanda(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None) -> dict:
     kw = {} if reloj is None else {"reloj": reloj}
     visto = {}
@@ -39,7 +48,7 @@ def redactar_tanda(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None) -
         v = verificar(texto, t, p)
         visto.clear()
         visto.update(v.get("urs_descartados") or {})
-        return v
+        return apartar_vinculos(v, tr.pares_de_brechas(p))
     perfil = dataclasses.replace(PERFIL, verificar=verificar_y_anotar)
     res = bm.redactar_tanda_generico(perfil, tanda, paquete, proveedor, modelo=modelo, tope_usd=tope_usd, **kw)
     return {**res, "urs_descartados": dict(visto)} if res["resultado"] == "redactado" and visto else res
@@ -118,5 +127,5 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, texto_sistema_calificado=mod.texto_sistema_calificado,
     mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
-    repetidos=mod.repetidos, repesca=tr.repesca, rondas_repesca=2, repesca_informada=tr.repesca_informada, marcadores=tr.marcadores, campos_de_item=campos_de_item, fila_publica=fila_publica,
+    repetidos=mod.repetidos, vincular=mod.vincular, repesca=tr.repesca, rondas_repesca=2, repesca_informada=tr.repesca_informada, marcadores=tr.marcadores, campos_de_item=campos_de_item, fila_publica=fila_publica,
     armar=armar, autoverificacion=autov.DECLARACION, meta_de=doc.meta_de, cobertura=tr.cobertura, versiones_vigentes=mod.versiones_vigentes)

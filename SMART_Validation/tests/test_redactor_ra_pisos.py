@@ -276,3 +276,64 @@ def test_el_sistema_no_arrastra_piso_a_un_riesgo_que_no_trata_del_tema():
     it = _item(["URS-001"], peligro="La preferencia de pantalla no se conserva", grupo="Configuración")
     it["campos"]["fc"] = "FC-01"
     assert pi.piso_de(it, p) is None
+
+
+# ── autoria y constancia ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("texto", [
+    "No se puede atribuir el asiento de cada muestra a una persona",
+    "Una sesión compartida impide atribuir quién liberó el lote",
+    "Se impide reconstruir el resultado del ensayo",
+    "Los asientos quedan sin usuarios propios en la disposición del lote",
+    "No queda constancia del cambio de la especificación",
+    "El resultado se sobrescribe con el siguiente",
+    "La disposición queda sin identificar al usuario",
+    "Nadie sabe quién lo hizo en el registro de calibración",
+    "El lote se asienta sin fecha y hora",
+    "Se pierde el origen del dato del certificado de análisis",
+    "Una cuenta de administrador compartida cambia datos GxP",
+    "La desviación menor se corrige y no queda constancia",
+])
+def test_perder_autoria_o_constancia_de_un_registro_critico_lleva_piso(texto):
+    assert pi.piso_desde_textos([texto]) == {"piso": 4, "tema": "trazabilidad"}
+
+
+@pytest.mark.parametrize("texto", [
+    "La matriz de trazabilidad no muestra el resultado de la prueba",
+    "La trazabilidad de requisitos no cubre el ensayo del lote",
+    "Una sesión compartida del comedor deja ver el menú",
+    "Se registra la fecha y hora de cada muestra",
+    "El origen del dato de la muestra se muestra en pantalla",
+    "No queda constancia del color elegido para el menú",
+])
+def test_autoria_sin_registro_critico_o_matriz_de_requisitos_no_llevan_piso(texto):
+    assert pi.piso_desde_textos([texto]) is None
+
+
+# ── accesorios ───────────────────────────────────────────────────────────────
+
+def test_una_alarma_reconocida_es_accesoria():
+    urs = ["emitir una alarma cuando la humedad del depósito sale de rango"]
+    for peligro in ("La alarma reconocida queda sin comentario de cierre", "Una alerta reconocida se archiva sin nota"):
+        assert pi.piso_desde_textos(urs + [peligro], [peligro]) is None
+    peligro = "No se dispara la alarma y la alarma reconocida anterior la tapa"
+    assert pi.piso_desde_textos(urs + [peligro], [peligro]) == {"piso": 4, "tema": "alarmas"}
+
+
+@pytest.mark.parametrize("texto", [
+    "Conservar los legajos de formación del personal durante el plazo fijado",
+    "La retención de las constancias de entrenamiento de cada operador dura lo pactado",
+])
+def test_la_exclusion_de_un_requisito_accesorio_del_tema_no_se_marca(texto):
+    assert pi.piso_de_requisito(texto, "G") is None
+
+
+@pytest.mark.parametrize("texto,tema", [
+    ("Impedir que un operador sin entrenamiento firme y conservar el intento", "capacitacion"),
+    ("Bloquear la tarea al personal con la formación vencida y conservar el historial", "capacitacion"),
+    ("Registrar la formación del personal", "capacitacion"),
+    ("Avisar cuando la humedad del depósito salga de rango y guardar el reconocimiento de la alarma", "alarmas"),
+    ("Exportar el rastro de auditoría de los lotes", "trazabilidad"),
+])
+def test_la_exclusion_de_la_funcion_principal_del_tema_se_sigue_marcando(texto, tema):
+    assert pi.piso_de_requisito(texto, "G")["tema"] == tema

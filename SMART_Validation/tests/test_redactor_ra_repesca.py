@@ -132,3 +132,11 @@ def test_tras_dos_rondas_queda_un_solo_marcador(srv_mal):
     assert [p["tanda"] for p in t["progreso"]] == ["T01", "T02", "T03", "T04", "R01", "R02"]
     assert [f["campos"]["urs"] for f in filas if f["campos"].get("marcador")] == [["URS-002"]]
     assert t["riesgos_sin_rehacer"] == {"cifra_sin_origen": 1, "juicio_de_aptitud": 1}
+
+
+def test_los_riesgos_con_brecha_pasan_por_la_union_entre_tandas():
+    """El perfil aparta los riesgos con brecha como vinculos: la base los une con las filas de otras tandas."""
+    r = salida([riesgo(urs=["URS-001"], gap="GAP-001"), riesgo(urs=["URS-002"], peligro="Una muestra se da de baja sin motivo y nadie lo advierte")])
+    v = pra.apartar_vinculos(mod.verificar(r, T_REG, P))
+    assert [i["campos"]["gap"] for i in v["items"]] == [""] and [x["item"]["campos"]["gap"] for x in v["vinculos"]] == ["GAP-001"]
+    assert pra.PERFIL.vincular is mod.vincular

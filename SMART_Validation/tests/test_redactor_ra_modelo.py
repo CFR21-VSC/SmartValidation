@@ -3,8 +3,10 @@ import copy
 import json
 import re
 
+import pytest
+
 from _ra_helper import paquete
-from agentes import redactor_ra_modelo as mod, redactor_ra_tandas as ta
+from agentes import redactor_base_trabajo as trabajo, redactor_ra_control as ctl, redactor_ra_modelo as mod, redactor_ra_tandas as ta
 
 
 def _p():
@@ -550,3 +552,167 @@ def test_las_instrucciones_traen_las_anclas_de_S_P_y_D():
                   "no el valor del medio", "La revisión por una segunda persona baja D, nunca S", "la mitigación propuesta no baja el residual"):
         assert ancla in t, ancla
     assert "bajan por tu mitigación propuesta" not in t
+
+
+# ── la escala en prosa y los conteos sin unidad de medida no son cifras ──────
+
+@pytest.mark.parametrize("fundamento", [
+    "P y D son 3 porque el ingreso es manual y nadie lo revisa despues",
+    "La P baja a 1 y la D se mantiene en 3 porque la carga sigue siendo manual",
+    "La severidad es 4 y la detección es de 2 porque hay una revisión posterior",
+    "S, P y D quedan en 4, 2 y 3 segun como esta armada la carga",
+    "Probabilidad 3 y detectabilidad 3 dejan un nivel alto de exposicion",
+    "P valen 2 y D queda 2 porque el aviso se puede ignorar sin mas",
+])
+def test_la_escala_nombrada_en_prosa_no_es_una_cifra(fundamento):
+    assert ver([riesgo(fundamento=fundamento)])["descartados"] == {}
+
+
+@pytest.mark.parametrize("peligro", [
+    "Dos bultos comparten la misma etiqueta y el despacho confunde uno con otro",
+    "Tres personas editan la ficha a la vez y queda una version que nadie reviso",
+    "El asiento queda con una hora erronea y el orden de los hechos se confunde",
+    "Una hora de referencia equivocada corre el orden de ambos turnos en la planilla",
+    "Los dos sistemas guardan valores distintos y se informa el que no corresponde",
+    "Quedan dos versiones vigentes de la receta y se prepara con la que no va",
+    "El tope de 5 frente a una lectura queda sin control y nadie lo advierte a tiempo",
+])
+def test_los_conteos_sin_unidad_de_medida_no_son_cifras(peligro):
+    assert ver([riesgo(peligro=peligro)])["descartados"] == {}
+
+
+@pytest.mark.parametrize("peligro", [
+    "El horno queda desviado 2 °C y la tanda se cocina fuera de lo previsto",
+    "El turno queda abierto 48 horas y cualquiera carga datos a nombre de otro",
+    "La balanza se revisa cada 15 días y el desvio pasa inadvertido hasta entonces",
+    "El margen admitido sube un 5 % y el envase sale con menos contenido",
+    "La clave se bloquea a los 10 intentos y antes se puede adivinar sin aviso",
+    "La clave se bloquea tras tres intentos y deja afuera a quien la usa",
+    "El aviso se repite cada dos dias y el desvio sigue abierto mientras tanto",
+    "La muestra espera doce horas en la mesada antes de que alguien la procese",
+    "El frasco recibe 3 kg de mas y el envase sale con el peso equivocado",
+])
+def test_las_cantidades_con_unidad_de_medida_siguen_siendo_cifras(peligro):
+    assert ver([riesgo(peligro=peligro)])["descartados"] == {"cifra_sin_origen": 1}
+
+
+def test_en_el_control_las_cifras_siguen_estrictas():
+    base = dict(urs=["URS-001"], origenes=[{"tipo": "frs", "ref": "FRS-001"}], respaldo_residual="control")
+    for control in ("El sistema registra cada muestra en dos copias con su código único", "El sistema registra cada muestra con P y D en 3"):
+        assert ver([riesgo(control=control, **base)], tanda=T_REG)["descartados"] == {"cifra_sin_origen": 1}, control
+
+
+def test_las_instrucciones_piden_no_repetir_la_escala_en_el_fundamento():
+    assert "No repitas en el fundamento los valores de S, P, D" in mod.texto_sistema()
+
+
+# ── una lista de roles no es un control ──────────────────────────────────────
+
+SOLO_ROLES = ["Solo el Supervisor y el Jefe de Calidad", "El sistema tiene los roles Analista, Supervisor y Administrador",
+              "Los perfiles Operador y Responsable tienen permisos diferenciados"]
+CON_ACCION = ["El sistema restringe la aprobación al rol Calidad", "Solo el Supervisor puede aprobar el asiento",
+              "El sistema registra quién aprueba cada asiento", "El sistema impide que el Operador apruebe su propia carga",
+              "Validación de rango al cargar el valor",
+              "El Jefe de Depósito revisa el libro de asientos una vez por semana",
+              "El estado del envío no cambia hasta que el Supervisor lo libera"]
+
+
+@pytest.mark.parametrize("texto", SOLO_ROLES)
+def test_una_enumeracion_de_roles_no_es_un_control(texto):
+    assert ctl.solo_enumera_roles(texto, {}) is True
+
+
+@pytest.mark.parametrize("texto", CON_ACCION)
+def test_una_accion_del_sistema_si_es_un_control(texto):
+    assert ctl.solo_enumera_roles(texto, {}) is False
+
+
+def test_los_roles_de_la_ficha_tambien_cuentan_como_enumeracion():
+    paquete_ = {"ficha": {"roles_usuarios": [{"rol": "Bibliotecario", "cantidad": 2}, {"rol": "Archivista", "cantidad": 1}]}}
+    assert ctl.solo_enumera_roles("El Bibliotecario y el Archivista", paquete_) is True
+
+
+def _p_roles():
+    p = _p()
+    p["frs"]["requisitos"][0]["texto"] = "El sistema tiene los roles Analista y Supervisor. Restringe la aprobación al rol Supervisor."
+    return p
+
+
+def test_el_control_que_solo_enumera_roles_no_respalda_nada():
+    p, roles = _p_roles(), "El sistema tiene los roles Analista y Supervisor"
+    r = riesgo(urs=["URS-001"], control=roles, origenes=[{"tipo": "frs", "ref": "FRS-001"}], respaldo_residual="control")
+    v = ver([r], tanda=T_REG, p=p)
+    it = v["items"][0]
+    assert v["descartados"] == {"control_sin_accion": 1}
+    assert it["campos"]["control"] == "" and it["origenes"] == [] and it["campos"]["respaldo_residual"] == "ninguno" and it["campos"]["mitigacion"] == ""
+    assert mod.verificar_campos_editados({"control": roles}, _item_frs001(), T_REG, p) == "control_sin_accion"
+    assert mod.verificar_campos_editados({"control": "El sistema restringe la aprobación al rol Supervisor"}, _item_frs001(), T_REG, p) is None
+    guardado = {**_item_frs001(), "campos": {"urs": ["URS-001"], "control": roles, "mitigacion": ""}}
+    assert ctl.control_citado(guardado, p) is False
+
+
+# ── la misma brecha con el mismo peligro es un solo riesgo ───────────────────
+
+PELIGRO_A = "La copia de la base no se programa y ante una falla se pierden los asientos de las muestras"
+PELIGRO_B = "Sin copia programada de la base, una falla hace que se pierdan asientos de muestras ya cargadas"
+PELIGRO_C = "La etiqueta se imprime con el código de otra muestra y el analista procesa la equivocada"
+
+
+def _gap(urs, peligro, gap="GAP-001", **kw):
+    return riesgo(urs=urs, peligro=peligro, gap=gap, **kw)
+
+
+def _cubre(items):
+    return {u for i in items for u in i["campos"]["urs"]}
+
+
+def test_misma_brecha_y_mismo_peligro_en_otro_requisito_se_fusionan_sin_perder_cobertura():
+    v = ver([_gap(["URS-001"], PELIGRO_A, S=3, P=3, D=1, Pres=1, Dres=1), _gap(["URS-002"], PELIGRO_B, S=5, P=2, D=3, Pres=2, Dres=3)], tanda=T_REG)
+    assert v["descartados"] == {"duplicado": 1} and len(v["items"]) == 1
+    c = v["items"][0]["campos"]
+    assert c["urs"] == ["URS-001", "URS-002"] and [c[k + "_propuesta"] for k in ("S", "P", "D", "Pres", "Dres")] == [5, 3, 3, 2, 3]
+
+
+@pytest.mark.parametrize("otro", [("", PELIGRO_B), ("GAP-001", PELIGRO_C)])
+def test_sin_la_misma_brecha_o_con_otro_peligro_no_se_fusionan(otro):
+    v = ver([_gap(["URS-001"], PELIGRO_A), _gap(["URS-002"], otro[1], gap=otro[0])], tanda=T_REG)
+    assert v["descartados"] == {} and len(v["items"]) == 2
+
+
+def test_la_pasada_global_fusiona_por_brecha_y_respeta_el_tope_de_tres_urs():
+    a = ver([_gap(["URS-003"], PELIGRO_A)])["items"][0]
+    b = copy.deepcopy(a)
+    a["campos"]["urs"], b["campos"]["urs"], b["texto"] = ["URS-001", "URS-002"], ["URS-003"], PELIGRO_B
+    out, desc = mod.repetidos([copy.deepcopy(a), copy.deepcopy(b)], [], [])
+    assert desc == {"duplicado": 1} and out[0]["campos"]["urs"] == ["URS-001", "URS-002", "URS-003"]
+    b["campos"]["urs"] = ["URS-003", "URS-NF-001"]
+    out, desc = mod.repetidos([copy.deepcopy(a), copy.deepcopy(b)], [], [])
+    assert desc == {} and len(out) == 2 and _cubre(out) == {"URS-001", "URS-002", "URS-003", "URS-NF-001"}
+
+
+def _previa(urs, **kw):
+    it = ver([_gap(["URS-003"], PELIGRO_A, S=3, P=2, D=2, Pres=2, Dres=2)])["items"][0]
+    it["campos"]["urs"] = urs
+    return {**it, "id": "f1", "estado": "propuesto", **kw}
+
+
+def _nuevo():
+    return ver([_gap(["URS-003"], PELIGRO_B, S=5, P=3, D=3, Pres=3, Dres=3)])["items"][0]
+
+
+def test_vincular_suma_el_requisito_al_riesgo_de_otra_tanda():
+    sueltos, cambios, n = mod.vincular([{"item": _nuevo()}], [_previa(["URS-001"])])
+    assert n == 0 and len(cambios) == 1 and cambios[0][0] == "f1"
+    assert cambios[0][1]["urs"] == ["URS-001", "URS-003"] and cambios[0][1]["S_propuesta"] == 5 and cambios[0][1]["P_propuesta"] == 3
+    aceptados, desc = mod.repetidos(sueltos, [], [], previas=[_previa(["URS-001", "URS-003"])])
+    assert aceptados == [] and desc == {"duplicado": 1}                  # el fusionado se cuenta, no pasa en silencio
+
+
+def test_vincular_no_pierde_ningun_urs():
+    nuevo = _nuevo()
+    for previa in (_previa(["URS-001", "URS-002", "URS-NF-001"]), _previa(["URS-001"], estado="descartado")):
+        sueltos, cambios, _ = mod.vincular([{"item": nuevo}], [previa])
+        assert sueltos == [nuevo] and cambios == []
+    # la fila ya no se puede escribir (la persona la decidio): el riesgo nuevo se conserva
+    sueltos, _ = trabajo.unir_vinculos(mod.vincular, [{"item": nuevo}], [_previa(["URS-001"])], lambda fila_id, campos: False)
+    assert sueltos == [nuevo]

@@ -4,7 +4,7 @@ La particion y su verificacion son las del FRS (se reexportan, no se copian). Un
 o una exclusion viva con motivo escrito: un marcador sin editar («Requisito sin riesgo propuesto...») no cubre. Lo no cubierto se repesca.
 Nada de este modulo copia texto de las fuentes a un mensaje de error.
 """
-from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu
+from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu, redactor_urs_modelo as um
 
 particionar = frs_ta.particionar
 verificar_particion = frs_ta.verificar_particion
@@ -20,6 +20,33 @@ def brechas(paquete: dict) -> list:
     puntos = (paquete.get("urs") or {}).get("puntos_abiertos") or []
     return [{"id": g["id"], "titulo": g.get("titulo")} for g in (paquete.get("hlra") or {}).get("gaps") or []] + \
            [{"id": f"PA-{n:03d}", "titulo": p.get("texto")} for n, p in enumerate(puntos, 1)]
+
+
+PAR_PALABRAS, PAR_SOLAPE = 2, 0.6      # el titulo de la brecha (corto) comparte su tema con el punto abierto (largo)
+
+
+def raices(texto) -> frozenset:
+    """Las palabras de contenido de un texto, recortadas a su raiz: para comparar de que trata, nunca para mostrar."""
+    return frozenset(w[:5] for w in um._palabras_de_contenido(um._norm(str(texto or ""))) if len(w) > 2)
+
+
+def pares_de_brechas(paquete: dict) -> dict:
+    """{PA-id: GAP-id}: la brecha del HLRA y el punto abierto del URS que dicen lo mismo (uno a uno, el de mayor solape). Dos textos con cifras
+    distintas no son el mismo; en la duda no se emparejan y cada uno se trata por separado."""
+    todas = brechas(paquete)
+    candidatos = []
+    for g in [x for x in todas if not x["id"].startswith("PA-")]:
+        for p in [x for x in todas if x["id"].startswith("PA-")]:
+            a, b = raices(g["titulo"]), raices(p["titulo"])
+            comunes = len(a & b)
+            na, nb = um.cifras_de(str(g["titulo"] or "")), um.cifras_de(str(p["titulo"] or ""))
+            if comunes >= PAR_PALABRAS and comunes / min(len(a), len(b)) >= PAR_SOLAPE and not (na and nb and na != nb):
+                candidatos.append((-comunes / min(len(a), len(b)), -comunes, p["id"], g["id"]))
+    pares = {}
+    for _s, _c, pa, gap in sorted(candidatos):
+        if pa not in pares and gap not in pares.values():
+            pares[pa] = gap
+    return pares
 
 
 def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:

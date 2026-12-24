@@ -65,6 +65,22 @@ def piso_desde_textos(textos, peligros=()) -> "dict | None":
     return mejor
 
 
+def piso_de_requisito(texto, grupo=None) -> "dict | None":
+    """El piso que pide no cerrar un requisito con una exclusion. Un requisito accesorio del tema (nombra una funcion accesoria y ninguna
+    principal) no lo pide; solo en los temas que declaran `funcion_principal`: en los demas se mantiene."""
+    piso = piso_desde_textos([texto, grupo])
+    if not piso:
+        return None
+    reglas = cargar()
+    regla = reglas["temas"][piso["tema"]]
+    if not regla.get("funcion_principal"):
+        return piso
+    visto = fu._norm(texto or "")
+    accesorias = (reglas.get("accesorias") or []) + (regla.get("accesorias") or []) + (regla.get("accesorias_de_requisito") or [])
+    principal = (regla.get("falla_principal") or []) + regla["funcion_principal"]
+    return None if _grupo_ok(visto, accesorias) and not _grupo_ok(visto, principal) else piso
+
+
 def piso_de(item, paquete) -> "dict | None":
     """El piso de un riesgo: texto de los URS que traza + su grupo + su peligro vigente (`item["texto"]`) + el peligro que propuso el modelo
     (`item["texto_original"]`): editar el peligro nunca saca el piso, solo puede dispararse de mas."""

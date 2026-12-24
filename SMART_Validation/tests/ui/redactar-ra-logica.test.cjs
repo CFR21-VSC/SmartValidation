@@ -94,6 +94,9 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(new Set(textos).size, textos.length);
     assert.deepStrictEqual(L.descartesPorMotivo({ control_sin_fuente: 1 }).map((x) => x.texto), ['un control que su fuente no dice']);
   });
+  caso('RA: «control_sin_accion» se lee en español al descartar o ajustar', () => {
+    assert.deepStrictEqual(L.descartesPorMotivo({ control_sin_accion: 2 }).map((x) => x.texto), ['un control que solo enumera roles o permisos, sin decir qué hace el sistema']);
+  });
   caso('RA: «exclusion_con_piso» solo ofrece guardar igual (sin corrección automática)', () => {
     const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'exclusion_con_piso', donde: 'URS-005' }] });
     assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual']);
