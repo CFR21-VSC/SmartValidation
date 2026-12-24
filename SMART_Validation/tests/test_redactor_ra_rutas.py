@@ -25,7 +25,7 @@ def rr(pid, resto, tipo="RA"):
 def _riesgo(urs, peligro, S=3, P=2, D=2, fundamento="Afecta la confiabilidad del registro de la muestra en el laboratorio"):
     return {"urs": list(urs), "peligro": peligro, "control": "", "origenes": [], "mitigacion": "", "S": S, "P": P, "D": D, "Pres": P, "Dres": D,
             "respaldo_residual": "ninguno", "fundamento": fundamento, "gap": "", "fc": "",
-            "origen_peligro": [{"tipo": "urs", "ref": list(urs)[0]}]}
+            "origen_peligro": [{"tipo": "urs", "ref": list(urs)[0]}], "contradiccion": False}
 
 
 def guion_ra():

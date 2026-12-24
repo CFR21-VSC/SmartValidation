@@ -92,3 +92,50 @@ def test_las_citas_van_a_la_revision_y_al_documento():
     assert "URS-001" in origen and "MAN-X-001" in origen and "no-existe" not in origen
     publica = pr.fila_publica({**it, "decidido_por": None, "decidido_en": None}, p)
     assert publica["origen"] == origen and publica["campos"]["origen_peligro"]
+
+
+# ── 2. una contradiccion trae los dos lados ─────────────────────────────────
+
+def _dos_docs():
+    p = trd._p()
+    p["documentos"].append({"documento_id": "d2", "codigo": "SOP-X-002", "sigla": "SOP", "titulo": "Procedimiento", "version": "1",
+                            "levantamiento_id": "l2", "items": [{"ref": "d2:i1", "nombre": "Alta manual", "detalle": "y", "modulo": "Registro",
+                                                                  "decision": "usa", "tipo": "otro", "seccion": "2", "pagina": 1, "citas": []}]})
+    p["documentos"][0]["items"].append({**p["documentos"][0]["items"][0], "ref": "d1:i2"})
+    return p
+
+
+def _contradicciones(citas, marcada=True):
+    p = _dos_docs()
+    it = trd.riesgo("f1")
+    it["campos"].update({"origen_peligro": citas, "contradiccion": marcada})
+    a = _armado([it], p)
+    return rav.contradicciones({"items": [it], "paquete": p, "ids": a["ids"]})
+
+
+def test_el_esquema_pide_si_el_riesgo_nace_de_una_contradiccion():
+    r = mod.esquema_salida()["$defs"]["riesgo"]
+    assert r["properties"]["contradiccion"] == {"type": "boolean"} and "contradiccion" in r["required"]
+    assert ver([riesgo(contradiccion="si")])["descartados"] == {"forma": 1}
+    v = ver([riesgo(contradiccion=True)])
+    assert v["items"][0]["campos"]["contradiccion"] is True and mod.campos_ok(v["items"][0]["campos"])
+
+
+def test_contradiccion_con_citas_de_un_solo_documento_es_hallazgo_con_salida():
+    hallado = [("contradiccion_un_solo_lado", "RA-001")]
+    assert _contradicciones([_cita("manual", "d1:i1")]) == hallado
+    assert _contradicciones([_cita("manual", "d1:i1"), _cita("manual", "d1:i2")]) == hallado           # dos items del mismo documento
+    assert _contradicciones([_cita("manual", "d1:i1"), _cita("gap", "GAP-001")]) == hallado            # la brecha no es un lado
+    assert _contradicciones([]) == hallado
+    assert rav.contradicciones in rav.DECLARACION.calculos
+
+
+def test_contradiccion_con_dos_documentos_o_sin_marcar_no_es_hallazgo():
+    assert _contradicciones([_cita("manual", "d1:i1"), _cita("manual", "d2:i1")]) == []
+    assert _contradicciones([_cita("manual", "d1:i1"), _cita("urs", "URS-001")]) == []
+    assert _contradicciones([_cita("manual", "d1:i1")], marcada=False) == []
+
+
+def test_las_instrucciones_piden_los_dos_lados_de_una_contradiccion():
+    t = mod.texto_sistema()
+    assert "contradiccion" in t and "dos documentos distintos" in t

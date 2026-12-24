@@ -37,6 +37,7 @@ def riesgo(**kw):
     r.update(kw)
     u = r["urs"]
     r.setdefault("origen_peligro", [{"tipo": "urs", "ref": u[0]}] if u else [])
+    r.setdefault("contradiccion", False)
     return r
 
 
@@ -74,7 +75,7 @@ def test_riesgo_valido_pasa():
     assert it["clase"] == "riesgo" and it["tanda"] == T_ACC["id"] and it["texto"].startswith("Una cuenta")
     assert it["campos"]["urs"] == ["URS-003"] and it["campos"]["S_propuesta"] == 4 and it["campos"]["Dres_propuesta"] == 2
     assert set(it["campos"]) == {"urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
-                                 "respaldo_residual", "fundamento", "gap", "fc", "origen_peligro"}
+                                 "respaldo_residual", "fundamento", "gap", "fc", "origen_peligro", "contradiccion"}
 
 
 def test_exclusion_valida_pasa_con_forma_de_item():

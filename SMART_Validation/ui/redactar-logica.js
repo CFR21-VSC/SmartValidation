@@ -43,7 +43,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',
   triada_inseparable: 'una tríada de documentos con estados distintos', funcion_criticidad: 'una criticidad de función distinta de la confirmada',
   gap_sin_exclusion: 'una brecha del HLRA que falta entre las exclusiones', autoverificacion_fallo: 'la propia verificación no pudo completarse',
-  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', premisa_sin_fuente: 'un peligro que afirma algo que las fuentes que cita no dicen', control_sin_fuente: 'un control (del sistema o ya existente) que la fuente no dice',
+  termino_sin_fuente: 'un término (sigla, número o dato entre marcas) que no está en la fuente que cita', premisa_sin_fuente: 'un peligro que afirma algo que las fuentes que cita no dicen', contradiccion_un_solo_lado: 'una contradicción entre fuentes que cita un solo lado', control_sin_fuente: 'un control (del sistema o ya existente) que la fuente no dice',
   actor_sin_fuente: 'un actor (rol o área) que la fuente que cita no nombra',
   cita_incompleta: 'un texto cuyo dato (rol, sigla o cifra) está en otra fuente del proyecto y no en la que cita',
   tarea_de_persona_como_funcion: 'una tarea de una persona o una regla de un procedimiento redactada como función del sistema',

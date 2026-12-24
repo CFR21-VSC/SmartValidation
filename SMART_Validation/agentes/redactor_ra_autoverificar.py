@@ -2,7 +2,7 @@
 (las filas de la matriz FMEA tal como quedaron) y desde el URS y el HLRA GUARDADOS del proyecto; este modulo no usa las cuentas con que el
 armador calculo cada dato (el nivel y el residual se vuelven a sacar con la escala unica del motor, `riesgo.clasificar_riesgo`).
 
-Controles (codigo -> donde): peligro con terminos que no estan en las fuentes que cita ni en sus URS (`premisa_sin_fuente`, id RA-NNN); requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
+Controles (codigo -> donde): peligro con terminos que no estan en las fuentes que cita ni en sus URS (`premisa_sin_fuente`, id RA-NNN); contradiccion marcada sin citas de dos documentos distintos (`contradiccion_un_solo_lado`, id RA-NNN); requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
 en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo (`severidad_bajo_piso`), severidad que contradice una
 funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
 fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), residual que baja sin control citado ni mitigacion
@@ -37,7 +37,7 @@ from . import redactor_urs_fuentes as _fu
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
-CAMPOS_NO_TEXTO = frozenset(("origen_peligro", "urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
+CAMPOS_NO_TEXTO = frozenset(("origen_peligro", "contradiccion", "urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                              "respaldo_residual", "gap", "fc", "marcador", "recorte"))
 CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
 
@@ -564,6 +564,32 @@ def premisas(ctx):
     return out
 
 
+_DOCUMENTO_POR_TIPO = {"urs": "URS", "frs": "FRS", "mapa": "MAPA", "ficha": "FICHA"}      # una brecha no es un lado de la contradiccion
+
+
+def _documentos_citados(citas, paquete) -> set:
+    """Los documentos distintos que las citas existentes nombran (dos items de un manual son el mismo)."""
+    de_item = {i["ref"]: d.get("codigo") or d.get("documento_id") for d in paquete.get("documentos") or [] for i in d["items"]}
+    return {de_item[o["ref"]] if o["tipo"] == "manual" else _DOCUMENTO_POR_TIPO[o["tipo"]]
+            for o in citas or [] if ctl.cita_existe(o, paquete) and o["tipo"] != "gap"}
+
+
+def contradicciones(ctx):
+    """Un riesgo que nace de una contradiccion entre fuentes cita los dos lados (dos documentos distintos). Sin correccion automatica."""
+    paquete, out = ctx["paquete"], []
+    for it in ctx["items"] or []:
+        if not isinstance(it, dict) or it.get("clase") != "riesgo" or it.get("estado") == "descartado":
+            continue
+        donde = str((ctx["ids"] or {}).get(it.get("id")) or f"riesgo-{it.get('orden', 0)}")
+        try:
+            campos = alm.campos_vigentes_de(it)
+            if campos.get("contradiccion") and len(_documentos_citados(campos.get("origen_peligro"), paquete)) < 2:
+                out.append(("contradiccion_un_solo_lado", donde))
+        except Exception:      # noqa: BLE001 - un item que no se pudo mirar es un hallazgo, nunca un salto
+            out.append(("autoverificacion_fallo", donde))
+    return out
+
+
 def terminos(ctx):
     """Los terminos se miran sobre lo vigente (lo propuesto con lo que la persona corrigio por encima). El control, contra lo que citan sus
     fuentes; lo demas tambien contra lo que vio el modelo, sin juzgar las aclaraciones entre parentesis ni las siglas definidas."""
@@ -670,5 +696,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas
     refs={"URS": "URS", "URS-NF": "URS", "FRS": "FRS", "FRS-IF": "FRS", "GAP": "HLRA", "FC": "HLRA", "RA": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, premisas), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, premisas, contradicciones), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
     ignorables=(r"^\d+$", r"^\d+-\d+$", r"\(≥20\)|\(9-18\)", r"S = 5 nunca queda en BAJO", r"RR ≤ 8\b|RR = 8 \(BAJO\)"))
