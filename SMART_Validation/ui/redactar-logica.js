@@ -532,16 +532,20 @@ export function textoPiso(fila) {
 }
 const MOTIVOS_DE_RECORTE = Object.freeze({
   control_circular: 'el control citado es la misma función que el requisito o que la falla que describe el riesgo', tipo_de_control: 'el control citado no permite esa baja',
-  sin_control: 'la baja quedó sin un control citado y respaldado'
+  sin_control: 'la baja quedó sin un control citado y respaldado',
+  sin_segunda_lectura: 'no se pudo hacer la segunda lectura del control', lectura_no_cubre: 'según su fuente, el control no impide ni detecta esta falla',
+  lectura_misma_funcion: 'el control es la misma función cuya falla describe el riesgo', lectura_eludible: 'su fuente dice que el control se puede eludir o desactivar',
+  lectura_sin_cita: 'la segunda lectura no encontró en la fuente un texto que sostenga el control'
 });
 const FACTORES_RESIDUALES = [['Pres', 'probabilidad residual'], ['Dres', 'detección residual']];
 // Lo que el servidor recortó de la propuesta y si lo elegido baja más de lo que permite el control; '' si no hay nada que avisar.
 export function avisoDeResidual(fila) {
   const r = fila && fila.campos && fila.campos.recorte, c = fila && fila.calculado && fila.calculado.indebido;
   const partes = [];
-  if (r && typeof r === 'object' && Object.hasOwn(MOTIVOS_DE_RECORTE, r.motivo)) {
-    const antes = FACTORES_RESIDUALES.filter((x) => esEntero(r[x[0]])).map((x) => x[1] + ' ' + r[x[0]]);
-    if (antes.length) partes.push('El sistema ajustó el residual propuesto (el agente había propuesto ' + antes.join(' y ') + ') porque ' + MOTIVOS_DE_RECORTE[r.motivo] + '.');
+  for (const x0 of [r, r && r.previo]) {       // `previo`: lo que ya habían recortado las reglas antes de la segunda lectura
+    if (!x0 || typeof x0 !== 'object' || !Object.hasOwn(MOTIVOS_DE_RECORTE, x0.motivo)) continue;
+    const antes = FACTORES_RESIDUALES.filter((x) => esEntero(x0[x[0]])).map((x) => x[1] + ' ' + x0[x[0]]);
+    if (antes.length) partes.push('El sistema ajustó el residual propuesto (el agente había propuesto ' + antes.join(' y ') + ') porque ' + MOTIVOS_DE_RECORTE[x0.motivo] + '.');
   }
   if (c && typeof c === 'object' && FACTORES_RESIDUALES.some((x) => esEntero(c[x[0]]))) partes.push('El residual vigente baja más de lo que permite el control o la mitigación: al guardar se va a avisar.');
   return partes.join(' ');

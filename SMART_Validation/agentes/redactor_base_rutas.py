@@ -284,7 +284,7 @@ def resumen(t: dict) -> dict:
     prog = [{"tanda": p.get("tanda"), "resultado": p.get("resultado"), "requisitos": p.get("requisitos", 0),
              "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
              "sin_aceptados": bool(p.get("sin_aceptados"))}
-            for p in t["progreso"] if p.get("tanda") != "VERIF"]      # la fase de verificacion la muestra la seccion `verificacion`
+            for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL")]      # VERIF se muestra en `verificacion`; RESIDUAL, en cada fila
     sin_rehacer: dict = {}
     for motivos in descartes_pendientes(t["progreso"], t.get("plan") or []).values():
         for m in motivos:

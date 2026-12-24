@@ -386,7 +386,8 @@ class Trabajador:
                 previos = [f["texto"] for f in otras]
                 sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras,
                                                     lambda fila_id, campos, origenes=None: alm.actualizar_campos(
-                                                        db, tid, fila_id, campos, self._duenio, origenes=origenes))
+                                                        db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos,
+                                                        self._duenio, origenes=origenes))
                 res["items"] = list(res["items"]) + list(sueltos)
                 res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
                 if fusionados:
@@ -410,6 +411,8 @@ class Trabajador:
                 progreso[-1]["urs_descartados"] = res["urs_descartados"]
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
+                if perfil.residual is not None:       # falla cerrado: nada baja por un control hasta que la segunda lectura lo sostenga
+                    items = [{**it, "campos": perfil.residual.marcar(it["campos"])} if it["clase"] == "riesgo" else it for it in items]
                 if quiere_verificar and self._verificacion_habilitada(tipo):     # la pregunta de una brecha inferida solo con la segunda lectura encendida
                     items = [{**it, "marcas": self._marcas_de(perfil, it, paquete)} for it in items]
                 if not alm.agregar_items(db, tid, pid, tanda["id"], items, self._duenio):
@@ -429,6 +432,14 @@ class Trabajador:
 
         if perfil.marcadores is not None and not self._poner_marcadores(trabajo, perfil, tipo, pid, hechas):
             return "perdido"
+
+        if final is None and perfil.residual is not None:
+            # Lectura obligatoria de los residuales (no depende del interruptor del verificador). Lo que no se lea queda sin bajar.
+            gastado, info = self._leer_residuales(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
+            if info["perdido"]:
+                return "perdido"
+            if info["cancelado"]:
+                final = "cancelado"
 
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
@@ -452,6 +463,130 @@ class Trabajador:
                   f"Trabajo {tid}: {final}{f' (motivo: {error})' if error else ''}. Tandas {len(hechas)}/{trabajo['tandas_total']}, "
                   f"descartados {sum(descartados.values())}, costo USD {gastado}.")
         return final
+
+    # ── segunda lectura de los residuales ─────────────────────────────────
+    def _leer_residuales(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+        """Lee por lotes las filas cuyo residual quedo esperando. Cada lote toma su reserva y la cierra como una tanda (clave
+        `<trabajo>:L<n>:<k>`). Ante cualquier freno o falla las filas quedan como estaban (sin bajar y avisadas). Devuelve (gastado, info:
+        perdido, cancelado). Nunca imprime ni audita texto."""
+        tid, pid, tipo, modelo = trabajo["id"], trabajo["project_id"], trabajo["tipo"], trabajo["modelo"]
+        lectura, info = perfil.residual, {"perdido": False, "cancelado": False}
+        db = self._get_db()
+        pendientes = lectura.filas_pendientes(alm.filas_de(db, tid))
+        lotes, costo_total, leidas, bajan, causa = 0, 0.0, 0, 0, None
+        while leidas < len(pendientes):
+            pedazo = pendientes[leidas:leidas + config.RA_RESIDUAL_LOTE]
+            db = self._get_db()
+            sit = alm.situacion(db, tid, self._duenio)
+            if sit != "sigo":
+                info["perdido" if sit == "perdido" else "cancelado"] = True
+                break
+            if not self._consentimiento(db, pid):
+                causa = "sin_consentimiento"
+                break
+            fuentes = self._fuentes_de(db, pid, tipo, trabajo.get("alcance"))
+            if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+                causa = "fuentes_cambiaron"
+                break
+            lote = lectura.armar_lote(pedazo, fuentes["paquete"])
+            reserva = lector_lecturas.techo_usd(lectura.AGENTE, modelo, len(lote["mensaje"]))
+            if gastado + reserva > techo:
+                causa = "maximo"
+                break
+            lugar = self._lugar(tid)
+            if lugar in ("perdido", "parar"):
+                info["perdido"] = True
+                break
+            if lugar == "cancelar":
+                info["cancelado"] = True
+                break
+            tope = lector_lecturas.tope_usd()
+            barridas = []
+            try:
+                if tope is None:
+                    raise lector_lecturas.ErrorLectura("tope_mal_configurado", "tope", estado=503)
+                k = alm.reservas_de_tanda(db, pid, tid, f"L{lotes + 1}") + 1
+                reserva_id = transaccion_proyecto(db, pid, lambda d: alm.reservar(
+                    d, pid, tid, clave=f"{tid}:L{lotes + 1}:{k}", reserva_usd=reserva, tope=tope, usuario=alm.usuario_de(trabajo),
+                    barridas=barridas))
+            except lector_lecturas.ErrorLectura as e:
+                self._soltar_lugar()
+                if e.razon == "sin_acceso":
+                    info["perdido"] = True
+                causa = e.razon
+                break
+            except alm.ErrorRedactor as e:
+                self._soltar_lugar()
+                causa = e.razon
+                break
+            except BaseException:
+                self._soltar_lugar()
+                raise
+            self._barridas(trabajo, perfil, barridas)
+            self._release_db()
+            try:
+                try:
+                    res = lectura.verificar_lote(lote, _ProveedorLatido(prov, lambda: self._latir(tid, reserva_id)), modelo=modelo,
+                                                 tope_usd=reserva)
+                finally:
+                    self._soltar_lugar()
+            except Exception:
+                self._cerrar_libro(trabajo, perfil, self._get_db(), reserva_id, False, reserva, reserva)
+                raise
+            db = self._get_db()
+            ok = res["resultado"] == "verificado"
+            cod = (res.get("error") or {}).get("codigo") or "otro"
+            costo = float(res["uso"].get("costo_usd") or 0.0)
+            if not ok:
+                costo = costo_con_reserva(costo, res["resultado"], cod, reserva)
+            corrida = self._registrar_residual(db, trabajo, lectura, lote, res, costo)
+            self._cerrar_libro(trabajo, perfil, db, reserva_id, ok, costo, reserva, corrida)
+            gastado = round(gastado + costo, 6)
+            costo_total = round(costo_total + costo, 6)
+            lotes += 1
+            if not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                      duenio=self._duenio):
+                info["perdido"] = True
+                break
+            if not ok:
+                causa = cod
+                break              # no se sigue pagando contra un servicio caido o una respuesta que no se entiende
+            for fila, it in zip(pedazo, lote["items"]):
+                campos = lectura.aplicar(fila["campos"], res["veredictos"].get(it["id"]), it["fuente"])
+                if alm.actualizar_campos(db, tid, fila["id"], campos, self._duenio):
+                    bajan += 0 if lectura.pendiente(campos) or str((campos.get("recorte") or {}).get("motivo", "")).startswith("lectura_") else 1
+            leidas += len(pedazo)
+        if info["perdido"] or not pendientes:
+            return gastado, info
+        progreso.append({"tanda": "RESIDUAL", "resultado": "verificado" if leidas >= len(pendientes) else "parcial", "lotes": lotes,
+                         "costo_usd": costo_total, "filas": len(pendientes), "bajan": bajan, "causa": causa})
+        if not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                  duenio=self._duenio):
+            info["perdido"] = True
+            return gastado, info
+        self._aud(trabajo, perfil, "residual",
+                  f"Trabajo {tid}: segunda lectura de {len(pendientes)} residual(es) en {lotes} lote(s): {bajan} sostenido(s), "
+                  f"{len(pendientes) - bajan} sin bajar{f' (causa: {causa})' if causa else ''}, costo USD {costo_total}.")
+        return gastado, info
+
+    def _registrar_residual(self, db, trabajo, lectura, lote, res, costo):
+        """Una corrida por lote: la entrada va como huella y largo; la salida lleva ids de fila y respuestas cerradas, nunca la cita."""
+        uso = dict(res["uso"])
+        uso["costo_usd"] = costo
+        votos = res["veredictos"]
+        registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None,
+                    "items": [{"id": i["fila_id"], **{k: votos[i["id"]][k] for k in ("efecto", "misma_funcion", "eludible")}}
+                              for i in lote["items"] if i["id"] in votos]}
+        try:
+            return bitacora.registrar(db, agente=lectura.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),
+                                      entrada=lote["mensaje"], salida=registro)
+        except Exception as e:
+            print(f"[REDACTOR] No se pudo registrar la corrida: {type(e).__name__}")
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            return None
 
     # ── segunda lectura ───────────────────────────────────────────────────
     @staticmethod

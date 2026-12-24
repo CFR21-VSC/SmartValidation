@@ -184,6 +184,14 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.ok(!L.detalleDeFila('RA', riesgo()).some((x) => x.rotulo === 'Origen del peligro'));
   });
 
+  caso('RA: los motivos de la segunda lectura se explican, con lo que las reglas habían recortado antes', () => {
+    for (const motivo of ['sin_segunda_lectura', 'lectura_no_cubre', 'lectura_misma_funcion', 'lectura_eludible', 'lectura_sin_cita']) {
+      assert.match(L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo, Pres: 1 } } })), /probabilidad residual 1/, motivo);
+    }
+    const t = L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'lectura_eludible', Pres: 1, previo: { motivo: 'tipo_de_control', Dres: 2 } } } }));
+    assert.match(t, /eludir/); assert.match(t, /detección residual 2/);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

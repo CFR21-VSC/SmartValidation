@@ -8,12 +8,13 @@ fuentes ni del modelo. Reutiliza (sin editarlas) las funciones de verificacion d
 """
 import copy
 import json
+import math
 import os
 import re
 from types import SimpleNamespace
 
-from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
-from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
+from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
+from . import config, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
@@ -90,11 +91,11 @@ def texto_sistema_calificado() -> str:
 
 
 def huella_instrucciones() -> str:
-    return versiones.huella_texto(texto_sistema())
+    return versiones.huella_texto(texto_sistema() + res.texto_sistema())
 
 
 _ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_textos.py",
-                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
+                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
 def _codigo_del_ra() -> str:
@@ -233,7 +234,13 @@ def _bloques_de_repesca(tanda: dict) -> list:
 
 
 def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
-    return bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
+    base = bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo)
+    # la segunda lectura de los residuales: cuantas filas van a bajar no se sabe de antemano; se estima y se reserva lugar en el maximo
+    c = lector_lecturas.costos(res.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_RESIDUAL_CARACTERES)
+    lotes = math.ceil(len(tandas) * config.RA_RESIDUAL_FILAS_POR_TANDA / config.RA_RESIDUAL_LOTE)
+    estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"], 4)
+    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"])
+    return {**base, "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": techo if saldo_usd is None else round(min(techo, saldo_usd), 4)}
 
 
 # ── Verificacion ─────────────────────────────────────────────────────────
