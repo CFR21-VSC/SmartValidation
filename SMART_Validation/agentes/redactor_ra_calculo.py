@@ -65,7 +65,11 @@ def calcular(item: dict, paquete: dict) -> dict:
     Pres, Dres = _residual(v, respaldo)
     clasificar = ab.riesgo().clasificar_riesgo
     inicial, residual = clasificar(v["S"], v["P"], v["D"], "v2"), clasificar(v["S"], Pres, Dres, "v2")
-    return {"RI": inicial["indice"], "nivel": inicial["nivel"], "RR": residual["indice"], "nivel_residual": residual["nivel"],
+    indebido = {}
+    if respaldo != "ninguno":       # lo elegido no se cambia: se informa lo que el control no permite (al guardar sale el hallazgo, con salida)
+        indebido = ctl.recorte((item or {}).get("texto"), _vigente(item, "control"), {"P": v["P"], "D": v["D"], "Pres": Pres, "Dres": Dres},
+                               respaldo == "control", mitigacion_aceptada(item))[0]
+    return {"indebido": indebido, "RI": inicial["indice"], "nivel": inicial["nivel"], "RR": residual["indice"], "nivel_residual": residual["nivel"],
             "Pres": Pres, "Dres": Dres, "respaldo": respaldo}
 
 

@@ -671,7 +671,7 @@ def test_misma_brecha_y_mismo_peligro_en_otro_requisito_se_fusionan_sin_perder_c
     v = ver([_gap(["URS-001"], PELIGRO_A, S=3, P=3, D=1, Pres=1, Dres=1), _gap(["URS-002"], PELIGRO_B, S=5, P=2, D=3, Pres=2, Dres=3)], tanda=T_REG)
     assert v["descartados"] == {"duplicado": 1} and len(v["items"]) == 1
     c = v["items"][0]["campos"]
-    assert c["urs"] == ["URS-001", "URS-002"] and [c[k + "_propuesta"] for k in ("S", "P", "D", "Pres", "Dres")] == [5, 3, 3, 2, 3]
+    assert c["urs"] == ["URS-001", "URS-002"] and [c[k + "_propuesta"] for k in ("S", "P", "D", "Pres", "Dres")] == [5, 3, 3, 3, 3]        # sin control, el residual de cada uno es su inicial
 
 
 @pytest.mark.parametrize("otro", [("", PELIGRO_B), ("GAP-001", PELIGRO_C)])
@@ -717,3 +717,31 @@ def test_vincular_no_pierde_ningun_urs():
     # la fila ya no se puede escribir (la persona la decidio): el riesgo nuevo se conserva
     sueltos, _ = trabajo.unir_vinculos(mod.vincular, [{"item": nuevo}], [_previa(["URS-001"])], lambda fila_id, campos: False)
     assert sueltos == [nuevo]
+
+
+# ── la propuesta ya sale con el residual que el control permite, y lo recortado se informa ─────
+
+_BLOQUEA = {"control": "La cuenta se bloquea tras 5 intentos fallidos", "origenes": [{"tipo": "frs", "ref": "FRS-003"}], "respaldo_residual": "control"}
+
+
+def test_la_propuesta_recorta_lo_que_el_control_no_permite_y_lo_dice():
+    c = ver([riesgo(peligro="Se usa la cuenta de otra persona y queda un registro atribuido a quien no fue", P=3, D=3, Pres=1, Dres=1, **_BLOQUEA)])["items"][0]["campos"]
+    assert (c["Pres_propuesta"], c["Dres_propuesta"]) == (1, 3)
+    assert c["recorte"] == {"motivo": "tipo_de_control", "Dres": 1}
+    assert mod.campos_ok(c)
+
+
+def test_la_propuesta_con_control_circular_vuelve_al_inicial():
+    c = ver([riesgo(peligro="La cuenta no se bloquea tras varios intentos fallidos y entra cualquiera", P=3, D=3, Pres=1, Dres=3, **_BLOQUEA)])["items"][0]["campos"]
+    assert c["Pres_propuesta"] == 3 and c["recorte"] == {"motivo": "control_circular", "Pres": 1}
+
+
+def test_al_quitar_el_control_se_reponen_P_y_D():
+    c = ver([riesgo(control="La cuenta se bloquea tras 5 intentos fallidos", P=3, D=3, Pres=1, Dres=2, respaldo_residual="control")])["items"][0]["campos"]
+    assert c["control"] == "" and (c["Pres_propuesta"], c["Dres_propuesta"]) == (3, 3)
+    assert c["recorte"] == {"motivo": "sin_control", "Pres": 1, "Dres": 2}
+
+
+def test_una_baja_que_solo_depende_de_la_mitigacion_se_conserva_como_propuesta():
+    c = ver([riesgo(P=3, D=3, Pres=2, Dres=2, mitigacion="Agregar un aviso al administrador", respaldo_residual="mitigacion")])["items"][0]["campos"]
+    assert (c["Pres_propuesta"], c["Dres_propuesta"]) == (2, 2) and "recorte" not in c

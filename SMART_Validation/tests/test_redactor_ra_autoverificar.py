@@ -877,3 +877,51 @@ def test_una_brecha_y_un_punto_abierto_de_otro_tema_se_cuentan_aparte():
 def test_la_exclusion_de_un_requisito_accesorio_de_un_tema_con_piso_no_dispara():
     d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "conservar los legajos de formación del personal", "M", "MEDIO")])
     assert hall(items_base() + [trd.exclusion("f6", ("URS-005",), grupo="Accesos")], d=d)[0] == []
+
+
+# ── control circular ─────
+
+PELIGRO_PROPIO = "La muestra no se registra con su código único y se pierde"
+CONTROL_PROPIO = "El sistema registra cada muestra con su código único"
+
+
+def _circular(**kw):
+    items = _con_f1(control=CONTROL_PROPIO, **kw)
+    item(items, "f1")["texto"] = PELIGRO_PROPIO
+    return items
+
+
+def test_control_circular_dispara_con_la_correccion_de_volver_al_inicial_y_sin_bucle():
+    items = _circular(P=3, D=3, Pres=3, Dres=2)
+    h, fx = hall(items)
+    k = ("control_circular", "RA-001")
+    assert claves(h) == {k}
+    assert fx[k]["aplicar"] == [("item", "f1", "Dres", 3)]
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    assert hall(corregido) == ([], {})
+
+
+def test_control_circular_sin_bajar_nada_o_con_mitigacion_aceptada_no_dispara():
+    assert hall(_circular(P=3, D=3, Pres=3, Dres=3))[0] == []
+    items = _circular(P=3, D=3, Pres=2, Dres=2, confirmado={"mitigacion": "aceptada"})
+    item(items, "f1")["campos"]["mitigacion"] = "Doble revisión de cada alta"
+    assert "control_circular" not in codigos(hall(items)[0])
+
+
+# ── la brecha de respaldo se evalua en el IRA ─────
+
+def _con_brecha(titulo, motivo):
+    d = docs()
+    d["URS"]["secciones"].append({"tipo": "tabla", "titulo": rav._af.TITULO_PUNTOS, "columnas": ["Punto abierto", "Fuentes"], "filas": [[titulo, "MAN"]]})
+    items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]
+    item(items, "f6")["texto"] = motivo
+    return claves(hall(items, d=d)[0])
+
+
+def test_brecha_de_copia_de_seguridad_excluida_al_ira_no_se_reclama():
+    k = ("brecha_sin_riesgo", "PA-001")
+    ira = "La copia de seguridad de los datos se evalúa en el IRA del sistema"
+    assert k not in _con_brecha("No está definido quién prueba la restauración de la copia de seguridad", ira)
+    assert k in _con_brecha("No está definido quién prueba la restauración de la copia de seguridad", "Requisito sin efecto sobre el producto")
+    assert k in _con_brecha("No está definido quién prueba la restauración de la copia de seguridad", "La red del depósito se evalúa en el IRA del sistema")
+    assert k in _con_brecha("El pedido se anula sin respaldo de un motivo escrito", ira)

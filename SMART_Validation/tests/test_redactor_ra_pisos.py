@@ -337,3 +337,33 @@ def test_la_exclusion_de_un_requisito_accesorio_del_tema_no_se_marca(texto):
 ])
 def test_la_exclusion_de_la_funcion_principal_del_tema_se_sigue_marcando(texto, tema):
     assert pi.piso_de_requisito(texto, "G")["tema"] == tema
+
+
+# ── terminos genericos de la tercera corrida ─────
+
+@pytest.mark.parametrize("texto", [
+    "El pedido sale sin la revision de la formula y no se puede saber con cual se armo el lote",
+    "La ficha omite el origen del peso, lo que impide saber de que equipo salio el resultado",
+    "El cambio de ubicacion del lote no permite rastrear donde estuvo",
+    "El historial del equipo omite el patron usado y no se puede demostrar la trazabilidad de la calibracion",
+    "El listado de la muestra omite al responsable: no se puede saber quien fue ni reconstruir el paso"])
+def test_terminos_de_trazabilidad_nuevos(texto):
+    assert pi.piso_desde_textos([texto], [texto]) == {"piso": 4, "tema": "trazabilidad"}, texto
+
+
+@pytest.mark.parametrize("texto", [
+    "No se puede saber el color del rotulo de la sala", "El listado de la muestra tarda en abrirse",
+    "El historial del equipo se ve en letra chica"])
+def test_los_terminos_nuevos_no_disparan_de_mas(texto):
+    assert pi.piso_desde_textos([texto], [texto]) is None, texto
+
+
+@pytest.mark.parametrize("texto", [
+    "Dar aviso cuando la lectura queda fuera de los limites", "La alerta por un valor fuera de limite no llega",
+    "El aviso de un valor fuera de los limites se pierde"])
+def test_alarma_de_valor_fuera_de_limites(texto):
+    assert pi.piso_desde_textos([texto], [texto]) == {"piso": 4, "tema": "alarmas"}, texto
+
+
+def test_un_control_en_proceso_fuera_de_limites_sin_aviso_no_es_alarma():
+    assert pi.piso_desde_textos(["Cargar el control en proceso y marcar el peso fuera de los limites"]) is None

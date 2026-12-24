@@ -163,10 +163,11 @@ def test_control_sin_ninguna_fuente_no_baja_el_residual(srv_sin_origen):
     fila = next(f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "riesgo" and f["campos"]["urs"] == ["URS-001"])
     assert fila["campos"]["control"] == "" and fila["origenes"] == []                      # el control sin fuente no se escribe como existente
     assert fila["calculado"]["respaldo"] == "ninguno" and fila["calculado"]["RR"] == fila["calculado"]["RI"]
-    filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)         # la persona confirma la deteccion residual 2 que venia propuesta
+    assert fila["campos"]["recorte"]["motivo"] == "sin_control"            # la propuesta ya salio en el inicial, y lo dice
+    filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)          # la persona confirma lo propuesto
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 422, r.text                                    # sin control ni mitigacion no baja, y se dice
-    assert [h["codigo"] for h in r.json()["hallazgos"]] == ["residual_sin_control"] * 2        # el control sin fuente y la mitigacion rechazada
+    assert [h["codigo"] for h in r.json()["hallazgos"]] == ["residual_sin_control"]            # solo la baja que dependia de la mitigacion rechazada
     assert guardar(s, pid, tid, len(filas), corregir=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]).status_code == 200
     f1 = next(f for f in filas_fmea(s, pid) if f["urs"] == "URS-001")
     assert f1["control"] == "" and f1["RR"] == f1["S"] * f1["P"] * f1["D"]

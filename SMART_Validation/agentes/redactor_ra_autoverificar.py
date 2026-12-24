@@ -7,7 +7,8 @@ en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo
 funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
 fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), residual que baja sin control citado ni mitigacion
 aceptada (`residual_sin_control`) o mas de lo que permite el tipo de control (`residual_no_corresponde_al_control`: la probabilidad pide un
-control preventivo, la deteccion uno detectivo, y deteccion 1 un aviso automatico; el inicial es sin controles y no pide ninguno), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
+control preventivo, la deteccion uno detectivo, y deteccion 1 un aviso automatico; el inicial es sin controles y no pide ninguno), residual que baja
+apoyado en la misma funcion cuya falla describe el peligro (`control_circular`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
@@ -36,7 +37,7 @@ from . import redactor_urs_fuentes as _fu
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
 CAMPOS_NO_TEXTO = frozenset(("urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
-                             "respaldo_residual", "gap", "fc", "marcador"))
+                             "respaldo_residual", "gap", "fc", "marcador", "recorte"))
 CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
 
 URS_MAX = 3
@@ -106,7 +107,7 @@ def _correcto(item: dict, clave: str, paquete: dict):
         citado, mitigacion = _citado(item, paquete), _mit_aceptada(item)
         if residual > inicial:
             return inicial                                              # nunca mayor que el inicial
-        return ctl.residual_indebido(_vig(item, "control"), v, citado, mitigacion).get(clave, _NADA)
+        return ctl.recorte(item.get("texto"), _vig(item, "control"), v, citado, mitigacion)[0].get(clave, _NADA)
     if clave == "control":
         return "" if _vig(item, "control") and not _citado(item, paquete) else _NADA
     if clave == "mitigacion":
@@ -306,8 +307,11 @@ def _indebido(ctx, item, f: dict, v: dict) -> tuple:
         if citado or con_mitigacion or not escrito:      # un control escrito y sin fuente ya es `control_sin_fuente`, que repone el residual
             elegidos = _valores(item)
             vistos.update({k: min(v[k], elegidos[k]) for k in ("Pres", "Dres") if _int(elegidos[k])})
-    codigo = "residual_no_corresponde_al_control" if citado or con_mitigacion else "residual_sin_control"
-    return codigo, ctl.residual_indebido(escrito, vistos, citado, con_mitigacion)
+    peligro = item.get("texto") if item is not None else _txt(f.get("peligro"))
+    indebido, motivo = ctl.recorte(peligro, escrito, vistos, citado, con_mitigacion)
+    if motivo == "control_circular":
+        return motivo, indebido
+    return "residual_no_corresponde_al_control" if citado or con_mitigacion else "residual_sin_control", indebido
 
 
 def _c_residual(ctx, r) -> list:
@@ -528,6 +532,17 @@ def _exclusiones(ctx) -> list:
     return out
 
 
+# una brecha de copia de seguridad se evalua en el IRA: una exclusion que lo dice la trata
+_RE_COPIA = re.compile(r"\bcopias? de seguridad\b|\bbackups?\b|\b(?:el|los|del) respaldos?\b|\brespaldos? (?:de (?:los )?(?:datos|registros|archivos)|"
+                       r"de (?:la )?(?:base|informacion)|automatic\w*|periodic\w*|diari\w*|nocturn\w*)")
+
+
+def _copia_excluida_al_ira(ctx) -> bool:
+    por_id = {r["id"]: r.get("texto") or "" for r in _urs_guardado(ctx)["requisitos"]}
+    return any(re.search(r"\bira\b", _af.norm(motivo)) and _RE_COPIA.search(_af.norm(" ".join([motivo] + [por_id.get(u, "") for u in us])))
+               for _n, us, motivo in _exclusiones(ctx))
+
+
 def brechas_sin_riesgo(ctx) -> list:
     """Toda brecha del HLRA guardado y todo punto abierto del URS guardado termina vinculado (`gap`) a un riesgo del documento. La brecha y
     el punto abierto que dicen lo mismo se cuentan una vez y los cubre cualquiera de los dos ids. Sin correccion automatica: la persona lo
@@ -536,7 +551,9 @@ def brechas_sin_riesgo(ctx) -> list:
     paquete = {"urs": _urs_guardado(ctx), "hlra": {"gaps": _fu.hlra_de_documento(hlra)["gaps"]} if hlra is not None else {}}
     pares = tr.pares_de_brechas(paquete)
     tratadas = {pares.get(g, g) for g in (alm.campos_vigentes_de(i).get("gap") for i in _por_ra(ctx).values())}
-    return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in pares and g["id"] not in tratadas]
+    al_ira = _copia_excluida_al_ira(ctx)
+    return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in pares and g["id"] not in tratadas
+            and not (al_ira and _RE_COPIA.search(_af.norm(g.get("titulo"))))]
 
 
 def completitud(ctx) -> list:

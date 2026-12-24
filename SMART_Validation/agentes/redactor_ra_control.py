@@ -27,29 +27,53 @@ _RE_DECLARA_ROLES = re.compile(r"\b(?:tiene|tienen|define|definen|cuenta con|hay
 
 
 # Que dimension del residual puede bajar un control, por sus verbos (texto normalizado). Un verbo que no esta aca no baja nada.
-# Preventivo (baja P): impide o restringe que ocurra.
+# Preventivo (baja P): impide o restringe que ocurra. «rechaza» solo conjugado: un estado «rechazado» o el sustantivo «rechazo» no son una accion.
 _VERBOS_PREVENTIVOS = (r"\b(?:impid|imped|bloque(?!s?\b)|exig|oblig|valid(?!ad[oa]s?\b|ez\b)|restring|restrinj|restric|prohib|inhabilit|deshabilit|"
-                       r"rechaz|requier|requer(?!imiento)|autentic)\w*|\bno\s+(?:se\s+)?(?:puede|permite|admite)n?\b|\bno\s+es\s+posible\b|"
-                       r"\bsolo\b[^.;]{0,80}\b(?:pued|permit)\w*")
-# Detectivo (baja D): lo detecta o deja rastro.
-_VERBOS_DETECTIVOS = (r"\b(?:detect|alert|avis|notific|registr(?!os?\b|ad[oa]s?\b)|concili|revis|verific|compar(?!t))\w*|\bquedan?\s+registrad\w+|"
-                      r"\breport(?:a|an|ara|aran)\b|\bdejan?\b[^.;]{0,30}\b(?:registro|rastro|traza|constancia)\b|\baudit\s+trail\b|"
-                      r"\b(?:registro|pista|rastro)\s+de\s+auditoria\b")
-# Deteccion automatica (la unica que llega a D = 1): el sistema avisa o frena en el momento.
-_VERBOS_AUTOMATICOS = (r"\b(?:alert(?:a|an|ara|aran)|avis(?:a|an|ara|aran)|notific(?:a|an|ara|aran)|bloque(?:a|an|ara|aran)|rechaz(?:a|an|ara|aran))\b|"
+                       r"requier|requer(?!imiento)|autentic)\w*|\brechaz(?:a|an|ara|aran)\b|"
+                       r"\bno\s+(?:se\s+)?(?:puede|permite|admite|deja|habilita|acepta|avanza)n?\b(?!\s+(?:\w+\s+)?(?:registro|rastro|traza|constancia)\b)|"
+                       r"\bno\s+es\s+posible\b|\bsolo\b[^.;]{0,80}\b(?:pued|permit|acced)\w*|\bcomo\s+maximo\b|"
+                       r"\bunicos?\s+(?:tipos?|valores|formatos?|estados?)\b")
+# Condicion que restringe («solo cuando», «hasta que»): no cuenta en una clausula que solo avisa o que fija un criterio de calculo.
+_RE_CONDICION = re.compile(r"\b(?:solo\s+(?:cuando|si)|recien\s+cuando|hasta\s+que|una\s+vez\s+(?:aprobad|completad|firmad|verificad)\w*)")
+_RE_NO_RESTRINGE = re.compile(r"\b(?:consider|toma|acepta|avis|alert|notific|report)\w*")
+_RE_CRITERIO = re.compile(r"\b(?:consider\w*|toma\w*)\s+(?:como\s+)?(?:valid|conform)\w*")
+# Criterio del dueno PENDIENTE: cierre de sesion, vencimiento de contrasena y firmar con usuario y contrasena todavia no bajan P. Cuando lo
+# apruebe, alcanza con poner BAJAN_P_LOS_PENDIENTES en True.
+_PREVENTIVOS_PENDIENTES = (r"\bsesion\w*\b[^.;]{0,40}\b(?:cierr|cerr|expir)\w*|\b(?:cierr|cerr|expir)\w*\b[^.;]{0,30}\bsesion\w*|"
+                           r"\b(?:contrasen|clave)\w*\b[^.;]{0,40}\b(?:venc|caduc|expir)\w*|"
+                           r"\bcon\s+(?:su\s+)?usuario\s+y\s+(?:su\s+)?(?:contrasena|clave)\b")
+BAJAN_P_LOS_PENDIENTES = False
+# Detectivo (baja D): lo detecta o deja rastro. Un bloqueo solo NO baja D (se contaria dos veces); «registrador» es un aparato o un rol.
+_VERBOS_DETECTIVOS = (r"\b(?:detect|alert|avis|notific|registr(?!os?\b|ad[oa]s?\b|ador(?:a|es|as)?\b)|concili|revis|verific|compar(?!t))\w*|"
+                      r"\bquedan?\s+(?:registrad|numerad|guardad)\w+|\breport(?:a|an|ara|aran)\b|"
+                      r"\bdejan?\b[^.;]{0,30}\b(?:registro|rastro|traza|constancia)\b|\baudit\s+trail\b|\b(?:registro|pista|rastro)\s+de\s+auditoria\b|"
+                      r"\b(?:conserv|guard)(?:a|an|ara|aran)\b[^.;]{0,60}\b(?:original|anterior|previ)\w*|"
+                      r"\b(?:original|anterior)\w*\b[^.;]{0,30}\bse\s+(?:conserva|guarda)n?\b|"
+                      r"\bsegund[oa]\s+(?:persona|usuario|analista|operador|tecnico|firma)\b[^.;]{0,60}\b(?:confirm|revis|verific|control)\w*|"
+                      r"\b(?:marca|marcan|senala|senalan|resalta|resaltan)\b[^.;]{0,80}\b(?:muestr|list)\w*")
+# Deteccion automatica (la unica que llega a D = 1): el sistema avisa en el momento. Frenar sin avisar no detecta.
+_VERBOS_AUTOMATICOS = (r"\b(?:alert(?:a|an|ara|aran)|avis(?:a|an|ara|aran)|notific(?:a|an|ara|aran))\b|"
                        r"\b(?:gener|emit|muestr|envi)\w*\b[^.;]{0,30}\b(?:aviso|alerta|notificacion|mensaje de error)\b")
 _RE_PREVENTIVO, _RE_DETECTIVO, _RE_AUTOMATICO = re.compile(_VERBOS_PREVENTIVOS), re.compile(_VERBOS_DETECTIVOS), re.compile(_VERBOS_AUTOMATICOS)
-# «no avisa», «sin registro»: lo negado no cuenta («no permite / no se puede» es preventivo y se conserva)
-_RE_NEGADO = re.compile(r"\b(?:no|sin|ni|nunca)\s+(?:se\s+)?(?!(?:puede|permite|admite)n?\b|es\s+posible\b|se\b)\w+")
+_RE_PENDIENTE = re.compile(_PREVENTIVOS_PENDIENTES)
+# «no avisa», «sin registro»: lo negado no cuenta («no permite / no se puede / no deja» es preventivo y se conserva; «no deja rastro» no)
+_RE_NEGADO = re.compile(r"\b(?:no|sin|ni|nunca)\s+(?:se\s+)?(?!(?:puede|permite|admite|habilita|acepta|avanza)n?\b|"
+                        r"dejan?\b(?![^.;]{0,30}\b(?:registro|rastro|traza|constancia)\b)|es\s+posible\b|se\b)\w+")
 # lo que hace una persona no es un aviso del sistema: «el analista avisa», «aviso manual»
 _RE_LO_HACE_UNA_PERSONA = re.compile(r"(?<!\bal )(?<!\ba )(?<!\bdel )\b" + _PALABRAS_DE_ROL + r"\b(?:\s+(?:de|del)\s+\w+)?\s+(?:(?!(?:y|o|e)\b)\w+\s+)?"
                                      r"(?:alert|avis|notific|bloque|rechaz|gener|emit|envi)\w*|\b(?:aviso|alerta|notificacion)\s+manual\w*|\bmanualmente\b")
 
 
+def _restringe(t: str) -> bool:
+    if _RE_PREVENTIVO.search(_RE_CRITERIO.sub(" ", t)) or (BAJAN_P_LOS_PENDIENTES and _RE_PENDIENTE.search(t)):
+        return True
+    return any(_RE_CONDICION.search(c) and not _RE_NO_RESTRINGE.search(c) for c in re.split(r"[.;]", t))
+
+
 def tipos_de_control(texto) -> tuple:
     """(preventivo, detectivo, deteccion automatica) segun los verbos del control. En la duda, False: esa dimension no baja."""
     t = _RE_NEGADO.sub(" ", af.norm(texto))
-    return (bool(_RE_PREVENTIVO.search(t)), bool(_RE_DETECTIVO.search(t)),
+    return (_restringe(t), bool(_RE_DETECTIVO.search(t)),
             bool(_RE_AUTOMATICO.search(_RE_LO_HACE_UNA_PERSONA.sub(" ", t))))
 
 
@@ -71,6 +95,43 @@ def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: boo
         elif entero["Dres"] == 1 and not automatico:
             out["Dres"] = 2
     return out
+
+
+# ── control circular ─────────────────────────────────────────────────────
+# Lo que el peligro dice que no pasa: «no (se) registra», «sin avisar», «deja de», «falla el bloqueo», «omite la».
+_RE_FUNCION_QUE_FALLA = re.compile(r"\bno\s+(?:se\s+)?(?:(?:lo|la|le|los|las)\s+)?(?!se\b|puede|permite|admite)(\w{4,})|\bsin\s+(\w+(?:ar|er|ir))\b|"
+                                   r"\bdejan?\s+de\s+(\w{4,})|\b(?:falla|fallan|omite|omiten)\s+(?:en\s+)?(?:el|la)\s+(\w{4,})")
+_RAICES_GENERICAS = frozenset(("siste", "softw", "aplic", "autom", "cada", "tambi", "momen", "como"))
+
+
+def _raices(t: str) -> set:
+    return {w[:5] for w in um._palabras_de_contenido(um._norm(t)) if len(w) > 2} - _RAICES_GENERICAS
+
+
+def es_circular(peligro, control) -> bool:
+    """El control es la misma funcion cuya falla describe el peligro. Conservador: tiene que repetir lo que el peligro niega, no sumar ninguna
+    otra accion que impida o detecte y hablar casi de lo mismo. En la duda, False."""
+    p, c = af.norm(peligro), _RE_NEGADO.sub(" ", af.norm(control))
+    falla = {next(g for g in m.groups() if g)[:4] for m in _RE_FUNCION_QUE_FALLA.finditer(p)}
+    if not falla or not falla & {w[:4] for w in re.findall(r"\w+", c)}:
+        return False
+    acciones = {m.group(0).split()[-1][:4] for rx in (_RE_PREVENTIVO, _RE_DETECTIVO) for m in rx.finditer(c) if "audit" not in m.group(0)}
+    if acciones - falla:
+        return False
+    propias = _raices(c)
+    comunes = propias & _raices(p)
+    return len(comunes) >= 2 and len(comunes) >= 0.6 * len(propias)
+
+
+def recorte(peligro, control: str, valores: dict, citado: bool, mitigacion: bool) -> tuple:
+    """({"Pres"|"Dres": valor al que tiene que volver}, motivo): «sin_control», «control_circular», «tipo_de_control» o "" si no hay nada."""
+    todas = residual_indebido("", valores, False, False)          # todas las bajas
+    if not citado and not mitigacion:
+        return todas, "sin_control" if todas else ""
+    if todas and not mitigacion and es_circular(peligro, control):
+        return todas, "control_circular"
+    out = residual_indebido(control, valores, citado, mitigacion)
+    return out, "tipo_de_control" if out else ""
 
 
 def _solo_nombra_roles(t: str, roles: list) -> bool:

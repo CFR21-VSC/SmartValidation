@@ -130,3 +130,35 @@ def test_una_brecha_que_ningun_urs_menciona_viaja_en_todas_las_tandas_y_en_la_re
     tandas = ta.particionar(p)
     for t in tandas + ta.repesca([], p, tandas):
         assert ta.contexto_de_tanda(t, p)["gaps"] == ["GAP-007"]
+
+
+# ── una fuente con un control potencial no queda fuera de todas las tandas ─────
+
+def _con_item(nombre, detalle, modulo="Modulo sin requisitos"):
+    p = _p()
+    p["documentos"][0]["items"] = [{"ref": "d1:i9", "nombre": nombre, "detalle": detalle, "modulo": modulo, "decision": "usa", "tipo": "otro", "citas": []}]
+    return p
+
+
+def _donde(p):
+    return [t["id"] for t in ta.particionar(p) if "d1:i9" in ta.contexto_de_tanda(t, p)["items"]]
+
+
+def test_un_item_con_control_de_un_modulo_sin_requisitos_llega_a_la_tanda_relacionada():
+    p = _p()
+    por_id = {r["id"]: r for r in p["urs"]["requisitos"]}
+    t = next(t for t in ta.particionar(p) if "URS-003" in t["items"])
+    p = _con_item("Regla del equipo", "El equipo bloquea: " + por_id["URS-003"]["texto"])
+    assert _donde(p) == [t["id"]]
+
+
+def test_sin_control_o_sin_relacion_no_se_suma():
+    p = _p()
+    assert _donde(_con_item("Pantalla", "La pantalla muestra la cuenta y los intentos fallidos")) == []
+    assert _donde(_con_item("Regla del equipo", "El equipo bloquea la puerta del vestuario nocturno")) == []
+
+
+def test_el_agregado_respeta_el_tope_del_contexto():
+    p = _p()
+    texto = next(r["texto"] for r in p["urs"]["requisitos"] if r["id"] == "URS-003")
+    assert _donde(_con_item("Regla", "El equipo bloquea: " + texto + " " + "x" * 13000)) == []

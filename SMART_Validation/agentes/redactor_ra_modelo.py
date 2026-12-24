@@ -347,19 +347,29 @@ def _motivo_exclusion(e, tanda: dict, paquete: dict, mostrado: str = ""):
     return motivo or _motivo_textos([e["motivo"]], e["urs"], [], paquete, mostrado=mostrado)
 
 
-def _item_riesgo(r: dict, tanda: dict) -> dict:
-    """El control sin origen no descarta el riesgo: pasa a mitigacion propuesta (si estaba vacia) y el respaldo del residual es la mitigacion."""
+def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False) -> dict:
+    """El control sin origen no descarta el riesgo: pasa a mitigacion propuesta (si estaba vacia) y el respaldo del residual es la mitigacion.
+    La propuesta sale con el residual que el control permite (lo mismo que despues se verifica); lo recortado queda en `campos["recorte"]`
+    para que la persona lo vea. `tenia_control`: el modelo habia propuesto un control, aunque ya se le haya quitado."""
     control, mitigacion, respaldo, origenes = _plano(r["control"]), _plano(r["mitigacion"]), r["respaldo_residual"], [dict(o) for o in r["origenes"]]
+    tenia_control = tenia_control or bool(control)
     if control and not origenes:
         mitigacion, control, respaldo = mitigacion or control, "", "mitigacion"
     if respaldo == "control" and not (control and origenes):
         respaldo = "mitigacion" if mitigacion else "ninguno"
     if respaldo == "mitigacion" and not mitigacion:
         respaldo = "ninguno"
-    return {"tanda": tanda["id"], "clase": "riesgo", "grupo": tanda["grupo"], "texto": _plano(r["peligro"]), "origenes": origenes if control else [],
+    valores = {k: r[k] for k in ("P", "D", "Pres", "Dres")}
+    indebido, motivo = {}, ""
+    if control or tenia_control or not mitigacion:       # una baja que solo depende de la mitigacion la decide la persona al aceptarla
+        indebido, motivo = ctl.recorte(_plano(r["peligro"]), control, valores, bool(control), False)
+    item = {"tanda": tanda["id"], "clase": "riesgo", "grupo": tanda["grupo"], "texto": _plano(r["peligro"]), "origenes": origenes if control else [],
             "campos": {"urs": list(r["urs"]), "control": control, "mitigacion": mitigacion, "S_propuesta": r["S"], "P_propuesta": r["P"],
-                       "D_propuesta": r["D"], "Pres_propuesta": r["Pres"], "Dres_propuesta": r["Dres"], "respaldo_residual": respaldo,
-                       "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"]}}
+                       "D_propuesta": r["D"], "Pres_propuesta": indebido.get("Pres", r["Pres"]), "Dres_propuesta": indebido.get("Dres", r["Dres"]),
+                       "respaldo_residual": respaldo, "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"]}}
+    if indebido:
+        item["campos"]["recorte"] = {"motivo": motivo, **{k: r[k] for k in indebido}}
+    return item
 
 
 def _sin_respaldo(r: dict, paquete: dict) -> dict:
@@ -450,12 +460,12 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                     if isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, []):
                         urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
-            sin_accion = False
+            sin_accion = con_control = False
             if clase == "riesgo":
                 con_control = bool(_plano(x["control"]))
                 x = _sin_respaldo(x, paquete)
                 sin_accion = con_control and not _plano(x["control"])
-            item = armar(x, tanda)
+            item = armar(x, tanda, con_control) if clase == "riesgo" else armar(x, tanda)
             if clase == "riesgo":
                 if _unir(riesgos, item, pares):
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
@@ -602,5 +612,5 @@ def campos_ok(c) -> bool:
         return False
     if set(c) == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)
-    return (set(c) == _CLAVES_CAMPOS_RIESGO and all(isinstance(c[k], str) for k in ("control", "mitigacion", "fundamento", "gap", "fc"))
+    return (set(c) - {"recorte"} == _CLAVES_CAMPOS_RIESGO and isinstance(c.get("recorte", {}), dict) and all(isinstance(c[k], str) for k in ("control", "mitigacion", "fundamento", "gap", "fc"))
             and all(_es_entero(c[k + "_propuesta"]) for k in _ESCALAS) and c["respaldo_residual"] in RESPALDOS)

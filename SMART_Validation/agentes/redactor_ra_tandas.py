@@ -4,7 +4,11 @@ La particion y su verificacion son las del FRS (se reexportan, no se copian). Un
 o una exclusion viva con motivo escrito: un marcador sin editar («Requisito sin riesgo propuesto...») no cubre. Lo no cubierto se repesca.
 Nada de este modulo copia texto de las fuentes a un mensaje de error.
 """
+import hashlib
+import json
+
 from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu, redactor_urs_modelo as um
+from . import redactor_ra_control as ctl, redactor_urs_tandas as urs_ta
 
 particionar = frs_ta.particionar
 verificar_particion = frs_ta.verificar_particion
@@ -49,6 +53,48 @@ def pares_de_brechas(paquete: dict) -> dict:
     return pares
 
 
+PALABRAS_PARA_RELACIONAR = 2
+
+
+_ULTIMO = (None, None)        # (huella del URS y los documentos, reparto): se pide varias veces por tanda con el mismo paquete
+
+
+def _sueltos(paquete: dict) -> tuple:
+    global _ULTIMO
+    huella = hashlib.sha256(json.dumps([paquete.get("urs"), paquete.get("documentos")], sort_keys=True, default=str).encode()).hexdigest()
+    anterior = _ULTIMO
+    if anterior[0] == huella:
+        return anterior[1]
+    resultado = _repartir_sueltos(paquete)
+    _ULTIMO = (huella, resultado)
+    return resultado
+
+
+def _repartir_sueltos(paquete: dict) -> tuple:
+    """({ref: id de tanda}, {id de tanda: tanda}): los items con un posible control que ninguna tanda muestra (su modulo no tiene requisitos),
+    cada uno en la tanda cuyos URS mas comparten palabras con el, si entra en el tope del contexto. Sin relacion, no se suma."""
+    tandas = particionar(paquete)
+    items = {i["ref"]: i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"}
+    vistos, ocupado = set(), {}
+    for t in tandas:
+        refs = frs_ta.contexto_de_tanda(t, paquete)["items"]
+        vistos.update(refs)
+        ocupado[t["id"]] = sum(urs_ta._largo_item(items[r]) for r in refs)
+    propias = {t["id"]: raices(" ".join(r.get("texto") or "" for r in urs_de_tanda(t, paquete))) for t in tandas}
+    reparto = {}
+    for ref, i in items.items():
+        texto = f"{i.get('nombre') or ''}. {i.get('detalle') or ''}"
+        if ref in vistos or not any(ctl.tipos_de_control(texto)):
+            continue
+        palabras, largo = raices(texto), urs_ta._largo_item(i)
+        for n, tid in sorted(((len(palabras & p), tid) for tid, p in propias.items()), key=lambda x: (-x[0], x[1])):
+            if n >= PALABRAS_PARA_RELACIONAR and ocupado[tid] + largo <= CONTEXTO_MAX_CAR:
+                reparto[ref] = tid
+                ocupado[tid] += largo
+                break
+    return reparto, {t["id"]: t for t in tandas}
+
+
 def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     """{"items", "pasos", "interfaces", "roles", "frs": [FRS-id que trazan URS de la tanda], "funciones": [ref], "gaps": [GAP-id]}.
     Los items, pasos, interfaces y roles son los del FRS (tope CONTEXTO_MAX_CAR en los items); las funciones del HLRA son las que el grupo
@@ -60,7 +106,9 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     hlra = paquete.get("hlra") or {}
     funciones = [f["ref"] for f in hlra.get("funciones") or [] if fu._norm(f.get("funcion")) and fu._norm(f.get("funcion")) in texto]
     gaps = [g["id"] for g in brechas(paquete)]
-    return {"items": base["items"], "pasos": base["pasos"], "interfaces": base["interfaces"], "roles": base["roles"],
+    reparto, por_id = _sueltos(paquete)       # por los URS y no por el id: una repesca tiene otro id
+    extra = [ref for ref, tid in reparto.items() if items & set(por_id[tid]["items"])]
+    return {"items": base["items"] + [r for r in extra if r not in base["items"]], "pasos": base["pasos"], "interfaces": base["interfaces"], "roles": base["roles"],
             "frs": list(dict.fromkeys(frs)), "funciones": list(dict.fromkeys(funciones)), "gaps": list(dict.fromkeys(gaps))}
 
 

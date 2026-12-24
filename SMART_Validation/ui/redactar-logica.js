@@ -68,6 +68,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
   residual_no_corresponde_al_control: 'un riesgo residual que baja más de lo que permite su control o su mitigación', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
+  control_circular: 'un riesgo residual que baja apoyado en un control que es la misma función cuya falla describe el riesgo',
   rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',
   fuente_ausente: 'un riesgo o una exclusión sin fuente', total_riesgos: 'una cantidad de riesgos que no coincide con lo aceptado',
   total_urs: 'una cantidad de requisitos que no coincide con el URS', total_fuera_de_alcance: 'una cantidad de requisitos fuera de alcance que no coincide',
@@ -527,6 +528,22 @@ export function pisoDeFila(fila) {
 export function textoPiso(fila) {
   const p = pisoDeFila(fila);
   return p ? 'Piso de severidad: mínimo ' + p.piso + (p.tema ? ' por ' + p.tema : '') + '.' : '';
+}
+const MOTIVOS_DE_RECORTE = Object.freeze({
+  control_circular: 'el control citado es la misma función cuya falla describe el riesgo', tipo_de_control: 'el control citado no permite esa baja',
+  sin_control: 'la baja quedó sin un control citado y respaldado'
+});
+const FACTORES_RESIDUALES = [['Pres', 'probabilidad residual'], ['Dres', 'detección residual']];
+// Lo que el servidor recortó de la propuesta y si lo elegido baja más de lo que permite el control; '' si no hay nada que avisar.
+export function avisoDeResidual(fila) {
+  const r = fila && fila.campos && fila.campos.recorte, c = fila && fila.calculado && fila.calculado.indebido;
+  const partes = [];
+  if (r && typeof r === 'object' && Object.hasOwn(MOTIVOS_DE_RECORTE, r.motivo)) {
+    const antes = FACTORES_RESIDUALES.filter((x) => esEntero(r[x[0]])).map((x) => x[1] + ' ' + r[x[0]]);
+    if (antes.length) partes.push('El sistema ajustó el residual propuesto (el agente había propuesto ' + antes.join(' y ') + ') porque ' + MOTIVOS_DE_RECORTE[r.motivo] + '.');
+  }
+  if (c && typeof c === 'object' && FACTORES_RESIDUALES.some((x) => esEntero(c[x[0]]))) partes.push('El residual vigente baja más de lo que permite el control o la mitigación: al guardar se va a avisar.');
+  return partes.join(' ');
 }
 const NIVELES = Object.freeze({ BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' });
 // Lo que calculó el servidor (la pantalla no calcula nada): {ri, nivel, rr, nivelResidual, Pres, Dres, respaldo}, o null si no hay.

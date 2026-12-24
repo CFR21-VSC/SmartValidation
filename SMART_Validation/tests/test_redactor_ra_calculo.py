@@ -180,7 +180,7 @@ def test_lo_que_no_es_detectivo(texto):
     assert ctl.tipos_de_control(texto)[1] is False, texto
 
 
-@pytest.mark.parametrize("texto", ["El sistema alerta el desvio", "Avisa al supervisor en el momento", "Notifica la baja", "Bloquea la carga repetida"])
+@pytest.mark.parametrize("texto", ["El sistema alerta el desvio", "Avisa al supervisor en el momento", "Notifica la baja"])
 def test_deteccion_automatica(texto):
     assert ctl.tipos_de_control(texto)[2] is True, texto
 
@@ -189,3 +189,90 @@ def test_deteccion_automatica(texto):
                                    "No avisa el desvio"])
 def test_lo_que_no_es_deteccion_automatica(texto):
     assert ctl.tipos_de_control(texto)[2] is False, texto
+
+
+# ── familias de verbos ampliadas, falsos positivos y bloqueo (solo P) ─────
+
+
+@pytest.mark.parametrize("texto", [
+    "La baja se habilita solo cuando el pedido tiene motivo", "El envio se hace recien cuando el Jefe firma", "No avanza hasta que se complete el peso",
+    "El rotulo se imprime una vez aprobado el pedido", "No deja cargar un pedido repetido", "No se habilita el boton de baja",
+    "No acepta un peso negativo", "No avanza al paso siguiente", "Admite como maximo dos cargas", "Hay unicos valores elegibles en la lista",
+    "El deposito solo accede a sus pedidos"])
+def test_familias_preventivas_nuevas(texto):
+    assert ctl.tipos_de_control(texto)[0] is True, texto
+
+
+@pytest.mark.parametrize("texto", [
+    "El sistema considera valido el peso solo si coincide", "Toma como conforme la medida solo cuando cierra la suma",
+    "El pedido pasa a estado Rechazado", "Muestra el motivo del rechazo", "No deja rastro del cambio", "Avisa solo cuando el peso cambia"])
+def test_no_son_preventivos(texto):
+    assert ctl.tipos_de_control(texto)[0] is False, texto
+
+
+@pytest.mark.parametrize("texto", [
+    "La sesion se cierra tras un rato sin uso", "La contraseña vence cada tanto", "La clave caduca y hay que cambiarla",
+    "Se firma con su usuario y contraseña"])
+def test_pendientes_del_dueno_no_bajan_todavia(texto):
+    assert ctl.tipos_de_control(texto)[0] is False, texto
+
+
+def test_los_pendientes_se_habilitan_en_un_solo_lugar(monkeypatch):
+    monkeypatch.setattr(ctl, "BAJAN_P_LOS_PENDIENTES", True)
+    for texto in ("La sesion se cierra tras un rato sin uso", "La contraseña vence cada tanto", "Se firma con su usuario y contraseña"):
+        assert ctl.tipos_de_control(texto)[0] is True, texto
+
+
+@pytest.mark.parametrize("texto", [
+    "Conserva el valor original junto al nuevo", "El dato anterior se guarda en la ficha", "La baja queda numerada", "La version queda guardada",
+    "Una segunda persona confirma la baja", "Marca los pedidos vencidos y los muestra en una lista"])
+def test_familias_detectivas_nuevas(texto):
+    assert ctl.tipos_de_control(texto)[1] is True, texto
+
+
+@pytest.mark.parametrize("texto", ["El registrador de planta carga el peso", "El equipo registrador esta en la sala"])
+def test_el_registrador_no_es_detectivo(texto):
+    assert ctl.tipos_de_control(texto)[1] is False, texto
+
+
+@pytest.mark.parametrize("texto", ["El sistema bloquea la carga repetida", "El sistema rechaza el peso fuera de rango", "Impide el alta repetida"])
+def test_un_bloqueo_baja_solo_P(texto):
+    assert ctl.tipos_de_control(texto) == (True, False, False), texto
+    assert ctl.residual_indebido(texto, {"P": 3, "D": 3, "Pres": 1, "Dres": 2}, True, False) == {"Dres": 3}, texto
+
+
+# ── control circular: la funcion cuya falla es el peligro no es su control ─────
+
+
+@pytest.mark.parametrize("peligro,control", [
+    ("El sistema no marca el pedido vencido y se despacha", "El sistema marca el pedido vencido"),
+    ("La baja de un pedido no se registra y se pierde el motivo", "El sistema registra la baja de cada pedido y su motivo"),
+    ("El sistema deja de avisar el faltante de stock al deposito", "Avisa el faltante de stock al deposito"),
+    ("Falla el bloqueo del pedido vencido y se despacha", "El sistema bloquea el pedido vencido")])
+def test_control_circular(peligro, control):
+    assert ctl.es_circular(peligro, control) is True, peligro
+
+
+@pytest.mark.parametrize("peligro,control", [
+    ("Se carga un peso erroneo y no se avisa al deposito", "El sistema valida el peso al cargar"),
+    ("El operador no registra la baja del pedido", "El sistema exige registrar la baja del pedido"),
+    ("La baja de un pedido no se registra", "Un supervisor revisa cada semana las bajas contra el remito"),
+    ("Se despacha un pedido vencido sin permiso", "El sistema exige permiso para despachar un pedido vencido"),
+    ("El sistema no marca el pedido vencido", "El sistema marca el pedido vencido y avisa al Jefe"),
+    ("El peso se carga mal en el pedido", "El sistema marca el peso del pedido"),
+    ("El sistema no marca el pedido vencido", "")])
+def test_en_la_duda_no_es_circular(peligro, control):
+    assert ctl.es_circular(peligro, control) is False, peligro
+
+
+def test_recorte_del_control_circular():
+    valores = {"P": 3, "D": 3, "Pres": 2, "Dres": 2}
+    peligro, control = "La baja no se registra", "El sistema registra la baja"
+    assert ctl.recorte(peligro, control, valores, True, False) == ({"Pres": 3, "Dres": 3}, "control_circular")
+    assert ctl.recorte(peligro, control, valores, True, True) == ({}, "")                       # con mitigacion aceptada decide la persona
+    assert ctl.recorte(peligro, "", valores, False, False) == ({"Pres": 3, "Dres": 3}, "sin_control")
+
+
+def test_calcular_informa_lo_que_el_control_no_permite_sin_cambiar_lo_elegido():
+    c = ca.calcular(_item(control="Revisa cada alta", confirmado={"Pres": 1, "Dres": 2}), _p())
+    assert c["Pres"] == 1 and c["indebido"] == {"Pres": 3}

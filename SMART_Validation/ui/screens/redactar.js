@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, valoresAConfirmar, textoPiso, calculoDeFila, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, calculoDeFila, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
@@ -832,6 +832,7 @@ export async function renderRedactar(ctx) {
         pares.map((x) => x[0] + ': ' + x[1] + (x[2] ? ' (' + x[2] + ')' : '')).join(' · ') + '. Calculado por el sistema con los valores vigentes.'));
     }
     if (fl.clase === 'riesgo' && textoPiso(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { piso: 'severidad' } }, textoPiso(fl)));
+    if (fl.clase === 'riesgo' && !descartado && avisoDeResidual(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { residual: 'ajustado' } }, avisoDeResidual(fl)));
     if (fl.clase === 'riesgo' && Number.isInteger(fl.S_sugerida) && !descartado) hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, 'Severidad sugerida por la criticidad de los URS que cita: ' + fl.S_sugerida + '.'));
     if (fl.clase === 'exclusion') hijos.push(el('p', { class: 'sv-redactor-req__fuente sv-sub' }, 'Este requisito queda sin riesgo: el texto de arriba es el motivo. Revisalo antes de aceptarlo.'));
     hijos.push(...bloqueVerificacion(fl, etiqueta, bt, foco));

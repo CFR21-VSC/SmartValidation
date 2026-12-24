@@ -146,6 +146,23 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
       assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/, f);
     }
   });
+  caso('RA: el control circular tiene texto propio', () => {
+    const t = L.textoHallazgoAutoverificacion({ codigo: 'control_circular', donde: 'RA-001' });
+    assert.ok(/la misma función cuya falla/.test(t) && t.includes('RA-001'), t);
+  });
+  caso('RA: lo recortado del residual propuesto se avisa', () => {
+    const f = riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'control_circular', Pres: 1, Dres: 2 } } });
+    const t = L.avisoDeResidual(f);
+    assert.ok(/probabilidad residual 1/.test(t) && /detección residual 2/.test(t) && /la misma función/.test(t), t);
+    assert.ok(/sin un control/.test(L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'sin_control', Pres: 1 } } }))));
+    assert.strictEqual(L.avisoDeResidual(riesgo()), '');
+    assert.strictEqual(L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'otro', Pres: 'x' } } })), '');
+  });
+  caso('RA: un residual elegido que el control no permite se avisa antes de guardar', () => {
+    const t = L.avisoDeResidual(riesgo({ calculado: { indebido: { Pres: 3 } } }));
+    assert.ok(/al guardar/.test(t), t);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();
