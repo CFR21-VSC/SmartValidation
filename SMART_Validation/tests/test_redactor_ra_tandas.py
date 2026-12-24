@@ -122,3 +122,11 @@ def test_repesca_solo_lo_no_cubierto_con_ids_R():
     assert sorted(i for t in r for i in t["items"]) == ["URS-003", "URS-NF-002"]
     assert tandas == antes
     assert ta.repesca([_fila("riesgo", [r_["id"]]) for r_ in p["urs"]["requisitos"]], p, tandas) == []
+
+
+def test_una_brecha_que_ningun_urs_menciona_viaja_en_todas_las_tandas_y_en_la_repesca():
+    p = _p()
+    p["hlra"]["gaps"] = [{"id": "GAP-007", "titulo": "El manual y el procedimiento fijan plazos distintos", "severidad": "ALTO", "norma": "", "seccion": 3}]
+    tandas = ta.particionar(p)
+    for t in tandas + ta.repesca([], p, tandas):
+        assert ta.contexto_de_tanda(t, p)["gaps"] == ["GAP-007"]

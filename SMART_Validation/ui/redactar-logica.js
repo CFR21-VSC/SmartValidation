@@ -519,7 +519,7 @@ export const seExigeA = (campo, clase, campos) => (!Array.isArray(campo.clases) 
   && (!campo.exige_campo || (!!campos && typeof campos === 'object' && typeof campos[campo.exige_campo] === 'string' && campos[campo.exige_campo].trim() !== ''));
 
 // El piso de severidad que fijó el servidor para el riesgo: {piso, tema}, o null.
-const TEMAS_PISO = Object.freeze({ farmacovigilancia: 'farmacovigilancia', microbiologico: 'monitoreo microbiológico', alarmas: 'monitoreo con alarmas', capacitacion: 'capacitación o aptitud del personal' });
+const TEMAS_PISO = Object.freeze({ farmacovigilancia: 'farmacovigilancia', microbiologico: 'monitoreo microbiológico', alarmas: 'monitoreo con alarmas', capacitacion: 'capacitación o aptitud del personal', trazabilidad: 'pérdida de trazabilidad de un registro crítico' });
 export function pisoDeFila(fila) {
   const p = fila && fila.piso && typeof fila.piso === 'object' ? fila.piso : null;
   return p && esEntero(p.piso) && p.piso >= 1 && p.piso <= 5 ? { piso: p.piso, tema: Object.hasOwn(TEMAS_PISO, p.tema) ? TEMAS_PISO[p.tema] : '' } : null;

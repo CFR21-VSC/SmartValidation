@@ -536,3 +536,8 @@ def test_la_huella_de_verificacion_cubre_el_perfil_y_la_definicion_del_control()
     assert "CAMPOS_ITEM" in codigo and 'CampoConfirmar("Dres"' in codigo and "exige_campo=\"mitigacion\"" in codigo      # rangos y exigencia de mitigacion (el perfil)
     assert "def motivo_control" in codigo and "def control_citado" in codigo                                            # la unica definicion del control respaldado
     assert {"redactor_perfil_ra.py", "redactor_ra_control.py"} <= set(mod._ARCHIVOS_DEL_RA)
+
+
+def test_las_instrucciones_piden_riesgo_para_la_contradiccion_sin_requisito():
+    t = mod.texto_sistema()
+    assert "contradicción entre manual y procedimiento" in t and "requisito más cercano" in t

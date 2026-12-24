@@ -1,8 +1,12 @@
 {
-  "_nota": "Pisos de severidad del RA (decision del dueno 2026-12-22). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra). Archivo propio del RA: lo revisa Federico antes de liberar.",
+  "_nota": "Pisos de severidad del RA (decisiones del dueno 2026-12-22 y 2026-12-24). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra; con * al final vale cualquier terminacion). El piso rige para la falla principal del tema: se anula si el peligro del riesgo nombra una funcion accesoria (`accesorias`, comunes a todos, mas las del tema) y ningun termino de `falla_principal`; en la duda se mantiene. `ignorar` son frases que se quitan antes de buscar. Archivo propio del RA: lo revisa Federico antes de liberar.",
+  "accesorias": ["acuse", "confirmacion de lectura", "historial", "listado", "reporte de gestion", "informe de gestion",
+                 "exportar", "exportacion", "imprimir", "impresion"],
   "temas": {
     "farmacovigilancia": {
       "piso": 4,
+      "falla_principal": ["no registr*", "no se registr*", "fuera de plazo", "fuera del plazo", "plazo regulatorio", "no report*", "no se report*",
+                          "sin report*", "no envi*", "no se envi*", "no notific*", "no se notific*", "se pierd*", "gravedad"],
       "grupos": [
         ["farmacovigilancia", "evento adverso", "eventos adversos", "reaccion adversa", "reacciones adversas",
          "caso grave", "casos graves", "caso no grave", "casos no graves", "notificador", "notificadora"]
@@ -10,6 +14,8 @@
     },
     "microbiologico": {
       "piso": 4,
+      "falla_principal": ["no registr*", "no se registr*", "no avis*", "no se avis*", "sin aviso", "sin alerta", "no detect*", "no se detect*",
+                          "supera el limite", "superan el limite", "fuera de limite", "fuera de especificacion", "contamina*", "resultado"],
       "grupos": [
         ["microbiologico", "microbiologica", "microbiologia", "microbiano", "microbiana", "ufc", "bioburden", "carga microbiana", "biocarga"],
         ["monitoreo", "monitorizacion", "recuento", "muestreo", "control ambiental", "grado a", "grado b"]
@@ -17,6 +23,11 @@
     },
     "alarmas": {
       "piso": 4,
+      "accesorias": ["reconocimiento de la alarma", "reconocimiento de alarma", "reconocimiento de la alerta", "reconocimiento de alerta",
+                     "reconocer la alarma", "reconocer la alerta"],
+      "falla_principal": ["no dispar*", "no se dispar*", "no suen*", "no activ*", "no se activ*", "no avis*", "no se avis*", "no alert*",
+                          "no notific*", "no se notific*", "no detect*", "no se detect*", "no genera", "no se genera", "no emite", "no se emite",
+                          "inhib*", "desactiv*", "silenci*", "sin aviso", "sin alarma", "sin alerta", "falla la alarma", "falla de la alarma"],
       "grupos": [
         ["alarma", "alerta", "aviso"],
         ["temperatura", "humedad", "cadena de frio", "monitoreo", "fuera de rango", "excursion",
@@ -25,10 +36,31 @@
     },
     "capacitacion": {
       "piso": 4,
+      "falla_principal": ["sin capacitacion", "sin entrenamiento", "sin formacion", "sin habilitacion", "no habilitad*", "no capacitad*",
+                          "no entrenad*", "sin estar capacitad*", "sin haber sido capacitad*", "capacitacion vencida", "entrenamiento vencido",
+                          "formacion vencida"],
       "grupos": [
         ["capacitacion", "capacitar", "capacitado", "capacitada", "entrenamiento", "entrenado", "entrenada", "aptitud", "formacion", "calificacion del personal",
          "confirmacion de lectura"],
         ["personal", "usuario", "operador", "analista", "empleado", "colaborador"]
+      ]
+    },
+    "trazabilidad": {
+      "piso": 4,
+      "ignorar": ["matriz de trazabilidad", "trazabilidad de requisitos", "trazabilidad de los requisitos", "trazabilidad de requerimientos",
+                  "trazabilidad de los requerimientos", "trazabilidad entre requisitos"],
+      "falla_principal": ["sin registrar", "no queda registr*", "no se registr*", "no registr*", "sin registro", "sin rastro", "sin dejar rastro",
+                          "no se puede reconstruir", "imposible reconstruir", "no permite reconstruir", "pierde el vinculo", "pierden el vinculo",
+                          "perdida del vinculo", "sin vinculo", "perdida de trazabilidad", "se pierde la trazabilidad", "sin trazabilidad",
+                          "sin conservar", "no conserva*", "sobrescri*", "se borr*", "usuario generico", "cuenta compartida"],
+      "grupos": [
+        ["trazabilidad", "rastro de auditoria", "registro de auditoria", "pista de auditoria", "audit trail", "sin registrar quien",
+         "sin registrar el usuario", "no queda registro de quien", "no queda registrado quien", "sin conservar el valor anterior",
+         "no conserva el valor anterior", "sin dejar rastro", "no se puede reconstruir", "imposible reconstruir", "no permite reconstruir",
+         "pierde el vinculo", "pierden el vinculo", "perdida del vinculo", "sin vinculo con", "usuario generico", "cuenta compartida"],
+        ["liberacion", "liberar", "disposicion", "aprobacion", "decision de calidad", "resultado", "lote", "muestra", "unidad", "donante",
+         "equipo", "desvio", "registro gxp", "registro critico", "especificacion", "calibracion", "dato crudo", "datos crudos",
+         "certificado de analisis"]
       ]
     }
   }

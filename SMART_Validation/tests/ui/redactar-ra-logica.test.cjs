@@ -44,6 +44,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   caso('RA: piso visible en la fila y sin opciones por debajo', () => {
     const f = riesgo({ piso: { piso: 4, tema: 'farmacovigilancia' } });
     assert.match(L.textoPiso(f), /mínimo 4/); assert.match(L.textoPiso(f), /farmacovigilancia/);
+    assert.strictEqual(L.textoPiso(riesgo({ piso: { piso: 4, tema: 'trazabilidad' } })), 'Piso de severidad: mínimo 4 por pérdida de trazabilidad de un registro crítico.');
     assert.strictEqual(L.textoPiso(riesgo()), '');
     assert.strictEqual(L.textoPiso(riesgo({ piso: { piso: 4, tema: '<img>' } })).includes('<'), false);
     const S = L.controlesDeConfirmacion(CAMPOS, f, 'RA')[0];

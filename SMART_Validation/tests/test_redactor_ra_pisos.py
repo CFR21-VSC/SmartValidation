@@ -128,9 +128,9 @@ def test_subir_al_piso():
     assert pi.con_piso(2, None) == 2
 
 
-def test_archivo_json_existe_con_los_cuatro_temas():
+def test_archivo_json_existe_con_los_cinco_temas():
     assert os.path.exists(pi._RUTA)
-    assert set(pi.cargar()["temas"]) == {"farmacovigilancia", "microbiologico", "alarmas", "capacitacion"}
+    assert set(pi.cargar()["temas"]) == {"farmacovigilancia", "microbiologico", "alarmas", "capacitacion", "trazabilidad"}
 
 
 def test_editar_el_peligro_no_saca_el_piso_aunque_el_urs_no_diga_la_palabra():
@@ -191,3 +191,88 @@ def test_sinonimos_de_los_temas(texto, tema):
 ])
 def test_sinonimos_no_disparan_fuera_del_tema(texto):
     assert pi.piso_desde_textos([texto]) is None
+
+
+# ── quinto piso: perdida de trazabilidad de un registro critico (2026-12-24) ────────────────────
+
+@pytest.mark.parametrize("texto", [
+    "El resultado se sobrescribe sin conservar el valor anterior",
+    "La aprobación se hace con un usuario genérico y no se sabe quién decidió",
+    "Se pierde la trazabilidad entre la muestra y su origen",
+    "El registro pierde el vínculo con el lote que lo originó",
+    "El rastro de auditoría se puede apagar durante la carga de datos crudos",
+    "No queda registro de quién cambió la disposición",
+    "No se puede reconstruir la historia del desvío",
+    "La calibración se modifica sin dejar rastro",
+    "Las firmas salen de una cuenta compartida y la liberación queda sin autor",
+])
+def test_perdida_de_trazabilidad_de_un_registro_critico_4(texto):
+    assert pi.piso_de(_item(["URS-001"], peligro=texto, grupo="G"), _p("guardar lo cargado")) == {"piso": 4, "tema": "trazabilidad"}
+
+
+@pytest.mark.parametrize("texto", [
+    "La matriz de trazabilidad no cubre una especificación",
+    "La trazabilidad de requisitos queda incompleta para la liberación de la versión",
+    "El registro de auditoría del servidor de correo se llena y deja de rotar",
+    "El sistema no está disponible cuando hay que cargar el resultado del lote",
+    "La cuenta compartida de la impresora queda bloqueada",
+])
+def test_la_trazabilidad_no_dispara_de_mas(texto):
+    assert pi.piso_de(_item(["URS-001"], peligro=texto, grupo="G"), _p("guardar lo cargado")) is None
+
+
+def test_una_matriz_de_trazabilidad_no_tapa_una_perdida_real():
+    t = "La matriz de trazabilidad está al día, pero el resultado se modifica sin dejar rastro"
+    assert pi.piso_desde_textos([t]) == {"piso": 4, "tema": "trazabilidad"}
+
+
+# ── el piso rige para la falla principal del tema, no para las funciones accesorias ──────────────
+
+@pytest.mark.parametrize("urs, peligro", [
+    ("asignar material de capacitación al personal", "La confirmación de lectura del material de capacitación queda con fecha equivocada"),
+    ("recibir los eventos adversos", "La carta de acuse del reporte de evento adverso sale con el nombre mal escrito"),
+    ("emitir una alarma de temperatura", "El historial de alarmas de temperatura se muestra desordenado"),
+    ("emitir una alarma de temperatura", "El reconocimiento de la alarma de temperatura queda asentado dos veces"),
+    ("registrar la capacitación del personal", "El listado de capacitación del personal omite una columna al exportar"),
+    ("registrar el monitoreo microbiológico", "El reporte de gestión del monitoreo microbiológico no se puede imprimir"),
+])
+def test_una_funcion_accesoria_no_lleva_piso(urs, peligro):
+    assert pi.piso_de(_item(["URS-001"], peligro=peligro, grupo="G"), _p(urs)) is None
+
+
+@pytest.mark.parametrize("urs, peligro, tema", [
+    ("asignar material de capacitación al personal", "Sin confirmación de lectura queda no habilitado y opera igual el personal", "capacitacion"),
+    ("registrar la capacitación del personal", "El listado muestra como vigente al personal con la capacitación vencida", "capacitacion"),
+    ("recibir los eventos adversos", "El acuse sale pero el caso queda fuera de plazo y el evento adverso no se reporta", "farmacovigilancia"),
+    ("emitir una alarma de temperatura", "La alarma de temperatura queda inhibida desde el historial", "alarmas"),
+    ("emitir una alarma de temperatura", "Desde el reconocimiento de la alarma se desactiva el aviso de temperatura", "alarmas"),
+    ("emitir una alarma de temperatura", "La alarma de temperatura no se dispara y el historial queda vacío", "alarmas"),
+    ("registrar el monitoreo microbiológico", "El listado omite un recuento microbiológico que supera el límite", "microbiologico"),
+    # en la duda (sin termino accesorio) el piso se mantiene
+    ("emitir una alarma de temperatura", "La alarma de temperatura llega con un texto confuso", "alarmas"),
+])
+def test_la_falla_principal_mantiene_el_piso(urs, peligro, tema):
+    assert pi.piso_de(_item(["URS-001"], peligro=peligro, grupo="G"), _p(urs)) == {"piso": 4, "tema": tema}
+
+
+def test_un_urs_con_funcion_accesoria_no_saca_el_piso_de_un_riesgo_principal():
+    p = _p("emitir una alarma de temperatura y exportar el historial")
+    assert pi.piso_de(_item(["URS-001"], peligro="La excursión pasa inadvertida para el operador"), p)["tema"] == "alarmas"
+
+
+def test_editar_el_peligro_a_algo_accesorio_no_saca_el_piso():
+    p = _p("emitir una alarma de temperatura")
+    it = {**_item(["URS-001"], peligro="El historial se muestra desordenado"), "texto_original": "La excursión de temperatura pasa sin alarma"}
+    assert pi.piso_de(it, p) == {"piso": 4, "tema": "alarmas"}
+
+
+# ── sin arrastre por sistema ────────────────────────────────────────────────────────────────────
+
+def test_el_sistema_no_arrastra_piso_a_un_riesgo_que_no_trata_del_tema():
+    p = _p("guardar la configuración de la pantalla")
+    p["sistema"]["nombre"] = "Sistema de farmacovigilancia y eventos adversos"
+    p["sistema"]["descripcion"] = "farmacovigilancia"
+    p["hlra"]["funciones"] = [{"ref": "FC-01", "funcion": "Farmacovigilancia", "criticidad": "CRITICO"}]
+    it = _item(["URS-001"], peligro="La preferencia de pantalla no se conserva", grupo="Configuración")
+    it["campos"]["fc"] = "FC-01"
+    assert pi.piso_de(it, p) is None

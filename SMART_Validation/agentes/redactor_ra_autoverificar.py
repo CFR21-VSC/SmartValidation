@@ -411,7 +411,7 @@ def _g_pendientes_citados(ctx) -> list:
 
 
 def _g_exclusion_con_piso(ctx) -> list:
-    """Un URS en alcance cuyo texto cae en un tema con piso (farmacovigilancia, microbiologico, alarmas, capacitacion) y que quedo cerrado con una
+    """Un URS en alcance cuyo texto cae en un tema con piso (farmacovigilancia, microbiologico, alarmas, capacitacion, trazabilidad) y que quedo cerrado con una
     exclusion, sin ningun riesgo que lo cite: el piso no se saltea. Sin correccion automatica; la persona lo guarda igual con su decision."""
     con_riesgo = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
     excluidos = {u for _n, us, motivo in _exclusiones(ctx) if motivo.strip() for u in us} - con_riesgo
