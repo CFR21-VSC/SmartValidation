@@ -740,10 +740,22 @@ export function filasCobertura(c) {
     const perdidas = (Array.isArray(c.fuentes_sin_tanda) ? c.fuentes_sin_tanda : []).map(String);
     const total = Number.isInteger(c.total_sin_riesgo) ? c.total_sin_riesgo : sin.length;
     const totalPerdidas = Number.isInteger(c.total_fuentes_sin_tanda) ? c.total_fuentes_sin_tanda : perdidas.length;
-    return { resumen: 'Cobertura: ' + total + ' requisito(s) sin riesgo ni exclusión con motivo.'
+    const titulos = c.titulos_sin_tanda && typeof c.titulos_sin_tanda === 'object' ? c.titulos_sin_tanda : {};
+    const conTitulo = (id, t) => (typeof t === 'string' && t ? id + ' · ' + t : id);
+    const deId = (l) => (Array.isArray(l) ? l : []).filter((x) => x && typeof x.id === 'string').map((x) => conTitulo(x.id, x.titulo));
+    const brechas = deId(c.brechas_sin_riesgo);
+    const funciones = deId(c.funciones_sin_riesgo);
+    const totalBrechas = Number.isInteger(c.total_brechas_sin_riesgo) ? c.total_brechas_sin_riesgo : brechas.length;
+    const totalFunciones = Number.isInteger(c.total_funciones_sin_riesgo) ? c.total_funciones_sin_riesgo : funciones.length;
+    return { titulo: 'Lo que quedó sin riesgo', resumen: 'Cobertura: ' + total + ' requisito(s) sin riesgo ni exclusión con motivo.'
+        + (totalBrechas ? ' Hay ' + totalBrechas + ' brecha(s) o punto(s) abierto(s) sin riesgo.' : '')
+        + (totalFunciones ? ' Hay ' + totalFunciones + ' función(es) crítica(s) del HLRA sin riesgo.' : '')
         + (totalPerdidas ? ' Hay ' + totalPerdidas + ' fuente(s) sin revisar: no entraron en ninguna tanda.' : ''),
       listas: [{ titulo: 'Requisitos sin riesgo ni exclusión (' + total + ')', items: sin },
-        { titulo: 'Fuentes que no entraron en ninguna tanda (' + totalPerdidas + ')', items: perdidas }] };
+        { titulo: 'Brechas y puntos abiertos sin riesgo (' + totalBrechas + ')', items: brechas },
+        { titulo: 'Funciones críticas del HLRA sin riesgo (' + totalFunciones + ')', items: funciones },
+        { titulo: 'Fuentes que no entraron en ninguna tanda (' + totalPerdidas + ')',
+          items: perdidas.map((id) => conTitulo(id, Object.hasOwn(titulos, id) ? titulos[id] : '')) }] };
   }
   if (Number.isInteger(c.total_funciones) || Number.isInteger(c.total_pasos)) {
     return { resumen: 'Cobertura: ' + (c.total_funciones || 0) + ' función(es) en uso y ' + (c.total_pasos || 0) + ' paso(s) del mapa sin requisito.',

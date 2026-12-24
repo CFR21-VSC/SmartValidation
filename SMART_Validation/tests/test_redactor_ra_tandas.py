@@ -186,6 +186,34 @@ def test_una_fuente_que_no_entra_en_ninguna_tanda_queda_avisada_con_su_id():
     assert ta.cobertura([], _p())["total_fuentes_sin_tanda"] == 0
 
 
+def test_cobertura_lista_brechas_y_funciones_que_quedaron_sin_riesgo():
+    p = _p()
+    p["urs"]["puntos_abiertos"] = [{"texto": "Falta definir quien revisa el registro de cambios"}]
+    c = ta.cobertura([], p)
+    assert c["brechas_sin_riesgo"] == [{"id": "GAP-001", "titulo": "Sin copia"},
+                                       {"id": "PA-001", "titulo": "Falta definir quien revisa el registro de cambios"}]
+    assert c["funciones_sin_riesgo"] == [{"id": "FC-01", "titulo": "Registro de muestras"}, {"id": "FC-02", "titulo": "Reportes"}]
+    assert (c["total_brechas_sin_riesgo"], c["total_funciones_sin_riesgo"]) == (2, 2)
+    fila = _fila("riesgo", ["URS-001"])
+    fila["campos"].update({"gap": "GAP-001", "fc": "FC-02"})
+    fila["confirmado"] = {"campos": {"fc": "FC-01"}}                  # lo que la persona corrigio manda
+    c = ta.cobertura([fila], p)
+    assert [b["id"] for b in c["brechas_sin_riesgo"]] == ["PA-001"] and [f["id"] for f in c["funciones_sin_riesgo"]] == ["FC-02"]
+    assert ta.cobertura([dict(fila, estado="descartado")], p)["total_brechas_sin_riesgo"] == 2
+
+
+def test_cobertura_la_brecha_de_copia_excluida_al_ira_no_queda_como_pendiente():
+    p = _p()
+    p["hlra"]["gaps"][0]["titulo"] = "Sin copia de seguridad"
+    ex = _fila("exclusion", ["URS-002"], texto="La copia de seguridad se evalua en el IRA.")
+    assert ta.cobertura([ex], p)["brechas_sin_riesgo"] == []
+
+
+def test_cobertura_da_el_titulo_de_las_fuentes_que_no_entraron():
+    p = _con_items(_item("d1:i9", "Regla larga", "El equipo bloquea la cuenta " + "x" * 13000))
+    assert ta.cobertura([], p)["titulos_sin_tanda"] == {"d1:i9": "Regla larga"}
+
+
 # ── cada brecha y cada punto abierto se ofrece en una sola tanda ───────────────
 
 def test_cada_brecha_se_ofrece_en_una_sola_tanda_la_del_requisito_mas_relacionado():

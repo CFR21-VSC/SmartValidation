@@ -131,6 +131,9 @@ async function memoriaLibreGb() {
     await aTrabajo(PA);
     ok((await p.locator('.sv-redactar-doc--activo .sv-redactar-doc__nombre').innerText()) === 'RA', 'el selector abre con el RA elegido');
     ok((await p.locator('article.sv-redactor-req').count()) === 5, 'la propuesta trae cuatro riesgos y una exclusión');
+    const sinRiesgo = p.locator('.sv-redactor-cobertura');
+    ok(/Lo que quedó sin riesgo/.test(await sinRiesgo.innerText()) && await sinRiesgo.locator('summary:has-text("Funciones críticas del HLRA sin riesgo")').count() === 1
+      && await sinRiesgo.locator('summary:has-text("Brechas y puntos abiertos sin riesgo")').count() === 1, 'la revisión muestra el bloque «Lo que quedó sin riesgo»');
     const a1 = art('codigo repetido'), a2 = art('sin motivo y nadie avisa'), a3 = art('alarma de temperatura'), a4 = art('termometro patron'), ex = art('conservacion del registro');
     ok(await ex.locator('select').count() === 0 && /Requisito sin riesgo/.test(await p.locator('main').innerText()), 'la exclusión es una fila de «Requisito sin riesgo» sin selectores');
     ok(/Este requisito queda sin riesgo/.test(await ex.innerText()) && (await ex.innerText()).includes(MOTIVO) && /URS: URS-NF-001/.test(await ex.innerText()), 'la exclusión se ve con su motivo y su URS');

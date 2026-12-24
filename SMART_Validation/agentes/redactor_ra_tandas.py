@@ -6,6 +6,7 @@ Nada de este modulo copia texto de las fuentes a un mensaje de error.
 """
 import hashlib
 import json
+import re
 
 from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu, redactor_urs_modelo as um
 from . import redactor_urs_tandas as urs_ta
@@ -225,12 +226,48 @@ def _sin_cubrir(filas: list, paquete: dict) -> list:
     return [r for r in paquete["urs"].get("requisitos") or [] if r["id"] not in hechos]
 
 
+# una brecha de copia de seguridad se evalua en el IRA: una exclusion que lo dice la trata (la usa tambien la autoverificacion)
+RE_COPIA = re.compile(r"\bcopias? de seguridad\b|\bbackups?\b|\b(?:el|los|del) respaldos?\b|\brespaldos? (?:de (?:los )?(?:datos|registros|archivos)|"
+                      r"de (?:la )?(?:base|informacion)|automatic\w*|periodic\w*|diari\w*|nocturn\w*|sin funcion|y (?:la )?restauracion)")
+
+
+def _brechas_y_funciones_sin_riesgo(filas: list, paquete: dict) -> tuple:
+    """([{id, titulo}] de brechas y puntos abiertos, [{id, titulo}] de funciones del HLRA) que ningun riesgo vivo trata. Una funcion queda
+    tratada si un riesgo la nombra por su id o si su nombre esta en el grupo o en los URS de un riesgo (como en el contexto de tanda)."""
+    urs = {r["id"]: r.get("texto") or "" for r in paquete["urs"].get("requisitos") or []}
+    vivas = [f for f in filas or [] if isinstance(f, dict) and f.get("estado") != "descartado"]
+    riesgos = [(f, {**(f.get("campos") or {}), **((f.get("confirmado") or {}).get("campos") or {})}) for f in vivas if f.get("clase") == "riesgo"]
+    pares = pares_de_brechas(paquete)
+    tratadas = {pares.get(c.get("gap"), c.get("gap")) for _f, c in riesgos}
+    al_ira = any(re.search(r"\bira\b", fu._norm(f.get("texto"))) and RE_COPIA.search(fu._norm(
+        " ".join([str(f.get("texto"))] + [urs.get(u, "") for u in _urs_de_fila(f)])))
+        for f in vivas if f.get("clase") == "exclusion" and _exclusion_escrita(f))
+    sin_brecha = [{"id": g["id"], "titulo": g.get("titulo") or ""} for g in brechas(paquete)
+                  if g["id"] not in pares and g["id"] not in tratadas and not (al_ira and RE_COPIA.search(fu._norm(g.get("titulo"))))]
+    nombradas = {c.get("fc") for _f, c in riesgos}
+    textos = fu._norm(" | ".join([str(f.get("grupo") or "") for f, _c in riesgos] + [urs.get(u, "") for _f, c in riesgos for u in c.get("urs") or []]))
+    sin_funcion = [{"id": f["ref"], "titulo": f.get("funcion") or ""} for f in (paquete.get("hlra") or {}).get("funciones") or []
+                   if f["ref"] not in nombradas and not (fu._norm(f.get("funcion")) and fu._norm(f.get("funcion")) in textos)]
+    return sin_brecha, sin_funcion
+
+
+def _titulos_de_fuentes(refs: list, paquete: dict) -> dict:
+    nombres = {i["ref"]: i.get("nombre") for d in paquete.get("documentos") or [] for i in d["items"]}
+    nombres.update({p["id"]: p.get("proceso") for p in (paquete.get("mapa") or {}).get("pasos") or []})
+    return {r: str(nombres[r]) for r in refs if nombres.get(r)}
+
+
 def cobertura(filas: list, paquete: dict) -> dict:
-    """{"urs_sin_riesgo": [{"id"}] (a lo sumo 200), "total_sin_riesgo", "exclusiones": vivas y escritas, "marcadores_sin_motivo": vivos}."""
+    """Lo que quedo sin riesgo, solo con ids y titulos del paquete (listas de a lo sumo 200, con su total): requisitos, brechas y puntos
+    abiertos, funciones del HLRA y fuentes que ninguna tanda mostro. Ademas "exclusiones" (vivas y escritas) y "marcadores_sin_motivo"."""
     sin = _sin_cubrir(filas, paquete)
     vivas = [f for f in filas or [] if isinstance(f, dict) and f.get("clase") == "exclusion" and f.get("estado") != "descartado"]
     perdidas = _sueltos(paquete)["sin_lugar"]
-    return {"urs_sin_riesgo": [{"id": r["id"]} for r in sin[:TOPE_SIN_RIESGO]], "total_sin_riesgo": len(sin),
+    sin_brecha, sin_funcion = _brechas_y_funciones_sin_riesgo(filas, paquete)
+    return {"brechas_sin_riesgo": sin_brecha[:TOPE_SIN_RIESGO], "total_brechas_sin_riesgo": len(sin_brecha),
+            "funciones_sin_riesgo": sin_funcion[:TOPE_SIN_RIESGO], "total_funciones_sin_riesgo": len(sin_funcion),
+            "titulos_sin_tanda": _titulos_de_fuentes(perdidas[:TOPE_SIN_RIESGO], paquete),
+            "urs_sin_riesgo": [{"id": r["id"]} for r in sin[:TOPE_SIN_RIESGO]], "total_sin_riesgo": len(sin),
             "fuentes_sin_tanda": perdidas[:TOPE_SIN_RIESGO], "total_fuentes_sin_tanda": len(perdidas),
             "exclusiones": sum(1 for f in vivas if _exclusion_escrita(f)),
             "marcadores_sin_motivo": sum(1 for f in vivas if not _exclusion_escrita(f))}

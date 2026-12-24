@@ -725,7 +725,8 @@ export async function renderRedactar(ctx) {
     if (!c) return el('p', { class: 'sv-sub' }, 'La cobertura no está disponible porque las fuentes cambiaron.');
     const d = filasCobertura(c);
     if (!d) return null;
-    return el('div', { class: 'sv-redactor-cobertura' }, el('p', { class: 'sv-sub' }, d.resumen),
+    return el('div', { class: 'sv-redactor-cobertura' }, d.titulo ? el('h3', { class: 'sv-redactor-grupo__titulo' }, d.titulo) : null,
+      el('p', { class: 'sv-sub' }, d.resumen),
       d.listas.map((l) => el('details', { class: 'sv-redactor-detalles' }, el('summary', null, l.titulo),
         l.items.length ? el('ul', { class: 'sv-redactor-lista' }, l.items.map((i) => el('li', null, i))) : el('p', { class: 'sv-sub' }, 'Ninguno.'))),
       (d.notas || []).map((x) => el('p', { class: 'sv-sub' }, x)));

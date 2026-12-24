@@ -178,6 +178,19 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.doesNotMatch(L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, fuentes_sin_tanda: [], total_fuentes_sin_tanda: 0 }).resumen, /sin revisar/);
   });
 
+  caso('RA: «Lo que quedó sin riesgo» lista brechas, funciones críticas y fuentes con su id y título', () => {
+    const d = L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, fuentes_sin_tanda: ['d1:i9', 'P4'], total_fuentes_sin_tanda: 2,
+      titulos_sin_tanda: { 'd1:i9': 'Regla larga' }, brechas_sin_riesgo: [{ id: 'GAP-001', titulo: 'Sin aviso <b>' }], total_brechas_sin_riesgo: 1,
+      funciones_sin_riesgo: [{ id: 'FC-02', titulo: 'Reportes' }], total_funciones_sin_riesgo: 1 });
+    assert.strictEqual(d.titulo, 'Lo que quedó sin riesgo');
+    const lista = (re) => d.listas.find((x) => re.test(x.titulo)).items;
+    assert.deepStrictEqual(lista(/Brechas/), ['GAP-001 · Sin aviso <b>']);
+    assert.deepStrictEqual(lista(/Funciones críticas/), ['FC-02 · Reportes']);
+    assert.deepStrictEqual(lista(/ninguna tanda/), ['d1:i9 · Regla larga', 'P4']);
+    assert.match(d.resumen, /1 brecha\(s\) o punto\(s\) abierto\(s\)/);
+    assert.match(d.resumen, /1 función\(es\) crítica\(s\)/);
+  });
+
   caso('RA: la fila de un riesgo muestra de dónde sale el peligro', () => {
     const f = L.detalleDeFila('RA', riesgo({ origen: 'MAN-X-001 §4.2 | URS-001' }));
     assert.deepStrictEqual(f.find((x) => x.rotulo === 'Origen del peligro'), { rotulo: 'Origen del peligro', texto: 'MAN-X-001 §4.2 | URS-001' });

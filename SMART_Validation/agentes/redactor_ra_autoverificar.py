@@ -620,14 +620,9 @@ def _exclusiones(ctx) -> list:
     return out
 
 
-# una brecha de copia de seguridad se evalua en el IRA: una exclusion que lo dice la trata
-_RE_COPIA = re.compile(r"\bcopias? de seguridad\b|\bbackups?\b|\b(?:el|los|del) respaldos?\b|\brespaldos? (?:de (?:los )?(?:datos|registros|archivos)|"
-                       r"de (?:la )?(?:base|informacion)|automatic\w*|periodic\w*|diari\w*|nocturn\w*|sin funcion|y (?:la )?restauracion)")
-
-
 def _copia_excluida_al_ira(ctx) -> bool:
     por_id = {r["id"]: r.get("texto") or "" for r in _urs_guardado(ctx)["requisitos"]}
-    return any(re.search(r"\bira\b", _af.norm(motivo)) and _RE_COPIA.search(_af.norm(" ".join([motivo] + [por_id.get(u, "") for u in us])))
+    return any(re.search(r"\bira\b", _af.norm(motivo)) and tr.RE_COPIA.search(_af.norm(" ".join([motivo] + [por_id.get(u, "") for u in us])))
                for _n, us, motivo in _exclusiones(ctx))
 
 
@@ -641,7 +636,7 @@ def brechas_sin_riesgo(ctx) -> list:
     tratadas = {pares.get(g, g) for g in (alm.campos_vigentes_de(i).get("gap") for i in _por_ra(ctx).values())}
     al_ira = _copia_excluida_al_ira(ctx)
     return [("brecha_sin_riesgo", g["id"]) for g in tr.brechas(paquete) if g["id"] not in pares and g["id"] not in tratadas
-            and not (al_ira and _RE_COPIA.search(_af.norm(g.get("titulo"))))]
+            and not (al_ira and tr.RE_COPIA.search(_af.norm(g.get("titulo"))))]
 
 
 def completitud(ctx) -> list:
