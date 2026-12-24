@@ -520,7 +520,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 continue
             item = armar(x, tanda, con_control, paquete) if clase == "riesgo" else armar(x, tanda)
             if clase == "riesgo":
-                if _unir(riesgos, item, pares):
+                if _unir(riesgos, item, pares) is not None:
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
                     continue
                 for aj in _ajustes(x) + (["control_sin_accion"] if sin_accion else []):
@@ -570,21 +570,18 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
     return ctl.motivo_control({**item, "confirmado": {**conf, "campos": {**editados, **campos}}}, paquete)      # la fuente tiene que decirlo
 
 
-PARECIDO_EN_LA_MISMA_BRECHA = 0.5      # raices en comun sobre el total, entre dos riesgos que ya citan la misma brecha
 _VALORES = ("S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta")
 
 
-def _misma_brecha(a: dict, b: dict, pares: dict) -> bool:
-    """Dos riesgos sobre la misma brecha (o su punto abierto) que describen el mismo peligro, aunque esten en requisitos distintos."""
-    ga, gb = a["campos"].get("gap"), b["campos"].get("gap")
-    if not ga or not gb or pares.get(ga, ga) != pares.get(gb, gb) or um.cifras_de(a["texto"]) != um.cifras_de(b["texto"]):
-        return False
-    x, y = tr.raices(a["texto"]), tr.raices(b["texto"])
-    return bool(x | y) and len(x & y) / len(x | y) >= PARECIDO_EN_LA_MISMA_BRECHA
+def _brecha(item: dict, pares: dict):
+    """El id de la brecha o punto abierto que el riesgo trata (la brecha y su punto son la misma), o None."""
+    g = item["campos"].get("gap")
+    return (pares.get(g, g) or None) if g else None
 
 
 def _sumar_citas(destino: dict, item: dict) -> None:
-    """Las citas de los dos: el control del que lo tiene y las fuentes de ambos (hasta ORIGENES_MAX)."""
+    """Las citas de los dos: el control del que lo tiene, sus fuentes (hasta ORIGENES_MAX), las citas del peligro (hasta CITAS_FILA_MAX) y la
+    marca de contradiccion."""
     if not destino["campos"].get("control") and item["campos"].get("control"):
         destino["campos"]["control"] = item["campos"]["control"]
         destino["campos"]["respaldo_residual"] = item["campos"].get("respaldo_residual", "ninguno")
@@ -598,39 +595,59 @@ def _sumar_citas(destino: dict, item: dict) -> None:
         destino["campos"]["contradiccion"] = True
 
 
-def _unir(riesgos: list, item: dict, pares: dict) -> bool:
-    """Fusiona `item` en el primer riesgo de `riesgos` que lo repite y tiene lugar para sus URS. Quedan la S, P, D y residual mas altos de los
-    dos (unir no baja nada) y las citas de ambos."""
+def _sumar_valores(destino: dict, item: dict) -> None:
+    """La S, P, D y el residual mas altos de los dos (unir no baja nada)."""
+    destino["campos"].update({k: max(destino["campos"][k], item["campos"][k]) for k in _VALORES})
+
+
+def _unir_por_brecha(destino: dict, item: dict) -> list:
+    """Una brecha, un riesgo: se fusiona siempre. Los URS se suman hasta URS_MAX; devuelve los que no entraron."""
+    actuales = destino["campos"]["urs"]
+    nuevos = [u for u in item["campos"]["urs"] if u not in actuales]
+    actuales.extend(nuevos[:max(0, URS_MAX - len(actuales))])
+    _sumar_valores(destino, item)
+    _sumar_citas(destino, item)
+    return nuevos[len([u for u in nuevos if u in actuales]):]
+
+
+def _unir(riesgos: list, item: dict, pares: dict):
+    """Fusiona `item` en el primer riesgo de `riesgos` sobre su misma brecha; sin brecha en alguno de los dos, en el primero de texto parecido
+    que tenga lugar para sus URS (dos brechas distintas nunca). Devuelve los URS que no entraron, o None si no se fusiono."""
+    brecha = _brecha(item, pares)
+    if brecha:
+        for r in riesgos:
+            if _brecha(r, pares) == brecha:
+                return _unir_por_brecha(r, item)
     for r in riesgos:
-        if (_misma_brecha(item, r, pares) or um._parecido(item["texto"], r["texto"])) and _fusionar(r, item["campos"]["urs"], item["campos"]["gap"]):
-            r["campos"].update({k: max(r["campos"][k], item["campos"][k]) for k in _VALORES})
+        if (not (brecha and _brecha(r, pares)) and um._parecido(item["texto"], r["texto"])
+                and _fusionar(r, item["campos"]["urs"], item["campos"]["gap"])):
+            _sumar_valores(r, item)
             _sumar_citas(r, item)
-            return True
-    return False
+            return []
+    return None
 
 
 def vincular(vinculos: list, previas=()) -> tuple:
-    """(items a conservar, [(id de fila, campos nuevos)], 0). Un riesgo que repite, sobre la misma brecha, el de una fila de otra tanda le suma
-    sus URS (si entran todos); si no, se conserva. Cada fusionado deja una marca que `repetidos` cuenta como duplicado."""
+    """(items a conservar, [(id de fila, campos nuevos, origenes nuevos)], 0). Un riesgo sobre la brecha que ya trata una fila de otra tanda le
+    suma sus URS (hasta URS_MAX), sus citas, las fuentes de su control y los valores mas altos. Cada fusionado deja una marca que `repetidos`
+    cuenta como duplicado."""
     conservar, cambios = [], {}
     filas = [f for f in previas or [] if f.get("clase") == "riesgo" and f.get("estado") != "descartado"]
     for v in vinculos or []:
-        item = v["item"]
+        item, pares = v["item"], v.get("pares") or {}
         for f in filas:
-            destino = {**f, "campos": cambios.get(f["id"]) or copy.deepcopy(f["campos"])}
-            if not _misma_brecha(item, destino, v.get("pares") or {}):
+            campos, origenes = cambios.get(f["id"]) or (f["campos"], f.get("origenes") or [])
+            destino = {**f, "campos": copy.deepcopy(campos), "origenes": copy.deepcopy(origenes)}
+            if _brecha(item, pares) is None or _brecha(destino, pares) != _brecha(item, pares):
                 continue
-            if set(_urs_del_item(item)) <= set(_urs_del_item(destino)):
-                conservar.append(dict(_FUSIONADO))
-                break
-            if _fusionar(destino, item["campos"]["urs"], item["campos"]["gap"]):
-                destino["campos"].update({k: max(destino["campos"][k], item["campos"][k]) for k in _VALORES})
-                cambios[f["id"]] = destino["campos"]
-                conservar.append(dict(_FUSIONADO))
-                break
+            _unir_por_brecha(destino, item)
+            if destino["campos"] != f["campos"] or destino["origenes"] != (f.get("origenes") or []):
+                cambios[f["id"]] = (destino["campos"], destino["origenes"])
+            conservar.append(dict(_FUSIONADO))
+            break
         else:
             conservar.append(item)
-    return conservar, list(cambios.items()), 0
+    return conservar, [(i, c, o) for i, (c, o) in cambios.items()], 0
 
 
 def repetidos(items: list, previos, existentes, previas=(), pares=None) -> tuple:
@@ -644,7 +661,7 @@ def repetidos(items: list, previos, existentes, previas=(), pares=None) -> tuple
                      and isinstance(f.get("texto"), str)]
     de_filas = {_plano(f["texto"]) for f in filas_previas}
     sueltos = [_plano(p) for p in previos or [] if isinstance(p, str) and _plano(p) not in de_filas]
-    previos_con_urs = [(_plano(f["texto"]), set(_urs_del_item(f))) for f in filas_previas]
+    previos_con_urs = [(_plano(f["texto"]), set(_urs_del_item(f)), (f.get("campos") or {}).get("gap")) for f in filas_previas]
     aceptados, perdidos, n = [], [], 0
     for it in items:
         if it["clase"] == _FUSIONADO["clase"]:       # ya sumado a la fila de otra tanda por `vincular`
@@ -654,12 +671,17 @@ def repetidos(items: list, previos, existentes, previas=(), pares=None) -> tuple
             aceptados.append(it)
             continue
         urs = set(_urs_del_item(it))
-        if any(um._parecido(it["texto"], t) for t in sueltos) or any(um._parecido(it["texto"], t) and urs <= u for t, u in previos_con_urs):
+        gap = it["campos"].get("gap")
+        if (any(um._parecido(it["texto"], t) for t in sueltos)
+                or any(um._parecido(it["texto"], t) and urs <= u and not (gap and g and gap != g) for t, u, g in previos_con_urs)):
             n += 1
             perdidos.append(it)
             continue
-        if _unir([a for a in aceptados if a["clase"] == "riesgo"], it, pares or {}):
+        fuera = _unir([a for a in aceptados if a["clase"] == "riesgo"], it, pares or {})
+        if fuera is not None:
             n += 1
+            if fuera:       # la brecha ya tiene tres URS: lo que no entro se vuelve a pedir o queda con marcador
+                perdidos.append({**it, "campos": {**it["campos"], "urs": fuera}})
             continue
         aceptados.append(it)
     filas = [{"clase": i["clase"], "estado": "propuesto", "texto": i["texto"], "campos": i["campos"]} for i in aceptados]

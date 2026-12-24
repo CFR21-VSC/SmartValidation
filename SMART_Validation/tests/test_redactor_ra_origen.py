@@ -139,3 +139,72 @@ def test_contradiccion_con_dos_documentos_o_sin_marcar_no_es_hallazgo():
 def test_las_instrucciones_piden_los_dos_lados_de_una_contradiccion():
     t = mod.texto_sistema()
     assert "contradiccion" in t and "dos documentos distintos" in t
+
+
+# ── 3. una brecha es un solo riesgo ─────────────────────────────────────────
+
+LEJOS_A = "La copia de la base no se programa y ante una falla se pierden los asientos de las muestras"
+LEJOS_B = "La etiqueta se imprime con el código de otra muestra y el analista procesa la equivocada"
+LEJOS_C = "El aviso de vencimiento llega a una casilla que nadie abre y el reactivo se usa igual"
+
+
+def test_dos_riesgos_de_la_misma_brecha_se_fusionan_aunque_el_texto_no_se_parezca():
+    a = riesgo(urs=["URS-001"], peligro=LEJOS_A, gap="GAP-001", S=5, P=1, D=1, Pres=1, Dres=1)
+    b = riesgo(urs=["URS-002"], peligro=LEJOS_B, gap="GAP-001", S=2, P=3, D=2, Pres=3, Dres=2, contradiccion=True)
+    v = ver([a, b], tanda=T_REG)
+    assert v["descartados"] == {"duplicado": 1} and len(v["items"]) == 1
+    it = v["items"][0]
+    assert it["texto"] == LEJOS_A and it["campos"]["urs"] == ["URS-001", "URS-002"] and it["campos"]["contradiccion"] is True
+    assert [it["campos"][k + "_propuesta"] for k in ("S", "P", "D")] == [5, 3, 2]
+    assert it["campos"]["origen_peligro"] == [_cita("urs", "URS-001"), _cita("urs", "URS-002")]
+
+
+def test_brechas_distintas_con_el_mismo_texto_no_se_fusionan():
+    p = _con_brecha()
+    p["hlra"]["gaps"].append({**p["hlra"]["gaps"][0], "id": "GAP-002", "titulo": "Bloqueo de la cuenta sin registro"})
+    v = ver([riesgo(gap="GAP-001"), riesgo(gap="GAP-002")], p=p)
+    assert v["descartados"] == {} and len(v["items"]) == 2
+    out, desc = mod.repetidos(v["items"], [], [])
+    assert len(out) == 2 and desc == {}
+    previa = {**copy.deepcopy(v["items"][0]), "id": "f1", "estado": "propuesto"}
+    out, desc = mod.repetidos([v["items"][1]], [previa["texto"]], [], previas=[previa])
+    assert out == [v["items"][1]] and desc == {}
+
+
+def test_la_fila_de_otra_tanda_recibe_urs_citas_origenes_y_valores():
+    previa = ver([riesgo(urs=["URS-003"], peligro=LEJOS_C, gap="GAP-001", S=2, P=1, D=1, Pres=1, Dres=1)])["items"][0]
+    previa.update(id="f1", estado="propuesto")
+    nuevo = ver([riesgo(urs=["URS-003"], peligro=LEJOS_A, gap="GAP-001", S=4, P=3, D=3, Pres=3, Dres=3,
+                        control="La cuenta se bloquea tras 5 intentos fallidos", origenes=[_cita("frs", "FRS-003")],
+                        respaldo_residual="control", origen_peligro=[_cita("manual", "d1:i3")])])["items"][0]
+    sueltos, cambios, _ = mod.vincular([{"item": nuevo}], [previa])
+    assert len(cambios) == 1
+    fila_id, campos, origenes = cambios[0]                 # el mismo URS: igual se suman valores, citas y fuentes del control
+    assert fila_id == "f1" and campos["S_propuesta"] == 4 and campos["control"] and origenes == [_cita("frs", "FRS-003")]
+    assert campos["origen_peligro"] == [_cita("urs", "URS-003"), _cita("manual", "d1:i3")]
+    assert [s["clase"] for s in sueltos] == ["_fusionado"]
+
+
+def test_la_brecha_y_su_punto_abierto_son_la_misma():
+    pares = {"PA-001": "GAP-001"}
+    a = ver([riesgo(urs=["URS-003"], peligro=LEJOS_A, gap="GAP-001")])["items"][0]
+    b = copy.deepcopy(a)
+    b["texto"], b["campos"]["gap"] = LEJOS_B, "PA-001"
+    out, desc = mod.repetidos([a, b], [], [], pares=pares)
+    assert len(out) == 1 and desc == {"duplicado": 1}
+
+
+def test_los_origenes_de_la_fila_fusionada_se_guardan(tmp_path):
+    from agentes import redactor_base_almacen as alm
+    from test_redactor_base_trabajo import Mundo, registrar_agente_de_prueba
+    import pytest
+    with pytest.MonkeyPatch.context() as mp:
+        registrar_agente_de_prueba(mp)
+        m = Mundo(str(tmp_path / "f.db"), [])
+        m.en_curso()
+        alm.agregar_items(m.db, m.tid, "P1", "T01", [{"clase": "riesgo", "grupo": "g", "texto": "x", "origenes": [], "campos": {}}])
+        fid = alm.filas_de(m.db, m.tid)[0]["id"]
+        assert alm.actualizar_campos(m.db, m.tid, fid, {"a": 1}, None, origenes=[_cita("frs", "FRS-001")])
+        fila = alm.filas_de(m.db, m.tid)[0]
+        assert fila["campos"] == {"a": 1} and fila["origenes"] == [_cita("frs", "FRS-001")]
+        assert alm.actualizar_campos(m.db, m.tid, fid, {"a": 2}) and alm.filas_de(m.db, m.tid)[0]["origenes"] == [_cita("frs", "FRS-001")]

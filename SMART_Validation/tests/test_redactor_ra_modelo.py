@@ -680,9 +680,8 @@ def test_misma_brecha_y_mismo_peligro_en_otro_requisito_se_fusionan_sin_perder_c
     assert c["urs"] == ["URS-001", "URS-002"] and [c[k + "_propuesta"] for k in ("S", "P", "D", "Pres", "Dres")] == [5, 3, 3, 3, 3]        # sin control, el residual de cada uno es su inicial
 
 
-@pytest.mark.parametrize("otro", [("", PELIGRO_B), ("GAP-001", PELIGRO_C)])
-def test_sin_la_misma_brecha_o_con_otro_peligro_no_se_fusionan(otro):
-    v = ver([_gap(["URS-001"], PELIGRO_A), _gap(["URS-002"], otro[1], gap=otro[0])], tanda=T_REG)
+def test_sin_brecha_solo_se_fusiona_lo_parecido():
+    v = ver([_gap(["URS-001"], PELIGRO_A), _gap(["URS-002"], PELIGRO_C, gap="")], tanda=T_REG)
     assert v["descartados"] == {} and len(v["items"]) == 2
 
 
@@ -693,8 +692,8 @@ def test_la_pasada_global_fusiona_por_brecha_y_respeta_el_tope_de_tres_urs():
     out, desc = mod.repetidos([copy.deepcopy(a), copy.deepcopy(b)], [], [])
     assert desc == {"duplicado": 1} and out[0]["campos"]["urs"] == ["URS-001", "URS-002", "URS-003"]
     b["campos"]["urs"] = ["URS-003", "URS-NF-001"]
-    out, desc = mod.repetidos([copy.deepcopy(a), copy.deepcopy(b)], [], [])
-    assert desc == {} and len(out) == 2 and _cubre(out) == {"URS-001", "URS-002", "URS-003", "URS-NF-001"}
+    out, desc = mod.repetidos([copy.deepcopy(a), copy.deepcopy(b)], [], [])          # la brecha es un solo riesgo: tope de 3 URS
+    assert desc == {"duplicado": 1} and len(out) == 1 and out[0]["campos"]["urs"] == ["URS-001", "URS-002", "URS-003"]
 
 
 def _previa(urs, **kw):
@@ -717,11 +716,10 @@ def test_vincular_suma_el_requisito_al_riesgo_de_otra_tanda():
 
 def test_vincular_no_pierde_ningun_urs():
     nuevo = _nuevo()
-    for previa in (_previa(["URS-001", "URS-002", "URS-NF-001"]), _previa(["URS-001"], estado="descartado")):
-        sueltos, cambios, _ = mod.vincular([{"item": nuevo}], [previa])
-        assert sueltos == [nuevo] and cambios == []
+    sueltos, cambios, _ = mod.vincular([{"item": nuevo}], [_previa(["URS-001"], estado="descartado")])
+    assert sueltos == [nuevo] and cambios == []
     # la fila ya no se puede escribir (la persona la decidio): el riesgo nuevo se conserva
-    sueltos, _ = trabajo.unir_vinculos(mod.vincular, [{"item": nuevo}], [_previa(["URS-001"])], lambda fila_id, campos: False)
+    sueltos, _ = trabajo.unir_vinculos(mod.vincular, [{"item": nuevo}], [_previa(["URS-001"])], lambda *cambio: False)
     assert sueltos == [nuevo]
 
 
@@ -804,11 +802,11 @@ def test_al_fusionar_repetidos_quedan_los_valores_mas_altos_y_las_fuentes_de_los
                 "campos": {"urs": urs, "control": control, "mitigacion": "", "gap": "", "S_propuesta": S, "P_propuesta": P, "D_propuesta": 2,
                            "Pres_propuesta": P, "Dres_propuesta": 2}}
     lista = [item(3, 1, ["URS-001"], "", "")]
-    assert mod._unir(lista, item(4, 3, ["URS-002"], "Revisa cada alta", "FRS-001"), {}) is True
+    assert mod._unir(lista, item(4, 3, ["URS-002"], "Revisa cada alta", "FRS-001"), {}) == []          # entro entero
     c = lista[0]["campos"]
     assert (c["S_propuesta"], c["P_propuesta"], c["Pres_propuesta"]) == (4, 3, 3) and c["control"] == "Revisa cada alta"
     assert lista[0]["origenes"] == [{"tipo": "frs", "ref": "FRS-001"}]
-    assert mod._unir(lista, item(2, 1, ["URS-003"], "Exige un motivo", "FRS-003"), {}) is True
+    assert mod._unir(lista, item(2, 1, ["URS-003"], "Exige un motivo", "FRS-003"), {}) == []
     assert lista[0]["origenes"] == [{"tipo": "frs", "ref": "FRS-001"}, {"tipo": "frs", "ref": "FRS-003"}]
 
 

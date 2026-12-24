@@ -573,14 +573,15 @@ def agregar_items(db, trabajo_id, project_id, tanda_id: str, items: list, duenio
     return True
 
 
-def actualizar_campos(db, trabajo_id, item_id, campos: dict, duenio=None) -> bool:
+def actualizar_campos(db, trabajo_id, item_id, campos: dict, duenio=None, origenes=None) -> bool:
     """Cambia los campos de un item todavia propuesto de un trabajo en curso (el vinculo de un URS a un item de otra tanda). False si el
     trabajo ya no es de este trabajador, no esta en curso o el item ya no esta propuesto."""
     f = db.execute("SELECT estado, duenio FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
     if f is None or f["estado"] != "en_curso" or (duenio is not None and f["duenio"] != duenio):
         return False
-    return db.execute("UPDATE redactor_items SET campos_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
-                      (_json(campos), item_id, trabajo_id)).rowcount == 1
+    return db.execute("UPDATE redactor_items SET campos_json = ?, origenes_json = COALESCE(?, origenes_json) "
+                      "WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
+                      (_json(campos), None if origenes is None else _json(origenes), item_id, trabajo_id)).rowcount == 1
 
 
 def _item(f) -> dict:

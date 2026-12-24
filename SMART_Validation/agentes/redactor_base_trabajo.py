@@ -22,13 +22,13 @@ _EPS = 1e-6
 
 
 def unir_vinculos(vincular, vinculos, otras, actualizar):
-    """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos) -> bool`; si no se pudo
+    """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos[, origenes]) -> bool`; si no se pudo
     escribir (la fila ya no esta propuesta o el trabajo ya no es mio), esa fila deja de ser un destino y el funcional se conserva: un URS
     nunca queda sin FRS porque el vinculo no se guardo. Acotado: cada vuelta descarta al menos una fila."""
     restantes = list(otras)
     while True:
         sueltos, cambios, fusionados = vincular(vinculos, restantes)
-        fallidos = {fila_id for fila_id, campos in cambios if not actualizar(fila_id, campos)}
+        fallidos = {cambio[0] for cambio in cambios if not actualizar(*cambio)}
         if not fallidos:
             return sueltos, fusionados
         restantes = [f for f in restantes if f["id"] not in fallidos]
@@ -385,7 +385,8 @@ class Trabajador:
                 otras = [f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
                 previos = [f["texto"] for f in otras]
                 sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras,
-                                                    lambda fila_id, campos: alm.actualizar_campos(db, tid, fila_id, campos, self._duenio))
+                                                    lambda fila_id, campos, origenes=None: alm.actualizar_campos(
+                                                        db, tid, fila_id, campos, self._duenio, origenes=origenes))
                 res["items"] = list(res["items"]) + list(sueltos)
                 res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
                 if fusionados:
