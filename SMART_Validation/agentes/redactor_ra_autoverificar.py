@@ -5,7 +5,8 @@ armador calculo cada dato (el nivel y el residual se vuelven a sacar con la esca
 Controles (codigo -> donde): requisito en alcance sin riesgo ni exclusion escrita (`urs_sin_riesgo`, id URS), requisito de un tema con piso cerrado con una exclusion (`exclusion_con_piso`, id URS), riesgo con un URS que no esta
 en alcance o fuera de 1 a 3 (`riesgo_urs_invalido`), severidad bajo el piso fijo (`severidad_bajo_piso`), severidad que contradice una
 funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contradice_hlra`, `hlra_alto_sin_riesgo_alto`), control sin la
-fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), deteccion 1 o residual que baja sin control citado (`deteccion_sin_control`,
+fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), probabilidad 1, deteccion 1 o residual que baja sin control citado (`probabilidad_sin_control`,
+`deteccion_sin_control`,
 `residual_sin_control`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
@@ -98,6 +99,8 @@ def _correcto(item: dict, clave: str, paquete: dict):
     if clave == "S":
         piso = pisos.piso_de(item, paquete)
         return piso["piso"] if piso and _int(v["S"]) and v["S"] < piso["piso"] else _NADA
+    if clave == "P":
+        return 2 if v["P"] == 1 and not _citado(item, paquete) else _NADA
     if clave == "D":
         return 2 if v["D"] == 1 and not _citado(item, paquete) else _NADA
     if clave in ("Pres", "Dres"):
@@ -303,6 +306,10 @@ def _c_deteccion_y_residual(ctx, r) -> list:
     control, mitigacion = _txt(f.get("control")), _txt(f.get("mitigacion"))
     item = _por_ra(ctx).get(r["id"])
     out = []
+    if v["P"] == 1 and not control:
+        out.append(("probabilidad_sin_control", r["id"]))
+        if item is not None and _correcto(item, "P", _paquete(ctx)) == 2:
+            _fijar(ctx, "probabilidad_sin_control", r["id"], "P = 2", [("item", item["id"], "P", 2)])
     if (v["D"] == 1 or v["Dres"] == 1) and not control:
         out.append(("deteccion_sin_control", r["id"]))
         if v["D"] == 1 and item is not None and _correcto(item, "D", _paquete(ctx)) == 2:

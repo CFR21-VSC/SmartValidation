@@ -66,6 +66,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   urs_sin_riesgo: 'un requisito en alcance sin riesgo ni exclusión con motivo', exclusion_con_piso: 'un requisito de un tema crítico que quedó sin riesgo', brecha_sin_riesgo: 'una brecha del HLRA o un punto abierto del URS que ningún riesgo trata', riesgo_urs_invalido: 'un riesgo que cita un requisito inexistente, fuera de alcance o de otra tanda',
   severidad_bajo_piso: 'una severidad por debajo del piso fijado para este tipo de función', severidad_contradice_hlra: 'una severidad que contradice el nivel de riesgo del HLRA',
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
+  probabilidad_sin_control: 'una probabilidad 1 sin un control existente citado',
   deteccion_sin_control: 'una detectabilidad 1 sin un control existente citado', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
   rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',

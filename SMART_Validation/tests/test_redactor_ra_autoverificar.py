@@ -357,6 +357,29 @@ def test_deteccion_1_con_control_citado_no_dispara():
     assert "deteccion_sin_control" not in codigos(hall()[0])                   # f5 tiene D = 1 con control citado
 
 
+def _p1_sin_control():
+    items = items_base()
+    it = item(items, "f1")
+    it["campos"].update({"control": "", "P_propuesta": 1, "D_propuesta": 2, "Pres_propuesta": 1, "Dres_propuesta": 2})
+    it["origenes"] = []
+    return items
+
+
+def test_probabilidad_1_sin_control_dispara_y_la_correccion_la_sube_a_2():
+    items = _p1_sin_control()
+    h, fx = hall(items)
+    k = ("probabilidad_sin_control", "RA-001")
+    assert claves(h) == {k} and fx[k] == {"a": "P = 2", "aplicar": [("item", "f1", "P", 2)]}
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    h2, fx2 = hall(corregido)
+    assert h2 == [] and fx2 == {}
+    assert rav.corregir_item(item(corregido, "f1"), "P", 2, pq(docs())) is False
+
+
+def test_probabilidad_1_con_control_citado_no_dispara():
+    assert "probabilidad_sin_control" not in codigos(hall()[0])                # f5 tiene P = 1 con control citado
+
+
 def _residual_bajado_en_el_documento():
     items = items_base()
     it = item(items, "f1")
