@@ -57,12 +57,26 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema())
 
 
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_documento.py",
+                    "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py", "redactor_afirmaciones.py")
+
+
+def _codigo_del_ra() -> str:
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    partes = []
+    for nombre in _ARCHIVOS_DEL_RA:
+        with open(os.path.join(aqui, nombre), encoding="utf-8") as f:
+            partes.append(f.read())
+    return "\n".join(partes)
+
+
 def huella_verificacion() -> str:
-    """Cubre el esquema, los parametros y este archivo."""
+    """Cubre el esquema, los parametros, el apartado calificado y todo el codigo que decide lo que se redacta o se verifica: este archivo,
+    tandas, calculo, pisos (codigo y tabla), documento, autoverificacion, fuentes y las reglas compartidas de afirmaciones."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_PELIGRO, LARGO_CONTROL, LARGO_MITIGACION, LARGO_MOTIVO, LARGO_FUNDAMENTO, URS_MAX, ORIGENES_MAX,
                                  um.SIMILITUD_DUPLICADO])
-        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read())
+        return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read() + _codigo_del_ra())
 
 
 def versiones_vigentes() -> dict:

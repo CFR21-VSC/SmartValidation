@@ -1,0 +1,184 @@
+"""Punta a punta del redactor del RA por HTTP con el proveedor SIMULADO (AGENTES_GUION): HLRA, URS y FRS guardados -> estimar -> trabajo ->
+revision -> confirmar S/P/D (y la mitigacion) -> guardar -> el RA queda guardado, con ids continuos, RI/RR coherentes y el motor de coherencia
+sin avisos de requisito sin riesgo. Sin red ni clave real. Datos inventados (LIMS Prueba, roles genericos)."""
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from test_lector_rutas import auditoria, pedir, sql  # noqa: E402
+from test_redactor_ra_rutas import (_riesgo, aceptar_todo, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
+                                    huella_de_gasto, listo, n_trabajos, propuesta, rr)
+from test_redactor_urs_rutas import _fixture  # noqa: E402
+
+PELIGRO_1 = "Una muestra se registra con un codigo repetido y se confunde con otra del mismo lote"
+PELIGRO_2 = "Una muestra se da de baja sin motivo y nadie avisa al sistema de planta"
+PELIGRO_3 = "Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido"
+MITIGACION = "Revision de cada baja por el responsable del laboratorio antes de confirmarla"
+CONTROL = "El sistema registra cada muestra con su codigo unico"
+
+
+def guion_completo():
+    r1 = _riesgo(["URS-001"], PELIGRO_1, S=4, P=3, D=2)
+    r1.update(control=CONTROL, origenes=[{"tipo": "frs", "ref": "FRS-001"}], Pres=2, respaldo_residual="control")
+    r2 = _riesgo(["URS-002"], PELIGRO_2, S=3, P=2, D=3)
+    r2.update(mitigacion=MITIGACION, Dres=2, respaldo_residual="mitigacion")
+    return [{"riesgos": [r1, r2], "exclusiones": []},
+            {"riesgos": [_riesgo(["URS-003"], PELIGRO_3, S=4)], "exclusiones": []},
+            {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
+            {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []}]
+
+
+@pytest.fixture(scope="module")
+def srv():
+    yield from _fixture(guion_completo())
+
+
+def con_hlra(s, **kw):
+    pid = listo(s, **kw)         # el escenario ya trae el HLRA guardado (sembrar_frs)
+    assert sql(s, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'HLRA'", (pid,))[0]["n"] == 1
+    return pid
+
+
+def hasta_listo(s, **kw):
+    pid = con_hlra(s, **kw)
+    tid = crear(s, pid)
+    t = esperar(s, pid, tid)
+    assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
+    return pid, tid
+
+
+def confirmar_todo(s, pid, tid, S_por_urs=None, aceptar_mitigacion=True):
+    filas = propuesta(s, pid, tid)["filas"]
+    for f in filas:
+        extra = {}
+        if f["clase"] == "riesgo":
+            u = f["campos"]["urs"][0]
+            cambios = {"S": S_por_urs[u]} if S_por_urs and u in S_por_urs else {}
+            if f["campos"]["mitigacion"] and aceptar_mitigacion:
+                cambios["mitigacion"] = "aceptada"
+            extra["confirmar"] = confirmacion(f, **cambios)
+        assert decidir(s, pid, tid, [f["id"]], **extra).status_code == 200
+    return filas
+
+
+def filas_fmea(s, pid):
+    sec = next(x for x in doc_ra(s, pid)["secciones"] if x.get("tipo") == "tabla-fmea")
+    return [f for f in sec["filas"] if isinstance(f, dict) and f.get("id")]
+
+
+def test_trabajo_completo_simulado(srv):
+    pid = con_hlra(srv)
+    e = estimar(srv, pid)
+    assert e.status_code == 200 and e.json()["tandas"] == 4
+    tid = crear(srv, pid)
+    t = esperar(srv, pid, tid)
+    assert t["estado"] == "listo", json.dumps(t, ensure_ascii=False)[:3000]
+    filas = confirmar_todo(srv, pid, tid, S_por_urs={"URS-003": 5})
+    for f in propuesta(srv, pid, tid)["filas"]:
+        if f["clase"] == "riesgo":
+            c = f["confirmado"]
+            assert f["calculado"]["RI"] == c["S"] * c["P"] * c["D"]          # el indice inicial lo calcula el servidor con lo confirmado
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["ids"].values() if isinstance(r.json()["ids"], dict) else r.json()["ids"]) == ["RA-001", "RA-002", "RA-003", "RA-004"]
+    fmea = filas_fmea(srv, pid)
+    assert [f["id"] for f in fmea] == ["RA-001", "RA-002", "RA-003", "RA-004"]
+    por_urs = {f["urs"]: f for f in fmea}
+    for f in fmea:
+        assert f["RR"] == f["S"] * f["Pres"] * f["Dres"] and f["Pres"] <= f["P"] and f["Dres"] <= f["D"] and f["RR"] >= f["S"]
+    assert por_urs["URS-001"]["Pres"] == 2 and "(fuente:" in por_urs["URS-001"]["control"]        # control citado: el residual baja
+    assert por_urs["URS-002"]["Dres"] == 2 and MITIGACION in json.dumps(por_urs["URS-002"], ensure_ascii=False)   # mitigacion aceptada
+    assert por_urs["URS-003"]["S"] == 5 and por_urs["URS-003"]["RR"] == 5 * por_urs["URS-003"]["P"] * por_urs["URS-003"]["D"]    # sin control ni mitigacion: no baja
+    pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=IRA").json()
+    assert pack["coverage"]["ursWithoutRa"] == [] and "sin riesgo" not in json.dumps(pack, ensure_ascii=False), pack      # cubiertos y excluido
+    assert not pack.get("blockingIssues") and not pack.get("sequenceGaps")
+
+
+URS_ALARMAS = "notificar cada alarma de temperatura de la camara de muestras"
+
+
+def _urs_con_alarmas():
+    from _ra_helper import urs_doc
+    urs = urs_doc()
+    urs["secciones"][1]["filas"][4][2] = URS_ALARMAS
+    return urs
+
+
+def test_piso_alarmas_frena_y_la_correccion_sube_a_4(srv):
+    pid, tid = hasta_listo(srv, urs_contenido=_urs_con_alarmas())
+    filas = confirmar_todo(srv, pid, tid, S_por_urs={"URS-003": 2})
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 422 and r.json()["reason"] == "autoverificacion", r.text
+    piso = [h for h in r.json()["hallazgos"] if h["codigo"] == "severidad_bajo_piso"]
+    assert piso and r.json()["salteable"] is True
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'RA'", (pid,))[0]["n"] == 0
+    r = guardar(srv, pid, tid, len(filas), corregir=[{"codigo": h["codigo"], "donde": h["donde"]} for h in piso])
+    assert r.status_code == 200, r.text
+    assert next(f for f in filas_fmea(srv, pid) if f["urs"] == "URS-003")["S"] == 4
+
+
+def test_guardar_igual_deja_la_decision_una_sola_vez(srv):
+    pid, tid = hasta_listo(srv, urs_contenido=_urs_con_alarmas())
+    filas = confirmar_todo(srv, pid, tid, S_por_urs={"URS-003": 2})
+    hall = [h for h in guardar(srv, pid, tid, len(filas)).json()["hallazgos"] if h["codigo"] == "severidad_bajo_piso"]
+    r = guardar(srv, pid, tid, len(filas), autoverificacion_aceptada=[{"codigo": h["codigo"], "donde": h["donde"]} for h in hall])
+    assert r.status_code == 200, r.text
+    assert next(f for f in filas_fmea(srv, pid) if f["urs"] == "URS-003")["S"] == 2          # se guarda lo que la persona dejo
+    assert len([e for e in auditoria(srv, pid) if e["action"] == "redactor_ra_autoverificacion_aceptada"]) == 1
+    assert guardar(srv, pid, tid, len(filas)).status_code == 409                          # ya guardado: no se vuelve a asentar
+    assert len([e for e in auditoria(srv, pid) if e["action"] == "redactor_ra_autoverificacion_aceptada"]) == 1
+
+
+def test_gamp4_sin_frs_frena_sin_gastar(srv):
+    pid = listo(srv, frs=False)
+    antes = huella_de_gasto(srv, pid)
+    r = estimar(srv, pid)
+    assert r.status_code == 409 and r.json()["faltantes"] == ["frs_faltante_gamp"], r.text
+    c = pedir(srv, "adm_a", "POST", rr(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": 1.0})
+    assert c.status_code == 409 and c.json()["reason"] == "faltan_precondiciones"
+    assert huella_de_gasto(srv, pid) == antes and n_trabajos(srv, pid) == 0
+
+
+def guion_control_sin_origen():
+    g = guion_completo()
+    g[0]["riesgos"][0]["origenes"] = []                  # el modelo afirma un control que no cita ninguna fuente
+    return g
+
+
+@pytest.fixture(scope="module")
+def srv_sin_origen():
+    yield from _fixture(guion_control_sin_origen())
+
+
+def test_control_sin_ninguna_fuente_no_baja_el_residual(srv_sin_origen):
+    s = srv_sin_origen
+    pid = con_hlra(s)
+    tid = crear(s, pid)
+    assert esperar(s, pid, tid)["estado"] == "listo"
+    fila = next(f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "riesgo" and f["campos"]["urs"] == ["URS-001"])
+    assert fila["campos"]["control"] == "" and fila["origenes"] == []                      # el control sin fuente no se escribe como existente
+    assert fila["calculado"]["respaldo"] == "ninguno" and fila["calculado"]["RR"] == fila["calculado"]["RI"]
+    filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)
+    assert guardar(s, pid, tid, len(filas)).status_code == 200
+    f1 = next(f for f in filas_fmea(s, pid) if f["urs"] == "URS-001")
+    assert f1["control"] == "" and f1["RR"] == f1["S"] * f1["P"] * f1["D"]
+
+
+def test_si_la_fuente_del_control_cambia_antes_de_guardar_no_se_guarda(srv):
+    pid, tid = hasta_listo(srv)
+    filas = confirmar_todo(srv, pid, tid)
+    con = sqlite3.connect(srv.db_path)
+    fila = con.execute("SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,)).fetchone()
+    nuevo = json.loads(fila[0])
+    nuevo["secciones"][0]["filas"] = [f for f in nuevo["secciones"][0]["filas"] if not (isinstance(f, list) and f[0]["text"] == "FRS-001")]
+    con.execute("UPDATE documents SET json_data = ? WHERE project_id = ? AND doc_type = 'FRS'", (json.dumps(nuevo), pid))
+    con.commit()
+    con.close()
+    r = guardar(srv, pid, tid, len(filas))
+    assert r.status_code == 409 and r.json()["reason"] == "fuentes_cambiaron", r.text      # falla cerrado: nada se guarda con fuentes viejas
+    assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'RA'", (pid,))[0]["n"] == 0

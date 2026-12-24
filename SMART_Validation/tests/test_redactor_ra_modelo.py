@@ -483,3 +483,19 @@ def test_ajustes_visibles_del_control_sin_origen():
     assert v["descartados"] == {}
     assert {"control_sin_origen_descartado", "origenes_sin_control_descartados"} <= set(mod.MOTIVOS_DESCARTE)
     assert set(v["descartados"]) <= set(mod.MOTIVOS_DESCARTE)
+
+
+def test_versiones_vigentes_registradas():
+    from agentes import versiones
+    vv = mod.versiones_vigentes()
+    assert versiones.registrada("redactor_ra.instrucciones", mod.VERSION_INSTRUCCIONES, vv["instrucciones"]["huella"])
+    assert versiones.registrada("redactor_ra.verificacion", mod.VERSION_VERIFICACION, vv["verificacion"]["huella"])
+
+
+def test_la_huella_de_verificacion_cubre_todos_los_modulos_del_ra():
+    import os
+    aqui = os.path.dirname(os.path.abspath(mod.__file__))
+    for nombre in ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_documento.py",
+                   "redactor_ra_autoverificar.py", "redactor_ra_fuentes.py"):
+        assert nombre in mod._ARCHIVOS_DEL_RA and os.path.exists(os.path.join(aqui, nombre))
+    assert mod.huella_verificacion() != mod.versiones.huella_texto("")
