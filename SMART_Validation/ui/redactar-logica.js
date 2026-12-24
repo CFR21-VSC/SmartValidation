@@ -68,7 +68,8 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
   residual_no_corresponde_al_control: 'un riesgo residual que baja más de lo que permite su control o su mitigación', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
-  control_circular: 'un riesgo residual que baja apoyado en un control que es la misma función cuya falla describe el riesgo',
+  control_circular: 'un riesgo residual que baja apoyado en un control que es la misma función cuya falla describe el riesgo, o la que pide el requisito que traza',
+  exclusion_indebida: 'una exclusión que no se sostiene: el requisito tiene riesgos, es de roles y permisos o va al IRA sin ser de respaldo ni de infraestructura',
   rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',
   fuente_ausente: 'un riesgo o una exclusión sin fuente', total_riesgos: 'una cantidad de riesgos que no coincide con lo aceptado',
   total_urs: 'una cantidad de requisitos que no coincide con el URS', total_fuera_de_alcance: 'una cantidad de requisitos fuera de alcance que no coincide',
@@ -530,7 +531,7 @@ export function textoPiso(fila) {
   return p ? 'Piso de severidad: mínimo ' + p.piso + (p.tema ? ' por ' + p.tema : '') + '.' : '';
 }
 const MOTIVOS_DE_RECORTE = Object.freeze({
-  control_circular: 'el control citado es la misma función cuya falla describe el riesgo', tipo_de_control: 'el control citado no permite esa baja',
+  control_circular: 'el control citado es la misma función que el requisito o que la falla que describe el riesgo', tipo_de_control: 'el control citado no permite esa baja',
   sin_control: 'la baja quedó sin un control citado y respaldado'
 });
 const FACTORES_RESIDUALES = [['Pres', 'probabilidad residual'], ['Dres', 'detección residual']];
@@ -729,6 +730,16 @@ export function sinConfirmarPorCampo(pendientes, camposItem) {
 // [{titulo, items: [texto]}] más una línea resumen; null si no hay cobertura.
 export function filasCobertura(c) {
   if (!c || typeof c !== 'object') return null;
+  if (Array.isArray(c.urs_sin_riesgo)) {      // RA: requisitos sin riesgo ni exclusión y fuentes que ninguna tanda pudo mostrar
+    const sin = c.urs_sin_riesgo.filter((u) => u && typeof u.id === 'string').map((u) => u.id);
+    const perdidas = (Array.isArray(c.fuentes_sin_tanda) ? c.fuentes_sin_tanda : []).map(String);
+    const total = Number.isInteger(c.total_sin_riesgo) ? c.total_sin_riesgo : sin.length;
+    const totalPerdidas = Number.isInteger(c.total_fuentes_sin_tanda) ? c.total_fuentes_sin_tanda : perdidas.length;
+    return { resumen: 'Cobertura: ' + total + ' requisito(s) sin riesgo ni exclusión con motivo.'
+        + (totalPerdidas ? ' Hay ' + totalPerdidas + ' fuente(s) sin revisar: no entraron en ninguna tanda.' : ''),
+      listas: [{ titulo: 'Requisitos sin riesgo ni exclusión (' + total + ')', items: sin },
+        { titulo: 'Fuentes que no entraron en ninguna tanda (' + totalPerdidas + ')', items: perdidas }] };
+  }
   if (Number.isInteger(c.total_funciones) || Number.isInteger(c.total_pasos)) {
     return { resumen: 'Cobertura: ' + (c.total_funciones || 0) + ' función(es) en uso y ' + (c.total_pasos || 0) + ' paso(s) del mapa sin requisito.',
       listas: [{ titulo: 'Funciones en uso sin requisito (' + (c.total_funciones || 0) + ')', items: (c.funciones_sin_requisito || []).map((i) => String(i.nombre)) },
@@ -769,7 +780,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

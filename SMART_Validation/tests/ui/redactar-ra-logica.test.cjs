@@ -163,6 +163,21 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.ok(/al guardar/.test(t), t);
   });
 
+  caso('RA: la exclusión que no se sostiene tiene texto propio, como hallazgo y como descarte', () => {
+    const t = L.textoHallazgoAutoverificacion({ codigo: 'exclusion_indebida', donde: 'URS-002' });
+    assert.ok(/exclusión que no se sostiene/.test(t) && t.includes('URS-002'), t);
+    assert.match(L.descartesPorMotivo({ exclusion_indebida: 1 })[0].texto, /exclusión que no se sostiene/);
+  });
+  caso('RA: la cobertura lista los requisitos sin riesgo y las fuentes que no llegaron a ninguna tanda', () => {
+    const d = L.filasCobertura({ urs_sin_riesgo: [{ id: 'URS-002' }], total_sin_riesgo: 1, exclusiones: 2, marcadores_sin_motivo: 0,
+      fuentes_sin_tanda: ['d1:i9', 'P4'], total_fuentes_sin_tanda: 2 });
+    assert.match(d.resumen, /1 requisito\(s\) sin riesgo ni exclusión/);
+    assert.match(d.resumen, /2 fuente\(s\) sin revisar/);
+    const l = d.listas.find((x) => /ninguna tanda/.test(x.titulo));
+    assert.deepStrictEqual(l.items, ['d1:i9', 'P4']);
+    assert.doesNotMatch(L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, fuentes_sin_tanda: [], total_fuentes_sin_tanda: 0 }).resumen, /sin revisar/);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

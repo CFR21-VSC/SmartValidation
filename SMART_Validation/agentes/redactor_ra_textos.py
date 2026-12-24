@@ -119,8 +119,8 @@ def sin_expresiones_de_lenguaje(texto: str) -> str:
 # ── lo que el mensaje de una tanda mostro ───────────────────────────────────
 
 # bloques que no son datos del sistema: el motivo de una repesca, la referencia «MAN §3 (pag. 2)» del URS y la categoria GAMP
-_BLOQUES_FUERA = re.compile(r"<(repesca|fuente_urs|gamp)\b[^<>]*>.*?</\1>", re.DOTALL)
-_ETIQUETA = re.compile(r"</?(?:tanda|sistema|gamp|urs|fuente_urs|frs|fuente|item|cita|paso|interfaz|roles|funcion|gap)\b[^<>]*>")
+_BLOQUES_FUERA = re.compile(r"<(repesca|fuente_urs|gamp|solo_fuentes)\b[^<>]*>.*?</\1>", re.DOTALL)
+_ETIQUETA = re.compile(r"</?(?:tanda|sistema|gamp|urs|urs_relacionado|fuente_urs|frs|fuente|item|cita|paso|interfaz|roles|funcion|gap)\b[^<>]*>")
 _IDS = re.compile(r"\b(?:URS-NF|URS|FRS-IF|FRS|GAP|FC|PA)-\d{1,4}\b|\bPR\d{1,3}(?:\.P\d{1,3})?\b")
 
 

@@ -108,9 +108,35 @@ def _raices(t: str) -> set:
     return {w[:5] for w in um._palabras_de_contenido(um._norm(t)) if len(w) > 2} - _RAICES_GENERICAS
 
 
-def es_circular(peligro, control) -> bool:
-    """El control es la misma funcion cuya falla describe el peligro. Conservador: tiene que repetir lo que el peligro niega, no sumar ninguna
-    otra accion que impida o detecte y hablar casi de lo mismo. En la duda, False."""
+# palabras que casi cualquier requisito y control comparten: no dicen de que funcion se trata
+_GENERICAS_DE_FUNCION = _RAICES_GENERICAS | frozenset(("debe", "deber", "permi", "usuar", "podra"))
+# mecanismo de revision: si el requisito no lo pide, el control es otra cosa aunque nombre lo mismo
+_RE_REVISION = re.compile(r"\b(?:revis|verific|concili|compar(?!t)|segund[oa]\s+(?:persona|usuario|analista|operador|tecnico|firma))\w*")
+SOLAPE_CON_EL_REQUISITO = 0.5      # raices del control que ya estan en el requisito trazado
+
+
+def _repite_al_requisito(peligro: str, control: str, requisito: str) -> bool:
+    """El control dice lo mismo que un requisito del que trata el riesgo: al menos dos palabras y la mitad de las suyas estan en el."""
+    c, r, t = af.norm(control), af.norm(requisito), af.norm(peligro)
+    propias = _raices(c) - _GENERICAS_DE_FUNCION
+    del_requisito = _raices(r) - _GENERICAS_DE_FUNCION
+    comunes = propias & del_requisito
+    if len(comunes) < 2 or len(comunes) < SOLAPE_CON_EL_REQUISITO * len(propias) or not del_requisito & _raices(t):
+        return False
+    return not (_RE_REVISION.search(c) and not _RE_REVISION.search(r))
+
+
+def es_circular(peligro, control, requisitos=()) -> bool:
+    """El control es la misma funcion que el requisito que el riesgo traza (`requisitos`: sus textos), o la que el peligro niega con las mismas
+    palabras. Conservador: en la duda, False."""
+    if any(_repite_al_requisito(peligro, control, r) for r in requisitos):
+        return True
+    return _niega_al_control(peligro, control)
+
+
+def _niega_al_control(peligro, control) -> bool:
+    """El peligro niega lo que el control hace: repite lo que el peligro niega, no suma ninguna otra accion que impida o detecte y habla casi
+    de lo mismo."""
     p, c = af.norm(peligro), _RE_NEGADO.sub(" ", af.norm(control))
     falla = {next(g for g in m.groups() if g)[:4] for m in _RE_FUNCION_QUE_FALLA.finditer(p)}
     if not falla or not falla & {w[:4] for w in re.findall(r"\w+", c)}:
@@ -123,15 +149,41 @@ def es_circular(peligro, control) -> bool:
     return len(comunes) >= 2 and len(comunes) >= 0.6 * len(propias)
 
 
-def recorte(peligro, control: str, valores: dict, citado: bool, mitigacion: bool) -> tuple:
+def textos_de_urs(ids, paquete: dict) -> list:
+    """Los textos de los requisitos que un riesgo traza."""
+    por_id = fu_urs.por_id(paquete["urs"])
+    return [str(por_id[i].get("texto") or "") for i in ids or [] if isinstance(i, str) and i in por_id]
+
+
+def recorte(peligro, control: str, valores: dict, citado: bool, mitigacion: bool, requisitos=()) -> tuple:
     """({"Pres"|"Dres": valor al que tiene que volver}, motivo): «sin_control», «control_circular», «tipo_de_control» o "" si no hay nada."""
     todas = residual_indebido("", valores, False, False)          # todas las bajas
     if not citado and not mitigacion:
         return todas, "sin_control" if todas else ""
-    if todas and not mitigacion and es_circular(peligro, control):
+    if todas and not mitigacion and es_circular(peligro, control, requisitos):
         return todas, "control_circular"
     out = residual_indebido(control, valores, citado, mitigacion)
     return out, "tipo_de_control" if out else ""
+
+
+# ── exclusiones que no se sostienen ──────────────────────────────────────
+
+_RE_AL_IRA = re.compile(r"\bira\b")
+# lo unico que se deja para el IRA: copias de seguridad e infraestructura
+_RE_INFRAESTRUCTURA = re.compile(r"\brespald\w*|\bcopias? de seguridad\b|\bbackups?\b|\brestaur\w*|\brecuperacion ante\b|\binfraestructura\b|"
+                                 r"\bservidor\w*|\bhardware\b|\bsistema operativo\b|\b(?:la|de|en) red\b|\bconectividad\b|\benergia electrica\b|"
+                                 r"\balmacenamiento en (?:disco|la nube)\b|\bantivirus\b|\bvirtualiza\w*|\bestacion(?:es)? de trabajo\b")
+_RE_ROLES = re.compile(r"\broles\b|\bpor rol\b|\bcada rol\b|\bsegun (?:su|el) (?:rol|perfil)\b|\bperfiles? de (?:usuario|acceso)\b|"
+                       r"\bpermisos?\b|\bprivilegios?\b|\bsegregacion de funciones\b")
+
+
+def exclusion_indebida(motivo, requisito, grupo=None) -> bool:
+    """Una exclusion que no se sostiene sobre ese requisito: es de roles o permisos, o dice que se evalua en el IRA sin ser de copia de
+    seguridad ni de infraestructura. (Que el requisito ya tenga un riesgo lo mira quien tiene los riesgos.)"""
+    t = af.norm(f"{requisito or ''} . {grupo or ''}")
+    if _RE_ROLES.search(af.norm(requisito)):
+        return True
+    return bool(_RE_AL_IRA.search(af.norm(motivo))) and not _RE_INFRAESTRUCTURA.search(t)
 
 
 def _solo_nombra_roles(t: str, roles: list) -> bool:

@@ -765,7 +765,7 @@ def test_control_editado_que_la_fuente_no_dice_no_baja_el_residual_y_dispara_con
 
 def test_control_editado_que_la_fuente_si_dice_no_dispara():
     h = hall(_f1_con_control_editado("El sistema registra cada muestra con su código único"))[0]
-    assert claves(h) == {("residual_no_corresponde_al_control", "RA-001")}       # respaldado, pero solo registra: no baja P ni llega a D = 1
+    assert claves(h) == {("control_circular", "RA-001")}       # respaldado, pero repite lo que el requisito trazado ya pide
 
 
 def test_los_terminos_se_miran_sobre_lo_vigente_y_no_solo_sobre_lo_propuesto():
@@ -803,7 +803,7 @@ def test_urs_con_piso_con_riesgo_o_urs_sin_piso_excluido_no_dispara():
     d = docs(extra=[URS_ALARMA])
     items = items_base() + [trd.riesgo("f6", ("URS-005",), "Accesos", 4, 2, 2, 2, 2, tanda="T05", orden=2, texto="Aviso que no llega al analista de la cámara"),
                             trd.exclusion("f7", ("URS-005",), grupo="Accesos")]           # tambien lo cubre un riesgo: no queda sin riesgo
-    assert hall(items, d=d)[0] == []
+    assert claves(hall(items, d=d)[0]) == {("exclusion_indebida", "URS-005")}                   # pero excluir lo que tiene riesgo se avisa
     items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño")]
     assert hall(items)[0] == []
 
@@ -925,3 +925,45 @@ def test_brecha_de_copia_de_seguridad_excluida_al_ira_no_se_reclama():
     assert k in _con_brecha("No está definido quién prueba la restauración de la copia de seguridad", "Requisito sin efecto sobre el producto")
     assert k in _con_brecha("No está definido quién prueba la restauración de la copia de seguridad", "La red del depósito se evalúa en el IRA del sistema")
     assert k in _con_brecha("El pedido se anula sin respaldo de un motivo escrito", ira)
+    assert k not in _con_brecha("Respaldo sin función propia en el sistema", ira)
+
+
+# ── control circular contra el requisito trazado ─────
+
+def test_un_control_que_repite_el_requisito_vuelve_al_inicial_sin_negacion_literal():
+    items = _con_f1(control=CONTROL_PROPIO, P=3, D=3, Pres=3, Dres=2)
+    item(items, "f1")["texto"] = "Dos frascos quedan con el mismo código y se confunde cada muestra"
+    h, fx = hall(items)
+    k = ("control_circular", "RA-001")
+    assert claves(h) == {k} and fx[k]["aplicar"] == [("item", "f1", "Dres", 3)]
+    assert hall(av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)) == ([], {})
+
+
+# ── exclusiones que no se sostienen ─────
+
+MOTIVO_IRA = "Requisito de infraestructura: se evalúa en el IRA del sistema"
+
+
+def test_exclusion_por_el_IRA_de_un_requisito_funcional_se_avisa():
+    items = [i for i in items_base() if i["id"] != "f5"] + [trd.exclusion("f6", ("URS-NF-002",), grupo="Desempeño", texto=MOTIVO_IRA)]
+    h, fx = hall(items)
+    assert claves(h) == {("exclusion_indebida", "URS-NF-002")} and fx == {}
+
+
+def test_exclusion_por_el_IRA_de_un_requisito_de_respaldo_no_se_avisa():
+    d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "hacer una copia de seguridad de la base cada noche", "M", "ALTO")])
+    assert hall(items_base() + [trd.exclusion("f6", ("URS-005",), grupo="Accesos", texto=MOTIVO_IRA)], d=d)[0] == []
+
+
+def test_exclusion_de_un_requisito_de_roles_se_avisa():
+    d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "asignar permisos distintos a cada rol de usuario", "M", "ALTO")])
+    assert claves(hall(items_base() + [trd.exclusion("f6", ("URS-005",), grupo="Accesos")], d=d)[0]) == {("exclusion_indebida", "URS-005")}
+
+
+def test_exclusion_de_un_requisito_con_riesgo_se_avisa_y_se_quita_del_listado():
+    d = docs(extra=[_fila_urs("URS-005", "MAN §1 (pág. 1)", "imprimir la etiqueta del frasco", "M", "MEDIO")])
+    items = items_base() + [trd.exclusion("f6", ("URS-001", "URS-005"), grupo="Accesos")]
+    h, fx = hall(items, d=d)
+    k = ("exclusion_indebida", "URS-001")
+    assert claves(h) == {k} and fx[k]["aplicar"] == [("item", "f6", "urs", ["URS-005"])]
+    assert hall(av.aplicar_items(items, pasos_de(fx, k), pq(d), PERFIL), d=d) == ([], {})

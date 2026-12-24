@@ -72,7 +72,7 @@ def test_cifras_inventadas_siguen_descartando(texto):
 
 def _p_con_brecha():
     p = _p()
-    p["hlra"]["gaps"] = [{"id": "GAP-001", "titulo": "Las claves vencen a los 90 días y nadie lo revisa", "severidad": "ALTO", "norma": "", "seccion": 3}]
+    p["hlra"]["gaps"] = [{"id": "GAP-001", "titulo": "Las claves de una cuenta bloqueada vencen a los 90 días y nadie lo revisa", "severidad": "ALTO", "norma": "", "seccion": 3}]
     p["ficha"] = {"roles_usuarios": [{"rol": "Operario de depósito", "cantidad": 12}]}
     return p
 
@@ -173,7 +173,7 @@ def test_un_item_que_no_se_puede_evaluar_no_pasa_en_silencio(monkeypatch):
 
 def _p_puntos():
     p = _p()
-    p["urs"]["puntos_abiertos"] = [{"texto": "El manual fija un plazo de baja y el procedimiento fija otro distinto", "fuente": "MAN | SOP"}]
+    p["urs"]["puntos_abiertos"] = [{"texto": "El manual fija un plazo de bloqueo de cuenta y el procedimiento fija otro distinto", "fuente": "MAN | SOP"}]
     return p
 
 

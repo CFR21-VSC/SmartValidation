@@ -276,3 +276,33 @@ def test_recorte_del_control_circular():
 def test_calcular_informa_lo_que_el_control_no_permite_sin_cambiar_lo_elegido():
     c = ca.calcular(_item(control="Revisa cada alta", confirmado={"Pres": 1, "Dres": 2}), _p())
     assert c["Pres"] == 1 and c["indebido"] == {"Pres": 3}
+
+
+# ── circular contra el requisito trazado, no solo contra la negacion literal ─────
+
+URS_VENCIDO = "impedir la asignación de un vehículo con la habilitación vencida"
+
+
+@pytest.mark.parametrize("peligro,control,urs", [
+    ("Sale un envío en un vehículo que ya no está habilitado", "El sistema no deja asignar un vehículo con habilitación vencida", URS_VENCIDO),
+    ("El remito sale con datos de otro pedido", "El sistema completa el remito con los datos del pedido elegido",
+     "completar el remito con los datos del pedido")])
+def test_circular_contra_el_requisito_trazado(peligro, control, urs):
+    assert ctl.es_circular(peligro, control) is False                      # no hay negacion literal
+    assert ctl.es_circular(peligro, control, [urs]) is True
+    assert ctl.recorte(peligro, control, {"P": 3, "D": 3, "Pres": 1, "Dres": 3}, True, False, [urs]) == ({"Pres": 3}, "control_circular")
+
+
+@pytest.mark.parametrize("peligro,control,urs", [
+    ("Sale un envío en un vehículo que ya no está habilitado", "El jefe de flota revisa cada semana las asignaciones contra la planilla de vencimientos",
+     URS_VENCIDO),
+    ("Sale un envío en un vehículo que ya no está habilitado", "El sistema avisa cada mañana al jefe de flota los permisos por vencer", URS_VENCIDO),
+    ("La baja de un pedido queda sin explicación", "Exige la firma de un supervisor para cada baja", "registrar la baja de pedidos con su motivo"),
+    ("Sale un envío en un vehículo que ya no está habilitado", "Un segundo operador verifica la habilitación vencida del vehículo", URS_VENCIDO)])
+def test_un_control_independiente_no_es_circular(peligro, control, urs):
+    assert ctl.es_circular(peligro, control, [urs]) is False, control
+
+
+def test_un_requisito_ajeno_al_peligro_no_vuelve_circular_al_control():
+    assert ctl.es_circular("Se pierde el precinto del bulto en el camino", "El sistema completa el remito con los datos del pedido",
+                           ["completar el remito con los datos del pedido"]) is False

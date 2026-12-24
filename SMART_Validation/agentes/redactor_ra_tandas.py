@@ -8,14 +8,14 @@ import hashlib
 import json
 
 from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu, redactor_urs_modelo as um
-from . import redactor_ra_control as ctl, redactor_urs_tandas as urs_ta
+from . import redactor_urs_tandas as urs_ta
 
-particionar = frs_ta.particionar
 verificar_particion = frs_ta.verificar_particion
 urs_de_tanda = frs_ta.urs_de_tanda
 
 CONTEXTO_MAX_CAR = frs_ta.CONTEXTO_MAX_CAR      # 12000
 TOPE_SIN_RIESGO = 200
+GRUPO_SIN_REQUISITO = "Fuentes sin requisito"     # la tanda final: fuentes, pasos y brechas que no entran en la de ningun requisito
 TEXTO_MARCADOR = "Requisito sin riesgo propuesto: escribí el motivo de la exclusión o descartá este ítem."
 
 
@@ -26,26 +26,46 @@ def brechas(paquete: dict) -> list:
            [{"id": f"PA-{n:03d}", "titulo": p.get("texto")} for n, p in enumerate(puntos, 1)]
 
 
-PAR_PALABRAS, PAR_SOLAPE = 2, 0.6      # el titulo de la brecha (corto) comparte su tema con el punto abierto (largo)
-
-
 def raices(texto) -> frozenset:
     """Las palabras de contenido de un texto, recortadas a su raiz: para comparar de que trata, nunca para mostrar."""
     return frozenset(w[:5] for w in um._palabras_de_contenido(um._norm(str(texto or ""))) if len(w) > 2)
 
 
+# palabras de cualquier brecha o punto abierto («el manual y el procedimiento difieren»): no dicen de que trata
+_DE_CUALQUIER_BRECHA = raices("manual procedimiento sistema documento documentado define establece indica fija fuentes difieren distinto "
+                              "punto abierto mientras siempre permite exige pide debe usuario cada")
+
+
+def _tema(texto) -> frozenset:
+    return raices(texto) - _DE_CUALQUIER_BRECHA
+
+
+def _mismo_punto(gap: str, punto: str):
+    """(solape, palabras en comun) si la brecha y el punto abierto dicen lo mismo, o None. Cifras distintas: nunca, ni sin una palabra de tema
+    en comun. Alcanza con: dos o mas palabras que son el 60 % del texto mas corto; o un tercio, si son tres de tema, o dos con las mismas
+    cifras."""
+    a, b = raices(gap), raices(punto)
+    na, nb = um.cifras_de(gap), um.cifras_de(punto)
+    de_tema = len((a & b) - _DE_CUALQUIER_BRECHA)
+    if not de_tema or (na and nb and na != nb):
+        return None
+    comunes = len(a & b)
+    solape = comunes / min(len(a), len(b))
+    if comunes >= 2 and solape >= 0.6:
+        return solape, comunes
+    return (solape, comunes) if de_tema / min(len(a), len(b)) >= 1 / 3 and (de_tema >= 3 or (de_tema >= 2 and na and na == nb)) else None
+
+
 def pares_de_brechas(paquete: dict) -> dict:
-    """{PA-id: GAP-id}: la brecha del HLRA y el punto abierto del URS que dicen lo mismo (uno a uno, el de mayor solape). Dos textos con cifras
-    distintas no son el mismo; en la duda no se emparejan y cada uno se trata por separado."""
+    """{PA-id: GAP-id}: la brecha del HLRA y el punto abierto del URS que dicen lo mismo (uno a uno, el de mayor solape). En la duda no se
+    emparejan y cada uno se trata por separado."""
     todas = brechas(paquete)
     candidatos = []
     for g in [x for x in todas if not x["id"].startswith("PA-")]:
         for p in [x for x in todas if x["id"].startswith("PA-")]:
-            a, b = raices(g["titulo"]), raices(p["titulo"])
-            comunes = len(a & b)
-            na, nb = um.cifras_de(str(g["titulo"] or "")), um.cifras_de(str(p["titulo"] or ""))
-            if comunes >= PAR_PALABRAS and comunes / min(len(a), len(b)) >= PAR_SOLAPE and not (na and nb and na != nb):
-                candidatos.append((-comunes / min(len(a), len(b)), -comunes, p["id"], g["id"]))
+            igual = _mismo_punto(str(g["titulo"] or ""), str(p["titulo"] or ""))
+            if igual:
+                candidatos.append((-igual[0], -igual[1], p["id"], g["id"]))
     pares = {}
     for _s, _c, pa, gap in sorted(candidatos):
         if pa not in pares and gap not in pares.values():
@@ -54,62 +74,124 @@ def pares_de_brechas(paquete: dict) -> dict:
 
 
 PALABRAS_PARA_RELACIONAR = 2
+URS_POR_BRECHA = 3
 
 
-_ULTIMO = (None, None)        # (huella del URS y los documentos, reparto): se pide varias veces por tanda con el mismo paquete
+def _urs_de_cada_brecha(paquete: dict) -> dict:
+    """{id de brecha o punto: [URS]}: el requisito que mas palabras comparte con ella (el primero de la lista) y, si toca varios, hasta dos mas
+    casi igual de cercanos. Lista vacia: ningun requisito se le parece. La brecha y su punto abierto van juntos."""
+    titulos = {g["id"]: str(g["titulo"] or "") for g in brechas(paquete)}
+    pares = pares_de_brechas(paquete)
+    temas = {}
+    for i, titulo in titulos.items():
+        temas.setdefault(pares.get(i, i), set()).update(_tema(titulo))
+    propios = [(r["id"], raices(f"{r.get('texto') or ''} {r.get('grupo') or ''}")) for r in paquete["urs"].get("requisitos") or []]
+    cercanos = {}
+    for clave, tema in temas.items():
+        orden = sorted(((len(tema & palabras), n, u) for n, (u, palabras) in enumerate(propios)), key=lambda x: (-x[0], x[1]))
+        mejor = orden[0][0] if orden else 0
+        cercanos[clave] = [] if not mejor else [orden[0][2]] + [u for n, _o, u in orden[1:URS_POR_BRECHA]
+                                                              if n >= PALABRAS_PARA_RELACIONAR and n >= 0.6 * mejor]
+    return {i: cercanos[pares.get(i, i)] for i in titulos}
 
 
-def _sueltos(paquete: dict) -> tuple:
+_ULTIMO = (None, None)        # (huella de las fuentes, reparto): se pide varias veces por tanda con el mismo paquete
+
+
+def _sueltos(paquete: dict) -> dict:
     global _ULTIMO
-    huella = hashlib.sha256(json.dumps([paquete.get("urs"), paquete.get("documentos")], sort_keys=True, default=str).encode()).hexdigest()
+    huella = hashlib.sha256(json.dumps([paquete.get(k) for k in ("urs", "documentos", "mapa", "ficha", "hlra", "calificado")],
+                                       sort_keys=True, default=str).encode()).hexdigest()
     anterior = _ULTIMO
     if anterior[0] == huella:
         return anterior[1]
-    resultado = _repartir_sueltos(paquete)
+    resultado = _repartir(paquete)
     _ULTIMO = (huella, resultado)
     return resultado
 
 
-def _repartir_sueltos(paquete: dict) -> tuple:
-    """({ref: id de tanda}, {id de tanda: tanda}): los items con un posible control que ninguna tanda muestra (su modulo no tiene requisitos),
-    cada uno en la tanda cuyos URS mas comparten palabras con el, si entra en el tope del contexto. Sin relacion, no se suma."""
-    tandas = particionar(paquete)
+def _repartir(paquete: dict) -> dict:
+    """Nada de las fuentes queda fuera en silencio. Todo item en uso y todo paso del mapa que ninguna tanda del FRS muestra va a la tanda cuyos
+    URS mas palabras comparten con el; si no se relaciona con ninguna, o en las que se relaciona no hay lugar, a las tandas finales (se abren las
+    que hagan falta). Lo que solo ya pasa el tope queda en `sin_lugar`. Cada brecha y punto abierto va con un solo requisito.
+    {"items": {ref: tanda}, "pasos": {id: tanda}, "por_id": {tanda: tanda}, "brechas": {id: [URS]}, "extras": [...], "sin_lugar": [ids]}."""
+    tandas = frs_ta.particionar(paquete)
     items = {i["ref"]: i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"}
-    vistos, ocupado = set(), {}
+    pasos = {p["id"]: p for p in (paquete.get("mapa") or {}).get("pasos") or []}
+    vistos_items, vistos_pasos, ocupado = set(), set(), {}
     for t in tandas:
-        refs = frs_ta.contexto_de_tanda(t, paquete)["items"]
-        vistos.update(refs)
-        ocupado[t["id"]] = sum(urs_ta._largo_item(items[r]) for r in refs)
+        base = frs_ta.contexto_de_tanda(t, paquete)
+        vistos_items.update(base["items"])
+        vistos_pasos.update(base["pasos"])
+        ocupado[t["id"]] = sum(urs_ta._largo_item(items[r]) for r in base["items"]) + sum(urs_ta._largo_paso(pasos[p]) for p in base["pasos"])
     propias = {t["id"]: raices(" ".join(r.get("texto") or "" for r in urs_de_tanda(t, paquete))) for t in tandas}
-    reparto = {}
-    for ref, i in items.items():
-        texto = f"{i.get('nombre') or ''}. {i.get('detalle') or ''}"
-        if ref in vistos or not any(ctl.tipos_de_control(texto)):
-            continue
-        palabras, largo = raices(texto), urs_ta._largo_item(i)
+    reparto = {"items": {}, "pasos": {}}
+    pendientes = [("items", ref, f"{i.get('nombre') or ''}. {i.get('detalle') or ''}", urs_ta._largo_item(i))
+                  for ref, i in items.items() if ref not in vistos_items]
+    pendientes += [("pasos", pid, " ".join(str(p.get(k) or "") for k in ("proceso", "quien", "donde", "dato")), urs_ta._largo_paso(p))
+                   for pid, p in pasos.items() if pid not in vistos_pasos]
+    finales, sin_lugar = [], []
+    for clase, ref, texto, largo in pendientes:
+        palabras = raices(texto)
         for n, tid in sorted(((len(palabras & p), tid) for tid, p in propias.items()), key=lambda x: (-x[0], x[1])):
             if n >= PALABRAS_PARA_RELACIONAR and ocupado[tid] + largo <= CONTEXTO_MAX_CAR:
-                reparto[ref] = tid
+                reparto[clase][ref] = tid
                 ocupado[tid] += largo
                 break
-    return reparto, {t["id"]: t for t in tandas}
+        else:
+            if largo > CONTEXTO_MAX_CAR:
+                sin_lugar.append(ref)
+                continue
+            if not finales or finales[-1]["largo"] + largo > CONTEXTO_MAX_CAR:
+                finales.append({"items": [], "pasos": [], "largo": 0})
+            finales[-1][clase].append(ref)
+            finales[-1]["largo"] += largo
+    cercanos = _urs_de_cada_brecha(paquete)
+    huerfanas = [i for i, urs in cercanos.items() if not urs]
+    if huerfanas and not finales:
+        finales.append({"items": [], "pasos": [], "largo": 0})
+    extras = {}
+    for n, f in enumerate(finales, len(tandas) + 1):
+        extras[f"T{n:02d}"] = {"items": f["items"], "pasos": f["pasos"], "gaps": huerfanas if n == len(tandas) + 1 else []}
+    return {**reparto, "por_id": {t["id"]: t for t in tandas}, "brechas": cercanos, "extras": extras if tandas else {}, "sin_lugar": sin_lugar}
+
+
+def particionar(paquete: dict, existentes=None) -> list:
+    """Las tandas del FRS («un URS, una tanda») y, si hace falta, las tandas finales sin requisito propio (`items` vacio)."""
+    finales = [{"id": tid, "clase": "funcional", "grupo": GRUPO_SIN_REQUISITO, "items": [], "pasos": [], "existentes": []}
+               for tid in _sueltos(paquete)["extras"]]
+    return frs_ta.particionar(paquete) + finales
+
+
+def es_final(tanda: dict) -> bool:
+    return not tanda.get("items") and tanda.get("grupo") == GRUPO_SIN_REQUISITO
 
 
 def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
-    """{"items", "pasos", "interfaces", "roles", "frs": [FRS-id que trazan URS de la tanda], "funciones": [ref], "gaps": [GAP-id]}.
-    Los items, pasos, interfaces y roles son los del FRS (tope CONTEXTO_MAX_CAR en los items); las funciones del HLRA son las que el grupo
-    o los URS de la tanda nombran; los gaps, todos los del HLRA (solo ids)."""
+    """{"items", "pasos", "interfaces", "roles", "frs": [FRS-id que trazan URS de la tanda], "funciones": [ref], "gaps": [GAP-id],
+    "relacionados": [URS de otras tandas que un riesgo de esta puede citar]}. Los items, pasos, interfaces y roles son los del FRS mas lo que
+    el reparto le suma (tope CONTEXTO_MAX_CAR en items y pasos sumados); las funciones del HLRA son las que el grupo o los URS de la tanda
+    nombran; cada brecha aparece solo con el requisito mas cercano."""
+    reparto = _sueltos(paquete)
+    if es_final(tanda):
+        suyo = reparto["extras"].get(tanda.get("id")) or {"items": [], "pasos": [], "gaps": []}
+        return {"items": list(suyo["items"]), "pasos": list(suyo["pasos"]), "interfaces": [], "roles": False, "frs": [], "funciones": [],
+                "gaps": list(suyo["gaps"]), "relacionados": [r["id"] for r in paquete["urs"].get("requisitos") or []]}
     base = frs_ta.contexto_de_tanda(tanda, paquete)
     items = set(tanda.get("items") or [])
     frs = [r["id"] for r in (paquete.get("frs") or {}).get("requisitos") or [] if items & set(r.get("urs") or [])]
     texto = fu._norm(" ".join([tanda.get("grupo") or ""] + [(r.get("texto") or "") for r in urs_de_tanda(tanda, paquete)]))
     hlra = paquete.get("hlra") or {}
     funciones = [f["ref"] for f in hlra.get("funciones") or [] if fu._norm(f.get("funcion")) and fu._norm(f.get("funcion")) in texto]
-    gaps = [g["id"] for g in brechas(paquete)]
-    reparto, por_id = _sueltos(paquete)       # por los URS y no por el id: una repesca tiene otro id
-    extra = [ref for ref, tid in reparto.items() if items & set(por_id[tid]["items"])]
-    return {"items": base["items"] + [r for r in extra if r not in base["items"]], "pasos": base["pasos"], "interfaces": base["interfaces"], "roles": base["roles"],
-            "frs": list(dict.fromkeys(frs)), "funciones": list(dict.fromkeys(funciones)), "gaps": list(dict.fromkeys(gaps))}
+    gaps = [i for i, urs in reparto["brechas"].items() if urs and urs[0] in items]
+    relacionados = [u for i in gaps for u in reparto["brechas"][i] if u not in items]
+    sumar = {}
+    for clase in ("items", "pasos"):       # por los URS y no por el id: una repesca tiene otro id
+        extra = [ref for ref, tid in reparto[clase].items() if items & set(reparto["por_id"][tid]["items"])]
+        sumar[clase] = base[clase] + [r for r in extra if r not in base[clase]]
+    return {"items": sumar["items"], "pasos": sumar["pasos"], "interfaces": base["interfaces"], "roles": base["roles"],
+            "frs": list(dict.fromkeys(frs)), "funciones": list(dict.fromkeys(funciones)), "gaps": gaps,
+            "relacionados": list(dict.fromkeys(relacionados))}
 
 
 def _urs_de_fila(fila: dict) -> list:
@@ -147,7 +229,9 @@ def cobertura(filas: list, paquete: dict) -> dict:
     """{"urs_sin_riesgo": [{"id"}] (a lo sumo 200), "total_sin_riesgo", "exclusiones": vivas y escritas, "marcadores_sin_motivo": vivos}."""
     sin = _sin_cubrir(filas, paquete)
     vivas = [f for f in filas or [] if isinstance(f, dict) and f.get("clase") == "exclusion" and f.get("estado") != "descartado"]
+    perdidas = _sueltos(paquete)["sin_lugar"]
     return {"urs_sin_riesgo": [{"id": r["id"]} for r in sin[:TOPE_SIN_RIESGO]], "total_sin_riesgo": len(sin),
+            "fuentes_sin_tanda": perdidas[:TOPE_SIN_RIESGO], "total_fuentes_sin_tanda": len(perdidas),
             "exclusiones": sum(1 for f in vivas if _exclusion_escrita(f)),
             "marcadores_sin_motivo": sum(1 for f in vivas if not _exclusion_escrita(f))}
 

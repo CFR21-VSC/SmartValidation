@@ -12,7 +12,7 @@ import os
 import re
 from types import SimpleNamespace
 
-from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, versiones
+from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
 from . import redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
@@ -25,6 +25,7 @@ RESPALDOS = ("control", "mitigacion", "ninguno")
 MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "demasiados_urs", "ref_inexistente",
                     "ref_fuera_de_tanda", "escala_fuera_de_rango", "residual_mayor", "gap_inexistente", "fc_inexistente", "contiene_id",
                     "norma_citada", "cifra_sin_origen", "juicio_de_aptitud", "duplicado",
+                    "exclusion_indebida",
                     # ajustes visibles: el riesgo se conserva pero se tira algo del modelo (se cuentan para que no pasen en silencio)
                     "control_sin_origen_descartado", "origenes_sin_control_descartados",
                     # solo al editar el control: la fuente que cita no lo dice
@@ -35,7 +36,7 @@ CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
 _RUTA_PROMPT, _RUTA_PROMPT_Q = os.path.join(_DIR, "redactor_ra.sistema.txt"), os.path.join(_DIR, "redactor_ra.calificado.txt")
-_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
+_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|urs_relacionado|solo_fuentes|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
 _CLAVES_RIESGO = frozenset(("urs", "peligro", "control", "origenes", "mitigacion", "S", "P", "D", "Pres", "Dres", "respaldo_residual",
                             "fundamento", "gap", "fc"))
 _CLAVES_EXCLUSION = frozenset(("urs", "motivo"))
@@ -64,6 +65,7 @@ EXPLICACION_DE_MOTIVO = {
     "cifra_sin_origen": "un texto traía un número o una cantidad que los datos no dan (en el control solo valen los de las fuentes citadas)",
     "juicio_de_aptitud": "un texto opinaba sobre el sistema o su cumplimiento, o hacía una recomendación",
     "duplicado": "repetía un riesgo ya propuesto",
+    "exclusion_indebida": "la exclusión no se sostiene: el requisito necesita al menos un riesgo (no es de copia de seguridad ni de infraestructura, o es de roles y permisos)",
     "control_sin_origen_descartado": "el control no citaba ninguna fuente",
     "origenes_sin_control_descartados": "citaba orígenes sin describir un control",
     "control_sin_fuente": "la fuente citada no dice lo que afirmaba el control",
@@ -149,6 +151,10 @@ def _attr(t) -> str:
     return re.sub(r'["<>&]', "", _san(t))
 
 
+_SOLO_FUENTES = ("Esta tanda trae fuentes, pasos o brechas que no entraron en la de ningún requisito: proponé solo los riesgos que salgan de ellos, "
+                 "cada uno asociado al requisito relacionado más cercano. No registres exclusiones ni propongas riesgos que salgan solo de un requisito.")
+
+
 def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     """El mensaje de una tanda. No lleva S/P/D ni niveles de nadie (ni del HLRA ni de documentos previos)."""
     ctx = tr.contexto_de_tanda(tanda, paquete)
@@ -198,6 +204,11 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     titulos = {g["id"]: g for g in tr.brechas(paquete)}
     for gid in ctx["gaps"]:
         partes.append(f'<gap id="{_attr(gid)}">{_san(titulos[gid].get("titulo"))}</gap>')
+    por_id = fu_urs.por_id(paquete["urs"])
+    for u in ctx["relacionados"]:          # requisitos de otras tandas: un riesgo de esta los puede citar
+        partes.append(f'<urs_relacionado id="{_attr(u)}">{_san(por_id[u]["texto"])}</urs_relacionado>')
+    if tr.es_final(tanda):
+        partes.append(f"<solo_fuentes>{_SOLO_FUENTES}</solo_fuentes>")
     partes += _bloques_de_repesca(tanda)
     partes.append("</tanda>")
     return "\n".join(partes)
@@ -276,7 +287,7 @@ _texto_del_origen, _base, _fuente_norma = ctl.texto_del_origen, ctl.base, ctl.fu
 def respaldo_del_mensaje(tanda, paquete: dict) -> str:
     """Los datos que el mensaje de la tanda mostro: respaldan las cifras de peligro, fundamento, mitigacion y motivo (nunca del control).
     La cantidad de usuarios de cada rol va con sus unidades posibles para respaldar un conteo."""
-    if not isinstance(tanda, dict) or not tanda.get("items"):
+    if not isinstance(tanda, dict) or not (tanda.get("items") or tr.es_final(tanda)):
         return ""
     roles = []
     for r in (paquete.get("ficha") or {}).get("roles_usuarios") or []:
@@ -321,7 +332,7 @@ def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict, mostrado: str = "")
     if not (_dentro(r["peligro"], LARGO_PELIGRO) and _dentro(r["control"], LARGO_CONTROL) and _dentro(r["mitigacion"], LARGO_MITIGACION)
             and _dentro(r["fundamento"], LARGO_FUNDAMENTO)):
         return "largo"
-    motivo = _motivo_urs(r["urs"], tanda, paquete)
+    motivo = _motivo_urs(r["urs"], {**tanda, "items": list(tanda.get("items") or []) + ctx["relacionados"]}, paquete)
     if motivo:
         return motivo
     motivo = next((m for m in (_motivo_ref(o, ctx, paquete) for o in r["origenes"]) if m), None)
@@ -343,11 +354,14 @@ def _motivo_exclusion(e, tanda: dict, paquete: dict, mostrado: str = ""):
         return "forma"
     if not _dentro(e["motivo"], LARGO_MOTIVO):
         return "largo"
-    motivo = _motivo_urs(e["urs"], tanda, paquete)
-    return motivo or _motivo_textos([e["motivo"]], e["urs"], [], paquete, mostrado=mostrado)
+    motivo = _motivo_urs(e["urs"], tanda, paquete) or _motivo_textos([e["motivo"]], e["urs"], [], paquete, mostrado=mostrado)
+    if motivo:
+        return motivo
+    por_id = fu_urs.por_id(paquete["urs"])
+    return "exclusion_indebida" if any(ctl.exclusion_indebida(e["motivo"], por_id[u]["texto"], por_id[u].get("grupo")) for u in e["urs"]) else None
 
 
-def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False) -> dict:
+def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False, paquete: dict = None) -> dict:
     """El control sin origen no descarta el riesgo: pasa a mitigacion propuesta (si estaba vacia) y el respaldo del residual es la mitigacion.
     La propuesta sale con el residual que el control permite (lo mismo que despues se verifica); lo recortado queda en `campos["recorte"]`
     para que la persona lo vea. `tenia_control`: el modelo habia propuesto un control, aunque ya se le haya quitado."""
@@ -362,8 +376,12 @@ def _item_riesgo(r: dict, tanda: dict, tenia_control: bool = False) -> dict:
     valores = {k: r[k] for k in ("P", "D", "Pres", "Dres")}
     indebido, motivo = {}, ""
     if control or tenia_control or not mitigacion:       # una baja que solo depende de la mitigacion la decide la persona al aceptarla
-        indebido, motivo = ctl.recorte(_plano(r["peligro"]), control, valores, bool(control), False)
-    item = {"tanda": tanda["id"], "clase": "riesgo", "grupo": tanda["grupo"], "texto": _plano(r["peligro"]), "origenes": origenes if control else [],
+        requisitos = ctl.textos_de_urs(r["urs"], paquete) if paquete is not None else []
+        indebido, motivo = ctl.recorte(_plano(r["peligro"]), control, valores, bool(control), False, requisitos)
+    grupo = tanda["grupo"]
+    if paquete is not None and not set(r["urs"]) & set(tanda.get("items") or []):      # el modulo es el del requisito que cita
+        grupo = frs_ta._grupo(fu_urs.por_id(paquete["urs"])[r["urs"][0]])
+    item = {"tanda": tanda["id"], "clase": "riesgo", "grupo": grupo, "texto": _plano(r["peligro"]), "origenes": origenes if control else [],
             "campos": {"urs": list(r["urs"]), "control": control, "mitigacion": mitigacion, "S_propuesta": r["S"], "P_propuesta": r["P"],
                        "D_propuesta": r["D"], "Pres_propuesta": indebido.get("Pres", r["Pres"]), "Dres_propuesta": indebido.get("Dres", r["Dres"]),
                        "respaldo_residual": respaldo, "fundamento": _plano(r["fundamento"]), "gap": r["gap"], "fc": r["fc"]}}
@@ -451,13 +469,15 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     pares = tr.pares_de_brechas(paquete)
     for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
                                            ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):
+        con_riesgo_propuesto = {u for r in riesgos for u in r["campos"]["urs"]}
         for x in lista:
             motivo = motivo_de(x)
             if motivo is not None:
                 descartados[motivo] = descartados.get(motivo, 0) + 1
-                citados = x.get("urs") if clase == "riesgo" and isinstance(x, dict) else None
+                citados = x.get("urs") if isinstance(x, dict) and (clase == "riesgo" or motivo == "exclusion_indebida") else None
                 for u in citados if isinstance(citados, list) else []:
-                    if isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, []):
+                    if (isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, [])
+                            and not (motivo == "exclusion_indebida" and u in con_riesgo_propuesto)):
                         urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
             sin_accion = con_control = False
@@ -465,7 +485,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 con_control = bool(_plano(x["control"]))
                 x = _sin_respaldo(x, paquete)
                 sin_accion = con_control and not _plano(x["control"])
-            item = armar(x, tanda, con_control) if clase == "riesgo" else armar(x, tanda)
+            if clase == "exclusion" and con_riesgo_propuesto & set(x["urs"]):       # ya tiene riesgo: no se excluye ni se vuelve a pedir
+                descartados["exclusion_indebida"] = descartados.get("exclusion_indebida", 0) + 1
+                continue
+            item = armar(x, tanda, con_control, paquete) if clase == "riesgo" else armar(x, tanda)
             if clase == "riesgo":
                 if _unir(riesgos, item, pares):
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
@@ -530,14 +553,23 @@ def _misma_brecha(a: dict, b: dict, pares: dict) -> bool:
     return bool(x | y) and len(x & y) / len(x | y) >= PARECIDO_EN_LA_MISMA_BRECHA
 
 
+def _sumar_citas(destino: dict, item: dict) -> None:
+    """Las citas de los dos: el control del que lo tiene y las fuentes de ambos (hasta ORIGENES_MAX)."""
+    if not destino["campos"].get("control") and item["campos"].get("control"):
+        destino["campos"]["control"] = item["campos"]["control"]
+        destino["campos"]["respaldo_residual"] = item["campos"].get("respaldo_residual", "ninguno")
+    origenes = list(destino.get("origenes") or [])
+    origenes += [o for o in item.get("origenes") or [] if o not in origenes]
+    destino["origenes"] = origenes[:ORIGENES_MAX]
+
+
 def _unir(riesgos: list, item: dict, pares: dict) -> bool:
-    """Fusiona `item` en el primer riesgo de `riesgos` que lo repite y tiene lugar para sus URS. Por brecha, queda la S, P, D y residual mas
-    altos de los dos: unir no baja nada."""
+    """Fusiona `item` en el primer riesgo de `riesgos` que lo repite y tiene lugar para sus URS. Quedan la S, P, D y residual mas altos de los
+    dos (unir no baja nada) y las citas de ambos."""
     for r in riesgos:
-        por_brecha = _misma_brecha(item, r, pares)
-        if (por_brecha or um._parecido(item["texto"], r["texto"])) and _fusionar(r, item["campos"]["urs"], item["campos"]["gap"]):
-            if por_brecha:
-                r["campos"].update({k: max(r["campos"][k], item["campos"][k]) for k in _VALORES})
+        if (_misma_brecha(item, r, pares) or um._parecido(item["texto"], r["texto"])) and _fusionar(r, item["campos"]["urs"], item["campos"]["gap"]):
+            r["campos"].update({k: max(r["campos"][k], item["campos"][k]) for k in _VALORES})
+            _sumar_citas(r, item)
             return True
     return False
 

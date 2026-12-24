@@ -12,7 +12,8 @@ apoyado en la misma funcion cuya falla describe el peligro (`control_circular`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
-abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
+abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
+IRA» sin ser de copia de seguridad ni de infraestructura (`exclusion_indebida`, id URS). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
 Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
 `corregir_item` vuelve a calcular con el paquete del propio proyecto: solo vale lo que el codigo recalcula, nunca una severidad menor ni un
@@ -95,7 +96,7 @@ def _correcto(item: dict, clave: str, paquete: dict):
     """El unico valor que el codigo da por bueno para ese paso, o `_NADA`. Lo usan el validador de los pasos y la propuesta de correccion:
     asi nada se propone que despues no se pueda aplicar, y nada se aplica que el codigo no recalcule."""
     if item.get("clase") != "riesgo":
-        return _NADA
+        return _NADA                                                    # las exclusiones se validan en `corregir_item`
     v = _valores(item)
     if clave == "S":
         piso = pisos.piso_de(item, paquete)
@@ -107,7 +108,8 @@ def _correcto(item: dict, clave: str, paquete: dict):
         citado, mitigacion = _citado(item, paquete), _mit_aceptada(item)
         if residual > inicial:
             return inicial                                              # nunca mayor que el inicial
-        return ctl.recorte(item.get("texto"), _vig(item, "control"), v, citado, mitigacion)[0].get(clave, _NADA)
+        requisitos = ctl.textos_de_urs(alm.campos_vigentes_de(item).get("urs"), paquete)
+        return ctl.recorte(item.get("texto"), _vig(item, "control"), v, citado, mitigacion, requisitos)[0].get(clave, _NADA)
     if clave == "control":
         return "" if _vig(item, "control") and not _citado(item, paquete) else _NADA
     if clave == "mitigacion":
@@ -125,6 +127,10 @@ def corregir_item(fila, clave, valor, paquete) -> bool:
     try:
         if not isinstance(fila, dict) or not isinstance(clave, str):
             return False
+        if fila.get("clase") == "exclusion":          # solo se le pueden sacar requisitos (y queda al menos uno): nunca sumar
+            actuales = (fila.get("campos") or {}).get("urs") or []
+            return (clave == "urs" and isinstance(valor, list) and 0 < len(valor) < len(actuales)
+                    and valor == [u for u in actuales if u in valor])
         esperado = _correcto(fila, clave, paquete)
         if esperado is _NADA:
             return False
@@ -308,7 +314,7 @@ def _indebido(ctx, item, f: dict, v: dict) -> tuple:
             elegidos = _valores(item)
             vistos.update({k: min(v[k], elegidos[k]) for k in ("Pres", "Dres") if _int(elegidos[k])})
     peligro = item.get("texto") if item is not None else _txt(f.get("peligro"))
-    indebido, motivo = ctl.recorte(peligro, escrito, vistos, citado, con_mitigacion)
+    indebido, motivo = ctl.recorte(peligro, escrito, vistos, citado, con_mitigacion, ctl.textos_de_urs(_urs_de_fila(f), _paquete(ctx)))
     if motivo == "control_circular":
         return motivo, indebido
     return "residual_no_corresponde_al_control" if citado or con_mitigacion else "residual_sin_control", indebido
@@ -435,11 +441,36 @@ def _g_exclusion_con_piso(ctx) -> list:
     return out
 
 
+def _g_exclusion_indebida(ctx) -> list:
+    """Una exclusion sobre un requisito que a la vez tiene riesgos, de roles o permisos, o «al IRA» sin ser de copia de seguridad ni de
+    infraestructura. Solo la primera tiene correccion (sacar el requisito de la exclusion, si le queda otro); las demas piden un riesgo que
+    el codigo no puede escribir: la persona lo guarda igual con su decision."""
+    con_riesgo = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
+    por_id = {r["id"]: r for r in _urs_guardado(ctx)["requisitos"]}
+    out = []
+    for _n, urs, motivo in _exclusiones(ctx):
+        for u in urs:
+            r = por_id.get(u)
+            if r is None or not (u in con_riesgo or ctl.exclusion_indebida(motivo, r.get("texto"), r.get("grupo"))):
+                continue
+            out.append(("exclusion_indebida", u))
+            if u not in con_riesgo:
+                continue
+            for i in ctx["items"] or []:
+                propios = (i.get("campos") or {}).get("urs") or []
+                if i.get("clase") == "exclusion" and u in propios:
+                    quedan = [x for x in propios if x not in con_riesgo]
+                    if quedan and corregir_item(i, "urs", quedan, _paquete(ctx)):
+                        _fijar(ctx, "exclusion_indebida", u, "quitar exclusion", [("item", i["id"], "urs", quedan)])
+    return out
+
+
 def calculos(ctx) -> list:
     out = []
     for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_residual, _c_mitigacion, _c_rr):
         out += _por_fila(ctx, fn)
-    for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso):
+    for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso,
+               _g_exclusion_indebida):
         out += _global(ctx, fn)
     return out
 
@@ -464,8 +495,8 @@ def _mostrado(item, paquete, cache: dict) -> str:
     if "tandas" not in cache:
         cache["tandas"] = tr.particionar(paquete)
     partes = []
-    for t in cache["tandas"]:
-        if urs & set(t["items"]):
+    for t in cache["tandas"]:       # y la que lo propuso y las finales: un riesgo suyo puede citar cualquier requisito
+        if urs & set(t["items"]) or t["id"] == item.get("tanda") or tr.es_final(t):
             if t["id"] not in cache:
                 cache[t["id"]] = mod.respaldo_del_mensaje(t, paquete)
             partes.append(cache[t["id"]])
@@ -534,7 +565,7 @@ def _exclusiones(ctx) -> list:
 
 # una brecha de copia de seguridad se evalua en el IRA: una exclusion que lo dice la trata
 _RE_COPIA = re.compile(r"\bcopias? de seguridad\b|\bbackups?\b|\b(?:el|los|del) respaldos?\b|\brespaldos? (?:de (?:los )?(?:datos|registros|archivos)|"
-                       r"de (?:la )?(?:base|informacion)|automatic\w*|periodic\w*|diari\w*|nocturn\w*)")
+                       r"de (?:la )?(?:base|informacion)|automatic\w*|periodic\w*|diari\w*|nocturn\w*|sin funcion|y (?:la )?restauracion)")
 
 
 def _copia_excluida_al_ira(ctx) -> bool:
