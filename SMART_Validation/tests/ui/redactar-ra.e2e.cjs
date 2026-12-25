@@ -58,7 +58,7 @@ const GUION_F = [GUION[0], GUION[1], GUION[2], { riesgos: [...GUION[3].riesgos, 
   { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }],
     controles_omitidos: Array.from({ length: 12 }, (_, i) => ({ fila: 'r02', origen: 'c' + String(i + 1).padStart(2, '0'), cita: CITA_FRS })) },   // solo cuenta la fuente que la trae
   { riesgos: [riesgo(['URS-NF-001'], 'Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 4, 2, 2)], exclusiones: [] },
-  { filas: [{ id: 'r01', efecto: 'detecta', misma_funcion: false, eludible: false, cita: CITA_FRS }] }, coherencia(5, { 0: { inicial_descuenta: 'D', fundamento: FUND_NUEVO } })];
+  { filas: [{ id: 'r01', efecto: 'detecta', misma_funcion: false, eludible: false, cita: CITA_FRS, impide_esta_falla: 'no_aplica', revela_esta_falla: 'si' }] }, coherencia(5, { 0: { inicial_descuenta: 'D', fundamento: FUND_NUEVO } })];
 const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
   'acceso indebido': { S: 4, P: 2, D: 2, Pres: 2, Dres: 2 }, 'historial': { S: 3, P: 3, D: 2, Pres: 3, Dres: 2 }, 'datos desactualizados': { S: 2, P: 2, D: 3, Pres: 2, Dres: 3 } };
 // Lo que la persona confirma en cada riesgo (reconocido por una parte de su peligro).
