@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from test_lector_rutas import auditoria, pedir, sql  # noqa: E402
-from test_redactor_ra_rutas import (CONSOLIDACION_SIN_NADA, _riesgo, aceptar_todo, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
+from test_redactor_ra_rutas import (CONSOLIDACION_SIN_NADA, _riesgo, aceptar_todo, coherencia_sin_nada, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
                                     huella_de_gasto, listo, n_trabajos, propuesta, rr)
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
@@ -31,7 +31,7 @@ def guion_completo():
             {"riesgos": [_riesgo(["URS-003"], PELIGRO_3, S=4)], "exclusiones": []},
             {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
             {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []},
-            CONSOLIDACION_SIN_NADA]
+            CONSOLIDACION_SIN_NADA, coherencia_sin_nada(4)]
 
 
 @pytest.fixture(scope="module")
@@ -193,8 +193,9 @@ def test_si_la_fuente_del_control_cambia_antes_de_guardar_no_se_guarda(srv):
 
 def guion_consolida():
     g = guion_completo()
-    g[-1] = {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}],
+    g[-2] = {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}],
              "duplicados": [{"filas": ["r01", "r99"]}]}
+    g.insert(-1, {"_error": "limite"})        # el pedido dirigido del requisito senalado falla: la exclusion queda como estaba
     return g
 
 
@@ -220,7 +221,9 @@ def test_la_exclusion_senalada_se_ve_en_la_revision_y_frena_hasta_guardar_igual(
 
 
 def guion_sin_consolidar():
-    return guion_completo()[:-1]        # la lectura del final falla: no hay respuesta
+    g = guion_completo()
+    g[-2] = {"_error": "limite"}        # la lectura del documento entero falla; la de coherencia se hace igual
+    return g
 
 
 @pytest.fixture(scope="module")
@@ -257,7 +260,7 @@ def guion_rehecho():
             {"riesgos": [consulta, _riesgo(["URS-NF-002"], PELIGRO_INFRA)], "exclusiones": []},
             {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}], "controles_omitidos": omitidos},
             {"riesgos": [_riesgo(["URS-NF-001"], PELIGRO_NUEVO, S=4)], "exclusiones": []},
-            {"filas": [{"id": "r01", "efecto": "detecta", "misma_funcion": False, "eludible": False, "cita": CITA_FRS}]}]
+            {"filas": [{"id": "r01", "efecto": "detecta", "misma_funcion": False, "eludible": False, "cita": CITA_FRS}]}, coherencia_sin_nada(5)]
 
 
 @pytest.fixture(scope="module")

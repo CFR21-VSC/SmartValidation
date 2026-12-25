@@ -36,7 +36,7 @@ def _voto(efecto="impide", eludible=False, cita=CITA, misma=False):
 
 def _mundo(tmp_path, guion, *, tandas=None, p=None, techo=20.0, antes=None):
     p = p or _p()
-    perfil = dataclasses.replace(pra.PERFIL, repesca=None, repesca_informada=None, rondas_repesca=0, marcadores=None)
+    perfil = dataclasses.replace(pra.PERFIL, coherencia=None, repesca=None, repesca_informada=None, rondas_repesca=0, marcadores=None)
     tandas = tandas or [salida([riesgo(urs=["URS-001"])], [_excl_de(["URS-002"])])]
     m = Mundo(str(tmp_path / "ra.db"), tandas + guion, perfiles_de=lambda t: perfil)
     m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": p}

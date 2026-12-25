@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
-from . import config, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
+from . import config, redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
@@ -46,7 +46,7 @@ _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
-_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion"))        # un RA guardado antes no las trae
+_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion", "redactado", "coherencia", "fundamento_previo"))        # un RA guardado antes no las trae
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
 _RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
 # Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
@@ -95,11 +95,11 @@ def texto_sistema_calificado() -> str:
 
 
 def huella_instrucciones() -> str:
-    return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema())
+    return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema() + coh.texto_sistema())
 
 
 _ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_rehacer.py", "redactor_ra_textos.py",
-                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
+                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_coherencia.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
 def _codigo_del_ra() -> str:
@@ -245,9 +245,12 @@ def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
     lotes = math.ceil(len(tandas) * config.RA_RESIDUAL_FILAS_POR_TANDA / config.RA_RESIDUAL_LOTE)
     # y la consolidacion del final (una llamada)
     f = lector_lecturas.costos(cons.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_CONSOLIDAR_CARACTERES)
-    estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"] + f["estimado_usd"], 4)
+    # y la lectura de coherencia, fila por fila en lotes, antes de dejar el trabajo listo
+    h = lector_lecturas.costos(coh.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_COHERENCIA_CARACTERES)
+    partes = math.ceil(len(tandas) * config.RA_COHERENCIA_FILAS_POR_TANDA / config.RA_COHERENCIA_LOTE)
+    estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"] + f["estimado_usd"] + partes * h["estimado_usd"], 4)
     rehacer = base["techo_usd"] / max(1, len(tandas)) * config.RA_REHACER_TANDAS + c["techo_usd"] * config.RA_REHACER_LOTES
-    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"] + f["techo_usd"] + rehacer)
+    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"] + f["techo_usd"] + rehacer + partes * h["techo_usd"])
     return {**base, "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": techo if saldo_usd is None else round(min(techo, saldo_usd), 4)}
 
 
@@ -491,6 +494,13 @@ def origenes_heredados(item: dict, paquete: dict) -> dict:
         return {"refs": [], "piezas": [], "documentos": []}
 
 
+def _huella_de_lo_redactado(r: dict) -> str:
+    """La huella de la fila tal como la escribio el modelo, antes de que el servidor le cambie algo."""
+    control = _plano(r["control"])
+    campos = {**{k + "_propuesta": r[k] for k in _ESCALAS}, "control": control, "origen_peligro": _sin_repetir(r["origen_peligro"])}
+    return ctl.huella_redaccion(campos, r["origenes"] if control else [])
+
+
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
     """{"forma_ok", "items", "documento": {}, "descartados": {motivo: n}, "urs_descartados": {URS de la tanda: [motivos]}}. Un item
     descartado cuenta un solo motivo (el primero que falla).
@@ -526,6 +536,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                         urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
             sin_accion = con_control = False
+            original = x
             if clase == "riesgo" and not x["contradiccion"] and infra.solo_infraestructura(x["peligro"], paquete):
                 descartados["infraestructura_al_ira"] = descartados.get("infraestructura_al_ira", 0) + 1
                 al_ira.append({"urs": list(x["urs"]), "texto": _plano(x["peligro"])})
@@ -539,6 +550,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 continue
             item = armar(x, tanda, con_control, paquete) if clase == "riesgo" else armar(x, tanda)
             if clase == "riesgo":
+                item["campos"]["redactado"] = _huella_de_lo_redactado(original)
                 if _unir(riesgos, item, pares) is not None:
                     descartados["duplicado"] = descartados.get("duplicado", 0) + 1       # sus URS pasan al riesgo que se queda
                     continue
@@ -740,6 +752,11 @@ def campos_ok(c) -> bool:
     avisos = c.get("consolidacion", [])      # lo que anoto la consolidacion: codigos cerrados y, a lo sumo, la fuente y su cita
     if not isinstance(avisos, list) or not all(isinstance(a, dict) and a.get("c") in cons.AVISOS and set(a) <= {"c", "n", "m", "fuente", "cita", "origen", "leido"}
                                                for a in avisos):
+        return False
+    coherencia = c.get("coherencia", [])
+    if (not isinstance(coherencia, list) or not all(isinstance(a, dict) and a.get("c") in ctl.AVISOS_COHERENCIA and set(a) <= {"c", "D", "Dres", "urs"}
+                                                    for a in coherencia)
+            or not all(isinstance(c.get(k, ""), str) for k in ("redactado", "fundamento_previo"))):
         return False
     if set(c) - {"consolidacion"} == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)

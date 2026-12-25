@@ -181,9 +181,11 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         hallados, correcciones = av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=items,
                                               ids=armado["ids"], documentos=documentos, confirmaciones=t.get("confirmaciones") or {},
                                               verificado=bool((t.get("versiones") or {}).get("verificador")))
-        if perfil.consolidacion is not None:       # lo que dejo (o no pudo hacer) la lectura del documento entero
-            ya = {(h["codigo"], h["donde"]) for h in hallados}
-            hallados = list(hallados) + [{"codigo": c, "donde": d} for c, d in perfil.consolidacion.hallazgos(t, items) if (c, d) not in ya]
+        # lo que dejaron (o no pudieron hacer) las lecturas del final: el documento entero y la coherencia de cada fila
+        for lectura in (perfil.consolidacion, perfil.coherencia):
+            if lectura is not None:
+                ya = {(h["codigo"], h["donde"]) for h in hallados}
+                hallados = list(hallados) + [{"codigo": c, "donde": d} for c, d in lectura.hallazgos(t, items) if (c, d) not in ya]
         return hallados, correcciones
 
     def conteo(hs):

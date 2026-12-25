@@ -266,7 +266,7 @@ def test_una_contradiccion_entre_la_ficha_y_otra_fuente_se_acepta_con_sus_dos_la
 # ── en el trabajo ───────────────────────────────────────────────────────────
 
 def _mundo(tmp_path, guion, techo=5.0):
-    perfil = dataclasses.replace(pra.PERFIL, residual=None, repesca=None, repesca_informada=None, rondas_repesca=0, marcadores=None)
+    perfil = dataclasses.replace(pra.PERFIL, residual=None, repesca=None, repesca_informada=None, rondas_repesca=0, marcadores=None, coherencia=None)
     plan = ta.particionar(_p())[:1]
     r1, r2 = riesgo(urs=["URS-001"]), riesgo(peligro="El mismo resultado queda anulado sin rastro y nadie puede saber cual era", urs=["URS-001"])
     m = Mundo(str(tmp_path / "ra.db"), [salida([r1, r2])] + guion, perfiles_de=lambda t: perfil)

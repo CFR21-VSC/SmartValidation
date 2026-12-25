@@ -284,13 +284,17 @@ def resumen(t: dict) -> dict:
     prog = [{"tanda": p.get("tanda"), "resultado": p.get("resultado"), "requisitos": p.get("requisitos", 0),
              "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
              "sin_aceptados": bool(p.get("sin_aceptados"))}
-            for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL", "CONSOLIDA")]      # VERIF en `verificacion`; RESIDUAL, en cada fila; CONSOLIDA, aparte
+            for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL", "CONSOLIDA", "COHERENCIA")]      # VERIF en `verificacion`; RESIDUAL, en cada fila; las dos ultimas, aparte
     sin_rehacer: dict = {}
     for motivos in descartes_pendientes(t["progreso"], t.get("plan") or []).values():
         for m in motivos:
             sin_rehacer[m] = sin_rehacer.get(m, 0) + 1          # conteo de requisitos por codigo
     consolidacion = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "CONSOLIDA"), None)
+    coherencia = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "COHERENCIA"), None)
+    if coherencia:          # sin los ids de fila: la pantalla solo muestra el resultado y los conteos
+        coherencia = {k: v for k, v in coherencia.items() if k != "leidas"}
     return {**({"riesgos_sin_rehacer": sin_rehacer} if sin_rehacer else {}),
+            **({"coherencia": coherencia} if coherencia else {}),
             **({"consolidacion": consolidacion} if consolidacion else {}),
             "id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
             "cancelando": bool(t["cancelar"]) and t["estado"] == "en_curso",

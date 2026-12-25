@@ -74,7 +74,7 @@ def test_riesgo_valido_pasa():
     it = v["items"][0]
     assert it["clase"] == "riesgo" and it["tanda"] == T_ACC["id"] and it["texto"].startswith("Una cuenta")
     assert it["campos"]["urs"] == ["URS-003"] and it["campos"]["S_propuesta"] == 4 and it["campos"]["Dres_propuesta"] == 2
-    assert set(it["campos"]) == {"urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
+    assert set(it["campos"]) == {"redactado", "urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                  "respaldo_residual", "fundamento", "gap", "fc", "origen_peligro", "contradiccion"}
 
 

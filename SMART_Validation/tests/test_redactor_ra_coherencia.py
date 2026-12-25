@@ -1,0 +1,307 @@
+"""Redactor del RA: coherencia de cada fila con su estado final. El servidor marca las filas que cambiaron despues de redactadas y, antes de dejar
+el trabajo listo, el modelo las lee y devuelve solo valores cerrados y un fundamento acotado; que se aplica lo decide el servidor. Falla cerrada.
+Datos inventados (LIMS Prueba), proveedor simulado."""
+import dataclasses
+import json
+
+import pytest
+
+from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_coherencia as coh, redactor_ra_control as ctl
+from agentes import redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes.proveedor import ProveedorSimulado
+from test_redactor_base_trabajo import Mundo
+from test_redactor_ra_consolidar import TEXTO_A, _campos, _excl, _fila, _p
+from test_redactor_ra_modelo import T_ACC, riesgo, salida, ver
+
+MODELO = "claude-sonnet-5-5"
+MARCA = "ZZMARCA"
+NUEVO = "Nada lo impide ni lo revela hasta que el dato se vuelve a usar en el laboratorio"
+CONTROL = "El sistema bloquea la cuenta tras 5 intentos fallidos"
+
+
+def _voto(ident="r01", **kw):
+    return {"id": ident, "inicial_descuenta": "ninguno", "requisitos_ajenos": [], "fundamento": "", **kw}
+
+
+def _aplicar(filas, *votos, p=None):
+    p = p or _p()
+    lote = coh.armar_lote([f for f in filas if f["clase"] == "riesgo"], p)
+    veredictos = coh.validar(lote, {"filas": list(votos)})
+    assert veredictos is not None
+    return coh.aplicar(filas, lote, veredictos, p)
+
+
+def _codigos(campos):
+    return [a["c"] for a in campos.get("coherencia") or []]
+
+
+def _con_control(**kw):
+    base = dict(control="El sistema avisa cuando un pedido queda repetido", origenes=[{"tipo": "frs", "ref": "FRS-001"}], P_propuesta=3,
+                D_propuesta=2, Pres_propuesta=3, Dres_propuesta=1)
+    base.update(kw)
+    origenes = base.pop("origenes")
+    return _fila("f1", origenes=origenes, **base)
+
+
+# ── la marca de fila cambiada (sin modelo) ──────────────────────────────────
+
+def test_una_fila_que_el_servidor_no_toco_no_queda_marcada():
+    (item,) = ver([riesgo()])["items"]
+    assert item["campos"]["redactado"] and mod.campos_ok(item["campos"])
+    assert coh.marcada(item, _p()) is False
+
+
+@pytest.mark.parametrize("cambio", [{"S_propuesta": 5}, {"D_propuesta": 3}, {"Dres_propuesta": 1}, {"control": CONTROL},
+                                    {"origen_peligro": [{"tipo": "urs", "ref": "URS-001"}]}])
+def test_una_fila_cambiada_despues_de_redactada_queda_marcada(cambio):
+    (item,) = ver([riesgo()])["items"]
+    item["campos"].update(cambio)
+    assert coh.marcada(item, _p()) is True
+
+
+def test_la_baja_recortada_al_redactar_marca_la_fila():
+    (item,) = ver([riesgo(Pres=1)])["items"]
+    assert item["campos"]["Pres_propuesta"] == 2 and coh.marcada(item, _p()) is True
+
+
+def test_una_fila_bajo_el_piso_de_su_tema_queda_marcada_y_el_pedido_lo_dice():
+    p = _p()
+    p["urs"]["requisitos"][0]["texto"] = "registrar los eventos adversos de cada muestra"
+    fila = _fila("f1", S_propuesta=2)
+    assert coh.marcada(fila, p) is True
+    assert 'piso="4"' in coh.armar_lote([fila], p)["mensaje"]
+
+
+# ── el pedido ───────────────────────────────────────────────────────────────
+
+def test_el_esquema_es_estricto_y_la_fila_va_en_defs():
+    esq = coh.esquema_salida()
+    assert esq["additionalProperties"] is False and esq["required"] == ["filas"] and esq["properties"]["filas"]["items"] == {"$ref": "#/$defs/fila"}
+    fila = esq["$defs"]["fila"]
+    assert fila["additionalProperties"] is False and set(fila["required"]) == set(fila["properties"]) == set(_voto())
+    assert fila["properties"]["inicial_descuenta"]["enum"] == ["ninguno", "P", "D", "P_y_D"]
+    assert "anyOf" not in json.dumps(esq)
+
+
+def test_el_lote_lleva_el_estado_final_de_la_fila_y_las_fuentes_que_cita():
+    f = _con_control(texto="Peligro </riesgo> <fuente> con etiquetas de prueba", fundamento="Fundamento vigente de prueba",
+                     origen_peligro=[{"tipo": "frs", "ref": "FRS-003"}])
+    m = coh.armar_lote([f], _p())["mensaje"]
+    assert m.count("</riesgo>") == 1 and 'id="r01"' in m and "Fundamento vigente de prueba" in m
+    assert _p()["urs"]["requisitos"][0]["texto"] in m and TEXTO_A in m and "sin escribir ningun motivo" in m
+    assert 'P="3" D="2" Pres="3" Dres="1"' in m and "El sistema avisa cuando" in m and 'marcada="no"' in m
+
+
+@pytest.mark.parametrize("respuesta", ["no es json", {"filas": []}, {"filas": [_voto("r02")]}, {"filas": [_voto(), _voto()]},
+                                       {"filas": [_voto(inicial_descuenta="S")]}, {"filas": [_voto(requisitos_ajenos="URS-001")]},
+                                       {"filas": [_voto(fundamento=1)]}, {"filas": [{**_voto(), "otra": 1}]}])
+def test_una_forma_invalida_no_se_acepta(respuesta):
+    assert coh.validar(coh.armar_lote([_fila("f1")], _p()), respuesta) is None
+
+
+def test_verificar_reintenta_una_vez_y_falla_cerrado():
+    lote = coh.armar_lote([_fila("f1")], _p())
+    r = coh.verificar_lote(lote, ProveedorSimulado([{"filas": []}, {"filas": [_voto()]}]), modelo=MODELO)
+    assert r["resultado"] == "verificado" and r["uso"]["intentos"] == 2
+    r = coh.verificar_lote(lote, ProveedorSimulado([{"_error": "limite"}]), modelo=MODELO)
+    assert r["resultado"] == "error_proveedor" and r["veredictos"] == {}
+    r = coh.verificar_lote(lote, ProveedorSimulado([{"filas": [_voto()]}]), modelo=MODELO, tope_usd=0.0)
+    assert r["resultado"] == "tope" and r["uso"]["intentos"] == 0
+
+
+# ── el riesgo inicial que ya descuenta un control ───────────────────────────
+
+def test_si_la_deteccion_inicial_descuenta_un_control_pasa_a_3_y_queda_registrado():
+    r = _aplicar([_fila("f1")], _voto(inicial_descuenta="D", fundamento=NUEVO))
+    c = r["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"], c["P_propuesta"]) == (3, 3, 2)
+    assert {"c": "inicial_d_corregido", "D": 2, "Dres": 2} in c["coherencia"] and r["informe"]["corregidos"] == 1
+    assert c["fundamento"] == NUEVO and mod.campos_ok(c)
+
+
+def test_la_baja_residual_que_el_control_leido_sostiene_se_conserva():
+    r = _aplicar([_con_control()], _voto(inicial_descuenta="D", fundamento="El sistema avisa en el momento en que el pedido queda repetido"))
+    c = r["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 1)
+
+
+def test_si_solo_la_probabilidad_descuenta_un_control_se_avisa_sin_cambiar_el_valor():
+    r = _aplicar([_fila("f1")], _voto(inicial_descuenta="P"))
+    c = r["campos"]["f1"]
+    assert (c["P_propuesta"], c["D_propuesta"]) == (2, 2) and _codigos(c) == ["inicial_p_descontado"] and r["informe"]["corregidos"] == 0
+    r = _aplicar([_fila("f1")], _voto(inicial_descuenta="P_y_D", fundamento=NUEVO))
+    assert _codigos(r["campos"]["f1"])[:2] == ["inicial_d_corregido", "inicial_p_descontado"]
+
+
+def test_sin_fundamento_nuevo_tras_corregir_el_valor_queda_el_aviso():
+    c = _aplicar([_fila("f1")], _voto(inicial_descuenta="D"))["campos"]["f1"]
+    assert _codigos(c) == ["inicial_d_corregido", "fundamento_desactualizado"]
+
+
+# ── requisitos ajenos ───────────────────────────────────────────────────────
+
+def test_un_requisito_ajeno_se_quita_si_la_fila_conserva_otro_y_el_quitado_sigue_cubierto():
+    fila = _fila("f1", urs=("URS-001", "URS-002"), origen_peligro=[{"tipo": "urs", "ref": "URS-001"}, {"tipo": "urs", "ref": "URS-002"}])
+    r = _aplicar([fila, _excl("e1", urs="URS-002")], _voto(requisitos_ajenos=["URS-002"]))
+    c = r["campos"]["f1"]
+    assert c["urs"] == ["URS-001"] and c["origen_peligro"] == [{"tipo": "urs", "ref": "URS-001"}]
+    assert {"c": "requisito_quitado", "urs": "URS-002"} in c["coherencia"] and mod.campos_ok(c)
+
+
+@pytest.mark.parametrize("urs, otras, ajenos", [(("URS-001", "URS-002"), [], ["URS-002"]),             # nadie mas lo cubre
+                                                (("URS-002",), [_excl("e1", urs="URS-002")], ["URS-002"])])     # se quedaria sin requisitos
+def test_si_no_se_puede_quitar_el_requisito_queda_un_aviso(urs, otras, ajenos):
+    r = _aplicar([_fila("f1", urs=urs)] + otras, _voto(requisitos_ajenos=ajenos))
+    c = r["campos"]["f1"]
+    assert c["urs"] == list(urs) and c["coherencia"] == [{"c": "requisito_ajeno", "urs": "URS-002"}]
+
+
+def test_dos_filas_no_dejan_un_requisito_sin_nadie():
+    a, b = _fila("f1", urs=("URS-001", "URS-002")), _fila("f2", urs=("URS-003", "URS-002"))
+    r = _aplicar([a, b], _voto("r01", requisitos_ajenos=["URS-002"]), _voto("r02", requisitos_ajenos=["URS-002"]))
+    assert r["campos"]["f1"]["urs"] == ["URS-001"] and r["campos"]["f2"]["urs"] == ["URS-003", "URS-002"]
+
+
+def test_un_requisito_que_la_fila_no_tiene_se_ignora():
+    assert _aplicar([_fila("f1")], _voto(requisitos_ajenos=["URS-099"]))["campos"] == {}
+
+
+# ── el fundamento ───────────────────────────────────────────────────────────
+
+def test_un_fundamento_valido_reemplaza_al_anterior_y_se_conserva_el_anterior():
+    r = _aplicar([_fila("f1")], _voto(fundamento=NUEVO))
+    c = r["campos"]["f1"]
+    assert c["fundamento"] == NUEVO and c["fundamento_previo"] == "Fundamento de prueba del riesgo"
+    assert _codigos(c) == ["fundamento_reescrito"] and r["informe"]["reescritos"] == 1 and mod.campos_ok(c)
+
+
+@pytest.mark.parametrize("texto", ["corto", "x" * 301, "Se apoya en el requisito URS-001 para sostener la severidad del caso",
+                                   "Lo pide la norma 21 CFR Part 11 para este tipo de registro del laboratorio",
+                                   "Ocurre en 987 cargas de cada jornada del laboratorio de prueba",
+                                   "El responsable lo revisa despues y detecta el error antes de usarlo"])
+def test_un_fundamento_que_no_valida_deja_el_anterior_con_aviso(texto):
+    c = _aplicar([_fila("f1")], _voto(fundamento=texto))["campos"]["f1"]
+    assert c["fundamento"] == "Fundamento de prueba del riesgo" and _codigos(c) == ["fundamento_desactualizado"]
+
+
+@pytest.mark.parametrize("texto", ["Nada lo impide ni lo revela hasta que el dato se vuelve a usar",
+                                   "Ningun control lo detecta y el dato se carga en cada operacion",
+                                   "Si el bloqueo falla, la cuenta queda abierta para cualquier persona"])
+def test_una_fila_sin_control_puede_negar_controles_o_nombrar_la_funcion_que_falla(texto):
+    assert not coh.contradice_controles(texto, peligro="El bloqueo de la cuenta no actua", control="", fuentes="",
+                                        valores={"P": 2, "D": 3, "Pres": 2, "Dres": 3})
+
+
+@pytest.mark.parametrize("texto", ["Ningun control lo detecta despues de la carga", "No hay control sobre este paso del proceso",
+                                   "La conciliacion diaria lo detecta al cierre de la jornada", "Nada lo revela hasta el final"])
+def test_una_fila_con_control_no_puede_negarlo_ni_afirmar_otro(texto):
+    assert coh.contradice_controles(texto, peligro="El pedido queda repetido", control="El sistema avisa cuando un pedido queda repetido",
+                                    fuentes="", valores={"P": 3, "D": 3, "Pres": 3, "Dres": 1})
+
+
+def test_un_control_solo_preventivo_admite_decir_que_nada_lo_detecta():
+    kw = dict(peligro="El pedido queda repetido", control="El sistema impide cargar dos veces un pedido", fuentes="",
+              valores={"P": 3, "D": 3, "Pres": 1, "Dres": 3})
+    assert not coh.contradice_controles("El bloqueo lo vuelve poco probable, pero nada lo revela despues", **kw)
+    assert coh.contradice_controles("Nada lo impide durante la carga de cada pedido", **kw)
+
+
+def test_las_filas_ya_decididas_no_se_tocan():
+    fila = _fila("f1", estado="aceptado")
+    assert _aplicar([fila], _voto(inicial_descuenta="D", fundamento=NUEVO))["campos"] == {}
+
+
+# ── el guardado ─────────────────────────────────────────────────────────────
+
+def test_sin_la_lectura_hay_un_hallazgo_visible():
+    assert coh.hallazgos({"progreso": []}, []) == [("coherencia_no_realizada", "0")]
+    assert coh.hallazgos({"progreso": [{"tanda": "COHERENCIA", "resultado": "no_realizada"}]}, []) == [("coherencia_no_realizada", "0")]
+    assert coh.hallazgos({"progreso": [{"tanda": "COHERENCIA", "resultado": "leida"}]}, []) == []
+    assert pra.PERFIL.coherencia is coh
+
+
+# ── en el trabajo ───────────────────────────────────────────────────────────
+
+def _mundo(tmp_path, guion, techo=5.0):
+    perfil = dataclasses.replace(pra.PERFIL, residual=None, consolidacion=None, rehacer=None, repesca=None, repesca_informada=None,
+                                 rondas_repesca=0, marcadores=None)
+    plan = ta.particionar(_p())[:1]
+    r1 = riesgo(urs=["URS-001"], peligro="Un resultado se anula sin dejar motivo y se pierde el dato original")
+    m = Mundo(str(tmp_path / "ra.db"), [salida([r1])] + guion, perfiles_de=lambda t: perfil)
+    m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": _p()}
+    m.crear(tipo="RA", plan=plan, techo=techo)
+    m.db.execute("UPDATE redactor_trabajos SET huella_fuentes = ? WHERE id = ?", (fu.huella_paquete(_p()), m.tid))
+    return m
+
+
+def _correr(m):
+    return m.t.ejecutar(alm.tomar_siguiente(m.db, m.t._duenio))
+
+
+def _entrada(m):
+    return next((p for p in alm.obtener(m.db, "P1", m.tid)["progreso"] if p["tanda"] == "COHERENCIA"), None)
+
+
+def test_el_trabajo_lee_la_coherencia_antes_de_quedar_listo_con_costo_reserva_y_bitacora(tmp_path):
+    m = _mundo(tmp_path, [{"filas": [_voto(inicial_descuenta="D", fundamento=NUEVO)]}])
+    assert _correr(m) == "listo" and m.prov.llamadas == 2
+    e = _entrada(m)
+    assert e["resultado"] == "leida" and (e["reescritos"], e["corregidos"], e["filas"]) == (1, 1, 1) and e["costo_usd"] >= 0
+    (fila,) = alm.filas_de(m.db, m.tid)
+    assert fila["campos"]["D_propuesta"] == 3 and fila["campos"]["fundamento"] == NUEVO
+    assert "H1" in [r["clave"].split(":")[1] for r in m.con.execute("SELECT clave FROM redactor_reservas").fetchall()]
+    assert m.con.execute("SELECT COUNT(*) AS n FROM agent_runs WHERE agente = 'redactor_ra_coherencia'").fetchone()["n"] == 1
+    assert coh.hallazgos(alm.obtener(m.db, "P1", m.tid), []) == []
+
+
+@pytest.mark.parametrize("guion, causa", [([{"_error": "limite"}], "limite"), ([{"x": 1}, {"x": 1}], "contrato")])
+def test_si_la_lectura_falla_el_trabajo_queda_listo_y_lo_dice(tmp_path, guion, causa):
+    m = _mundo(tmp_path, guion)
+    assert _correr(m) == "listo"
+    e = _entrada(m)
+    assert e["resultado"] == "no_realizada" and e["causa"] == causa
+    assert coh.hallazgos(alm.obtener(m.db, "P1", m.tid), []) == [("coherencia_no_realizada", "0")]
+
+
+def test_sin_lugar_en_el_maximo_confirmado_no_se_llama(tmp_path, monkeypatch):
+    from agentes import lector_lecturas
+    original = lector_lecturas.techo_usd
+    monkeypatch.setattr(lector_lecturas, "techo_usd", lambda agente, *a: 99.0 if agente == coh.AGENTE else original(agente, *a))
+    m = _mundo(tmp_path, [{"filas": [_voto()]}])
+    assert _correr(m) == "listo" and m.prov.llamadas == 1 and _entrada(m)["causa"] == "maximo"
+
+
+def test_al_reanudar_no_se_vuelve_a_leer(tmp_path):
+    m = _mundo(tmp_path, [{"filas": [_voto()]}, {"filas": [_voto()]}])
+    assert _correr(m) == "listo" and m.prov.llamadas == 2
+    m.db.execute("UPDATE redactor_trabajos SET estado = 'en_cola' WHERE id = ?", (m.tid,))
+    assert _correr(m) == "listo" and m.prov.llamadas == 2
+
+
+def test_ni_la_auditoria_ni_la_bitacora_ni_la_consola_llevan_texto(tmp_path, capsys):
+    m = _mundo(tmp_path, [{"filas": [_voto(fundamento=MARCA + " " + NUEVO)]}])
+    _correr(m)
+    registrado = json.dumps([dict(r) for r in m.con.execute("SELECT * FROM agent_runs").fetchall()], default=str)
+    assert MARCA not in registrado and MARCA not in json.dumps(m.eventos)
+    salida_ = capsys.readouterr()
+    assert MARCA not in salida_.out + salida_.err
+
+
+def test_el_estimado_y_el_maximo_cuentan_la_lectura():
+    p = _p()
+    tandas = ta.particionar(p)
+    con = mod.estimar(p, tandas)
+    lotes = config.RA_COHERENCIA_FILAS_POR_TANDA * len(tandas) / config.RA_COHERENCIA_LOTE
+    assert lotes > 0 and config.MODELOS and con["techo_usd"] >= __import__("math").ceil(lotes) * __import__("agentes.lector_lecturas", fromlist=["x"]).costos(
+        coh.AGENTE, config.modelo_de(mod.AGENTE), config.RA_COHERENCIA_CARACTERES)["techo_usd"]
+
+
+def test_las_huellas_del_ra_cubren_la_coherencia():
+    assert "redactor_ra_coherencia.py" in mod._ARCHIVOS_DEL_RA
+    antes = mod.huella_instrucciones()
+    original = coh.texto_sistema
+    coh.texto_sistema = lambda: original() + " otra"
+    try:
+        assert mod.huella_instrucciones() != antes
+    finally:
+        coh.texto_sistema = original

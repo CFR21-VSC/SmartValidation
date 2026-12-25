@@ -6,6 +6,8 @@ descritos en una fuente. Una lista de roles o permisos sin la accion que el sist
 esas fuentes (los URS que traza, los FRS que los trazan y los origenes vivos): ni «el sistema impide/bloquea/restringe» ni una sigla, numero o
 dato entre marcas que ninguna de ellas traiga. Funciones puras; ninguna devuelve ni copia texto.
 """
+import hashlib
+import json
 import re
 
 from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, redactor_urs_modelo as um
@@ -14,6 +16,19 @@ from . import redactor_ra_tandas as tr
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "frs")
 TIPOS_CITA = TIPOS_ORIGEN + ("urs", "gap")        # las del peligro: ademas el propio requisito y una brecha o punto abierto
 CITAS_MAX, CITAS_FILA_MAX = 3, 6                  # lo que devuelve el modelo por riesgo y el tope de la union al fusionar
+
+
+# lo que la lectura de coherencia puede anotar en una fila (codigos cerrados)
+AVISOS_COHERENCIA = ("inicial_d_corregido", "inicial_p_descontado", "requisito_quitado", "requisito_ajeno", "fundamento_reescrito",
+                     "fundamento_desactualizado")
+
+
+def huella_redaccion(campos: dict, origenes) -> str:
+    """Lo que el fundamento de una fila da por cierto: S, P, D, residual, control y fuentes. Sirve para saber si cambio despues de redactada."""
+    pares = lambda lista: sorted([str(o.get("tipo")), str(o.get("ref"))] for o in lista or [])       # noqa: E731
+    base = [[campos.get(k + "_propuesta") for k in ("S", "P", "D", "Pres", "Dres")], campos.get("control") or "", pares(origenes),
+            pares(campos.get("origen_peligro"))]
+    return hashlib.sha256(json.dumps(base, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
 # sobre el texto normalizado (sin acentos, en minuscula): una accion del sistema, y las palabras de una enumeracion de roles o permisos

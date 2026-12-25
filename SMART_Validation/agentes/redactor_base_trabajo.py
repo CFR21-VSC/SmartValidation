@@ -463,6 +463,14 @@ class Trabajador:
             if info["cancelado"]:
                 final = "cancelado"
 
+        if final is None and perfil.coherencia is not None and not perfil.coherencia.hecha(progreso):
+            # Ultima lectura: cada fila en su estado final. Si no se hace, el guardado lo muestra como hallazgo.
+            gastado, info = self._leer_coherencia(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
+            if info["perdido"]:
+                return "perdido"
+            if info["cancelado"]:
+                final = "cancelado"
+
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
             # los items `sin_verificar` con su causa; no degradan el trabajo (continuar volveria a pagar redaccion).
@@ -966,6 +974,92 @@ class Trabajador:
             self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: controles senalados leidos: "
                       + ", ".join(f"{k} {v}" for k, v in sorted(resultados.items())) + ".")
         return gastado, info
+
+    # ── coherencia de cada fila con su estado final ───────────────────────
+    def _leer_coherencia(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+        """Lee por lotes las filas todavia no leidas (clave `<trabajo>:H<n>:<k>`) y aplica lo que el perfil decida. La entrada nace
+        `no_realizada` y solo pasa a `leida` si se leyo todo: cualquier freno o falla queda a la vista. Devuelve (gastado, info: perdido,
+        cancelado). Nunca imprime ni audita texto."""
+        tid, modelo = trabajo["id"], trabajo["modelo"]
+        coh, info = perfil.coherencia, {"perdido": False, "cancelado": False}
+        pendientes = coh.pendientes(alm.filas_de(self._get_db(), tid), progreso)
+        entrada = {"tanda": coh.PASO, "resultado": "no_realizada", "lotes": 0, "costo_usd": 0.0, "filas": len(pendientes), "leidas": [],
+                   "reescritos": 0, "corregidos": 0, "avisos": {}, "causa": None}
+        progreso.append(entrada)
+
+        def guardar() -> bool:
+            return alm.guardar_avance(self._get_db(), tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso,
+                                      descartados=descartados, duenio=self._duenio)
+        for n, desde in enumerate(range(0, len(pendientes), config.RA_COHERENCIA_LOTE), 1):
+            paquete = self._paquete_vigente(trabajo)
+            if paquete is None:
+                entrada["causa"] = "fuentes_cambiaron"
+                break
+            pedazo = pendientes[desde:desde + config.RA_COHERENCIA_LOTE]
+            lote = coh.armar_lote(pedazo, paquete)
+            reserva = lector_lecturas.techo_usd(coh.AGENTE, modelo, len(lote["mensaje"]))
+            causa, res, costo = self._llamada_reservada(
+                trabajo, perfil, gastado, techo, f"H{n}", reserva,
+                lambda envolver: coh.verificar_lote(lote, envolver(prov), modelo=modelo, tope_usd=reserva),
+                lambda db, r, c: self._registrar_coherencia(db, trabajo, coh, lote, r, c))
+            if causa is not None:
+                info.update(perdido=causa == "perdido", cancelado=causa == "cancelado")
+                entrada["causa"] = causa
+                break
+            gastado = round(gastado + costo, 6)
+            entrada["costo_usd"] = round(entrada["costo_usd"] + costo, 6)
+            entrada["lotes"] = n
+            if res["resultado"] != "verificado":
+                entrada["causa"] = (res.get("error") or {}).get("codigo") or "otro"
+                break
+            db = self._get_db()
+            hecho = coh.aplicar(alm.filas_de(db, tid), lote, res["veredictos"], paquete, trabajo["plan"])
+            escritas = [fid for fid, campos in hecho["campos"].items() if alm.actualizar_campos(db, tid, fid, campos, self._duenio)]
+            if len(escritas) != len(hecho["campos"]):
+                info["perdido"] = True
+                break
+            entrada["leidas"] += [f["id"] for f in pedazo]
+            for clave in ("reescritos", "corregidos"):
+                entrada[clave] += hecho["informe"][clave]
+            for codigo, k in hecho["informe"]["avisos"].items():
+                entrada["avisos"][codigo] = entrada["avisos"].get(codigo, 0) + k
+            if not guardar():
+                info["perdido"] = True
+                break
+        if info["perdido"]:
+            return gastado, info
+        if len(entrada["leidas"]) >= len(pendientes):
+            entrada["resultado"] = "leida"
+        if not guardar():
+            info["perdido"] = True
+            return gastado, info
+        motivo = f" (causa: {entrada['causa']})" if entrada["causa"] else ""
+        self._aud(trabajo, perfil, "coherencia",
+                  f"Trabajo {tid}: coherencia {'leida' if entrada['resultado'] == 'leida' else 'no realizada'}: {len(entrada['leidas'])} de "
+                  f"{len(pendientes)} fila(s), {entrada['reescritos']} fundamento(s) reescrito(s), {entrada['corregidos']} valor(es) inicial(es) "
+                  f"corregido(s){motivo}, "
+                  f"costo USD {entrada['costo_usd']}.")
+        return gastado, info
+
+    def _registrar_coherencia(self, db, trabajo, coh, lote, res, costo):
+        """Una corrida por lote: la entrada va como huella y largo; la salida lleva ids de fila y valores cerrados, nunca texto."""
+        uso = dict(res["uso"])
+        uso["costo_usd"] = costo
+        votos = res["veredictos"]
+        registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None,
+                    "items": [{"id": i["fila_id"], "inicial_descuenta": votos[i["id"]]["inicial_descuenta"],
+                               "requisitos_ajenos": len(votos[i["id"]]["requisitos_ajenos"]), "reescribe": bool(votos[i["id"]]["fundamento"])}
+                              for i in lote["items"] if i["id"] in votos]}
+        try:
+            return bitacora.registrar(db, agente=coh.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),
+                                      entrada=lote["mensaje"], salida=registro)
+        except Exception as e:
+            print(f"[REDACTOR] No se pudo registrar la corrida: {type(e).__name__}")
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            return None
 
     # ── segunda lectura ───────────────────────────────────────────────────
     @staticmethod

@@ -218,5 +218,6 @@ class Perfil:
     residual: object = None                # modulo con la segunda lectura obligatoria de residuales (marcar, armar_lote, verificar_lote...); None = no hay
     consolidacion: object = None           # modulo que lee el documento entero al final (partes, verificar_lote, aplicar, hallazgos, hecha); None = no hay
     rehacer: object = None                 # modulo con lo que se rehace de lo que senala la consolidacion (exige `consolidacion`); None = no
+    coherencia: object = None              # modulo con la lectura final de cada fila en su estado final (pendientes, armar_lote, aplicar...); None = no hay
     derivado: object = None                # Derivado: una clase de item que arma el codigo con los otros (None = ninguna)
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

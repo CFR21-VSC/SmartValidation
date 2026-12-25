@@ -38,7 +38,7 @@ from . import redactor_urs_fuentes as _fu
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
 CAMPOS_NO_TEXTO = frozenset(("origen_peligro", "contradiccion", "urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
-                             "respaldo_residual", "gap", "fc", "marcador", "recorte"))
+                             "respaldo_residual", "gap", "fc", "marcador", "recorte", "redactado", "coherencia", "fundamento_previo"))
 CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
 
 URS_MAX = 3

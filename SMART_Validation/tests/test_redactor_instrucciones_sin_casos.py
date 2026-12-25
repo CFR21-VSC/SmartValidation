@@ -14,7 +14,7 @@ PROMPTS = sorted(glob.glob(os.path.join(os.path.dirname(AQUI), "agentes", "promp
 
 
 def test_hay_instrucciones_y_huellas_reservadas_que_comparar():
-    assert len(PROMPTS) == 10
+    assert len(PROMPTS) == 11
     assert len(fr.cargar()) > 1000
 
 
