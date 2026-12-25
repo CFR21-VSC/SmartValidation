@@ -12,12 +12,24 @@ SOLO = ["La caida del servicio en la nube del proveedor deja sin acceso a los re
         "Una falla de la computadora del analista interrumpe el trabajo con las cuentas",
         "El respaldo de los datos no se ejecuta y las cuentas no se pueden recuperar",
         "La copia de seguridad queda incompleta y la restauracion de la base pierde cuentas",
-        "Un corte de la red impide consultar las cuentas desde el laboratorio"]
+        "Un corte de la red impide consultar las cuentas desde el laboratorio",
+        "La copia de los parametros queda en un pendrive junto al equipo y si se daña no hay con que restaurar la configuracion de las cuentas",
+        "El respaldo de la configuracion de las cuentas queda guardado junto al equipo y puede perderse",
+        "El acceso desde la oficina a las cuentas alojadas en la nube del proveedor no funciona y no se pueden consultar",
+        "La aplicacion alojada en la nube del proveedor no esta disponible en el turno noche",
+        "La baja disponibilidad del servidor demora la consulta de las cuentas",
+        "LIMS Prueba no esta disponible en el horario de atencion y no se pueden consultar las cuentas",
+        "El sistema queda fuera de servicio durante la jornada y las cuentas se anotan en papel"]
 MEZCLA = ["Al cortarse la red el sistema guarda la cuenta a medias y el dato queda incompleto",
           "La caida del servidor y el sistema no registra quien bloqueo la cuenta del analista",
           "Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido",
           "El analista borra una cuenta sin motivo y se pierde el registro del usuario",
-          "Un ingreso sin respaldo documental permite crear una cuenta que nadie autorizo"]
+          "Un ingreso sin respaldo documental permite crear una cuenta que nadie autorizo",
+          "El administrador cambia la configuracion de las cuentas sin registrar el valor anterior",
+          "Al restaurar una configuracion anterior el sistema aplica limites viejos a las cuentas",
+          "El sistema no permite saber que una cuenta no esta disponible para el turno",
+          "Un acceso no autorizado a la nube permite modificar las cuentas del laboratorio",
+          "La cuenta de un analista no esta disponible en el turno noche porque quedo bloqueada"]
 
 
 @pytest.mark.parametrize("texto", SOLO)

@@ -128,9 +128,9 @@ def test_subir_al_piso():
     assert pi.con_piso(2, None) == 2
 
 
-def test_archivo_json_existe_con_los_cinco_temas():
+def test_archivo_json_existe_con_sus_temas():
     assert os.path.exists(pi._RUTA)
-    assert set(pi.cargar()["temas"]) == {"farmacovigilancia", "microbiologico", "alarmas", "capacitacion", "trazabilidad"}
+    assert set(pi.cargar()["temas"]) == {"farmacovigilancia", "microbiologico", "alarmas", "capacitacion", "trazabilidad", "tecnovigilancia", "habilitaciones"}
 
 
 def test_editar_el_peligro_no_saca_el_piso_aunque_el_urs_no_diga_la_palabra():
@@ -367,3 +367,55 @@ def test_alarma_de_valor_fuera_de_limites(texto):
 
 def test_un_control_en_proceso_fuera_de_limites_sin_aviso_no_es_alarma():
     assert pi.piso_desde_textos(["Cargar el control en proceso y marcar el peso fuera de los limites"]) is None
+
+
+# ── criterios del dueno (2026-12-25) ──
+
+
+@pytest.mark.parametrize("requisito, peligro", [
+    ("registrar los incidentes de cada dispositivo medico en tecnovigilancia", "Un incidente del dispositivo no se registra y no se evalua"),
+    ("enviar al organismo el reporte de tecnovigilancia", "El incidente con el producto medico se reporta fuera de plazo"),
+    ("cargar las novedades de tecnovigilancia", "Una novedad grave queda sin reportar")])
+def test_tecnovigilancia_piso_4_para_su_falla_principal(requisito, peligro):
+    p = _p(requisito)
+    assert pi.piso_de(_item(["URS-001"], peligro), p) == {"piso": 4, "tema": "tecnovigilancia"}
+    assert pi.piso_de_requisito(requisito) == {"piso": 4, "tema": "tecnovigilancia"}
+
+
+def test_tecnovigilancia_sin_su_falla_principal_no_tiene_piso():
+    p = _p("registrar los incidentes de cada dispositivo medico en tecnovigilancia")
+    assert pi.piso_de(_item(["URS-001"], "La pantalla de tecnovigilancia tarda en abrir"), p) is None
+
+
+@pytest.mark.parametrize("peligro", ["Se pierde el historial de habilitaciones de un operador",
+                                     "Al renovar se sobrescribe la calificacion anterior del personal y se borra lo que tenia vigente antes"])
+def test_perdida_del_historial_de_habilitaciones_piso_4(peligro):
+    p = _p("conservar el historial de habilitaciones y calificaciones del personal")
+    assert pi.piso_de(_item(["URS-001"], peligro), p) == {"piso": 4, "tema": "habilitaciones"}
+
+
+def test_historial_de_habilitaciones_sin_perdida_o_de_un_equipo_no_tiene_ese_piso():
+    p = _p("consultar el historial de habilitaciones del personal")
+    assert pi.piso_de(_item(["URS-001"], "El listado de habilitaciones del operador se ordena mal"), p) is None
+    assert pi.piso_desde_textos(["se pierde el historial de calificaciones del equipo"], ["se pierde el historial"]) is None
+
+
+@pytest.mark.parametrize("texto", ["controlar la aptitud de salud del personal para areas limpias",
+                                   "registrar el apto medico y la aptitud medica de cada operador",
+                                   "verificar la aptitud para areas limpias del operador"])
+def test_la_aptitud_de_salud_no_dispara_el_piso_de_capacitacion(texto):
+    assert pi.piso_desde_textos([texto]) is None
+
+
+def test_la_aptitud_de_salud_no_hereda_el_piso_del_requisito_que_tambien_pide_capacitacion():
+    p = _p("verificar la capacitacion del personal y su aptitud de salud antes de la tarea")
+    assert pi.piso_de(_item(["URS-001"], "Una persona sin aptitud de salud vigente ingresa al area"), p) is None
+    assert pi.piso_de(_item(["URS-001"], "Una persona sin capacitacion vigente ejecuta la tarea"), p)["tema"] == "capacitacion"
+
+
+def test_la_version_de_las_preguntas_de_una_evaluacion_no_es_registro_critico():
+    req = "registrar el resultado de la evaluacion de capacitacion y la version de las preguntas"
+    peligro = "No se registra la version de las preguntas de la evaluacion y no se puede reconstruir con cual se rindio el resultado"
+    assert (pi.piso_de(_item(["URS-001"], peligro), _p(req)) or {}).get("tema") != "trazabilidad"
+    otro = "No se registra quien rindio la evaluacion ni con que version de preguntas, y no se puede reconstruir el resultado"
+    assert pi.piso_de(_item(["URS-001"], otro), _p(req))["tema"] == "trazabilidad"

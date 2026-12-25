@@ -1,5 +1,5 @@
 {
-  "_nota": "Pisos de severidad del RA (decisiones del dueno 2026-12-22 y 2026-12-24). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra; con * al final vale cualquier terminacion). El piso rige para la falla principal del tema: se anula si el peligro del riesgo nombra una funcion accesoria (`accesorias`, comunes a todos, mas las del tema) y ningun termino de `falla_principal`; en la duda se mantiene. `ignorar` son frases que se quitan antes de buscar. Una exclusion no saltea el piso, salvo que el requisito sea accesorio: en los temas con `funcion_principal`, si nombra una accesoria (o una de `accesorias_de_requisito`) y ningun termino de `funcion_principal` ni de `falla_principal`. Archivo propio del RA: lo revisa Federico antes de liberar.",
+  "_nota": "Pisos de severidad del RA (decisiones del dueno 2026-12-22 y 2026-12-24). Cada tema: piso (nunca mas de 4; el 5 queda para impacto directo en el paciente) y grupos; el tema aplica si CADA grupo tiene al menos un termino en el texto (sin acentos ni mayusculas; el termino es una palabra o frase completa, con s/es opcional solo en la ultima palabra; con * al final vale cualquier terminacion). El piso rige para la falla principal del tema: se anula si el peligro del riesgo nombra una funcion accesoria (`accesorias`, comunes a todos, mas las del tema y sus `accesorias_de_peligro`) y ningun termino de `falla_principal`; en la duda se mantiene. `ignorar` son frases que se quitan antes de buscar. Una exclusion no saltea el piso, salvo que el requisito sea accesorio: en los temas con `funcion_principal`, si nombra una accesoria (o una de `accesorias_de_requisito`) y ningun termino de `funcion_principal` ni de `falla_principal`. Con `exige_falla_principal`, un riesgo solo tiene el piso si nombra un termino de `falla_principal`. `salvo` son los casos que el tema declara ajenos (todos los `grupos` y ningun `salvo_si`). Criterios del dueno 2026-12-25: tecnovigilancia e historial de habilitaciones, piso 4; la aptitud de salud no es capacitacion; la version de las preguntas de una evaluacion no es registro critico. Archivo propio del RA: lo revisa Federico antes de liberar.",
   "accesorias": ["acuse", "confirmacion de lectura", "historial", "listado", "reporte de gestion", "informe de gestion",
                  "exportar", "exportacion", "imprimir", "impresion"],
   "temas": {
@@ -35,7 +35,31 @@
          "limite de alerta", "limites de alerta", "limite de accion", "limites de accion"]
       ]
     },
+    "tecnovigilancia": {
+      "piso": 4,
+      "exige_falla_principal": true,
+      "falla_principal": ["no registr*", "no se registr*", "sin registrar", "sin registro", "no queda registr*", "no report*", "no se report*",
+                          "sin report*", "no notific*", "no se notific*", "sin notificar", "no envi*", "no se envi*", "fuera de plazo",
+                          "fuera del plazo", "se pierd*", "se omite", "se omiten"],
+      "grupos": [
+        ["tecnovigilancia", "dispositivo medico", "dispositivos medicos", "producto medico", "productos medicos"],
+        ["tecnovigilancia", "incidente", "incidentes"]
+      ]
+    },
+    "habilitaciones": {
+      "piso": 4,
+      "exige_falla_principal": true,
+      "falla_principal": ["se pierd*", "pierde", "pierden", "perdida", "sobrescri*", "se sobrescri*", "se borr*", "borra*", "elimin*",
+                          "no conserva*", "no se conserva*", "sin conservar", "sin historial", "no queda historial", "reemplaza*"],
+      "grupos": [
+        ["habilitacion", "habilitaciones", "calificacion", "calificaciones", "capacitacion", "capacitaciones", "entrenamiento"],
+        ["historial", "historico", "historicos", "anterior", "anteriores"],
+        ["personal", "persona", "operador", "operadores", "analista", "empleado", "colaborador", "usuario"]
+      ]
+    },
     "capacitacion": {
+      "ignorar": ["aptitud de salud", "aptitud medica", "aptitud fisica", "aptitud psicofisica", "aptitud sanitaria", "apto medico", "aptitud para areas limpias", "aptitud para area limpia"],
+      "accesorias_de_peligro": ["aptitud de salud", "aptitud medica", "aptitud fisica", "aptitud psicofisica", "aptitud sanitaria", "apto medico", "aptitud para areas limpias", "aptitud para area limpia"],
       "piso": 4,
       "falla_principal": ["sin capacitacion", "sin entrenamiento", "sin formacion", "sin habilitacion", "no habilitad*", "no capacitad*",
                           "no entrenad*", "sin estar capacitad*", "sin haber sido capacitad*", "capacitacion vencida", "entrenamiento vencido",
@@ -50,6 +74,8 @@
     },
     "trazabilidad": {
       "piso": 4,
+      "salvo": {"grupos": [["pregunta", "preguntas", "cuestionario"], ["version", "versiones"], ["evaluacion", "examen", "capacitacion", "entrenamiento"]],
+                "salvo_si": ["quien", "autor*", "usuario generico", "cuenta compartida", "sin identificar*"]},
       "ignorar": ["matriz de trazabilidad", "trazabilidad de requisitos", "trazabilidad de los requisitos", "trazabilidad de requerimientos",
                   "trazabilidad de los requerimientos", "trazabilidad entre requisitos"],
       "falla_principal": ["sin registrar", "no queda registr*", "no se registr*", "no registr*", "sin registro", "sin rastro", "sin dejar rastro",

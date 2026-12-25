@@ -249,6 +249,20 @@ def test_sin_consolidacion_hay_un_hallazgo_visible():
     assert cons.hallazgos({"progreso": [{"tanda": "CONSOLIDA", "resultado": "no_realizada"}]}, []) == [("consolidacion_no_realizada", "0")]
 
 
+def test_una_contradiccion_entre_la_ficha_y_otra_fuente_se_acepta_con_sus_dos_lados():
+    p = _p()
+    p["ficha"] = {"interfaces": [{"ref": "interfaces.0", "nombre": "Balanza", "sentido": "entrada", "datos": "peso con dos decimales",
+                                  "situacion": "activa"}]}
+    lote = _lote([_fila("f1")], p)
+    assert 'tipo="ficha"' in lote["mensaje"] and "interfaces.0" in {x["ref"] for x in lote["fuentes"].values()}
+    r = _aplicar([_fila("f1")], lambda l: _resp(contradicciones=[{
+        "a": {"origen": _cid(l, "interfaces.0"), "cita": "peso con dos decimales"},
+        "b": {"origen": _cid(l, "FRS-001"), "cita": "exige escribir el motivo"}, "fila": "r01"}]), p)
+    campos = r["campos"]["f1"][0]
+    assert campos["contradiccion"] is True and {"tipo": "ficha", "ref": "interfaces.0"} in campos["origen_peligro"]
+    assert "ficha" in cons.texto_sistema().lower()
+
+
 # ── en el trabajo ───────────────────────────────────────────────────────────
 
 def _mundo(tmp_path, guion, techo=5.0):

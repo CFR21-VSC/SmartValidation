@@ -856,3 +856,18 @@ def test_las_etiquetas_nuevas_dentro_de_los_datos_se_neutralizan_y_no_respaldan_
     assert "<urs_relacionado" not in m and "</solo_fuentes>" not in m
     p2, final = _con_final()
     assert "<urs_relacionado" not in mod.respaldo_del_mensaje(final, p2) and "<solo_fuentes" not in mod.respaldo_del_mensaje(final, p2)
+
+
+def test_las_instrucciones_piden_los_pasos_manuales_que_deciden_lo_que_el_sistema_aprueba():
+    t = mod.texto_sistema()
+    assert "paso manual fuera del sistema" in t and "aprueba o libera" in t
+
+
+def test_un_riesgo_de_un_paso_manual_fuera_del_sistema_no_se_descarta():
+    v = ver([riesgo(peligro="El valor anotado a mano fuera del sistema se copia mal y la cuenta se aprueba con un dato equivocado")])
+    assert len(v["items"]) == 1 and v["descartados"] == {} and v["al_ira"] == []
+
+
+def test_las_instrucciones_anclan_la_severidad():
+    t = mod.texto_sistema()
+    assert "de forma indirecta" in t and "no decide una liberación o una disposición" in t and "solo para daño directo al paciente" in t

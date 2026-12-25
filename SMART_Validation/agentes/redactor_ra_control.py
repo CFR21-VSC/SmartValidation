@@ -40,12 +40,13 @@ _VERBOS_PREVENTIVOS = (r"\b(?:impid|imped|bloque(?!s?\b)|exig|oblig|valid(?!ad[o
 _RE_CONDICION = re.compile(r"\b(?:solo\s+(?:cuando|si)|recien\s+cuando|hasta\s+que|una\s+vez\s+(?:aprobad|completad|firmad|verificad)\w*)")
 _RE_NO_RESTRINGE = re.compile(r"\b(?:consider|toma|acepta|avis|alert|notific|report)\w*")
 _RE_CRITERIO = re.compile(r"\b(?:consider\w*|toma\w*)\s+(?:como\s+)?(?:valid|conform)\w*")
-# Criterio del dueno PENDIENTE: cierre de sesion, vencimiento de contrasena y firmar con usuario y contrasena todavia no bajan P. Cuando lo
-# apruebe, alcanza con poner BAJAN_P_LOS_PENDIENTES en True.
-_PREVENTIVOS_PENDIENTES = (r"\bsesion\w*\b[^.;]{0,40}\b(?:cierr|cerr|expir)\w*|\b(?:cierr|cerr|expir)\w*\b[^.;]{0,30}\bsesion\w*|"
-                           r"\b(?:contrasen|clave)\w*\b[^.;]{0,40}\b(?:venc|caduc|expir)\w*|"
-                           r"\bcon\s+(?:su\s+)?usuario\s+y\s+(?:su\s+)?(?:contrasena|clave)\b")
-BAJAN_P_LOS_PENDIENTES = False
+# Criterios del dueno (2026-12-25). El cierre automatico de sesion y el vencimiento de la contrasena son controles preventivos que bajan P UN
+# solo paso. Firmar con usuario y contrasena no la baja: en esa clausula el «exige / requiere / autentica» no cuenta (un bloqueo si).
+_SESION_O_CLAVE = (r"\bsesion\w*\b[^.;]{0,40}\b(?:cierr|cerr|expir|bloque)\w*|\b(?:cierr|cerr|expir|bloque)\w*\b[^.;]{0,30}\bsesion\w*|"
+                   r"\b(?:contrasen|clave)\w*\b[^.;]{0,40}\b(?:venc|caduc|expir)\w*|\b(?:venc|caduc|expir)\w*\b[^.;]{0,30}\b(?:contrasen|clave)\w*")
+_RE_SESION_O_CLAVE = re.compile(_SESION_O_CLAVE)
+_RE_FIRMA, _RE_CREDENCIAL = re.compile(r"\bfirm\w*"), re.compile(r"\b(?:contrasen\w*|claves?)\b")
+_RE_PEDIR_CREDENCIAL = re.compile(r"\b(?:exig|requier|requer|oblig|solicit|autentic|valid)\w*")
 # Detectivo (baja D): lo detecta o deja rastro. Un bloqueo solo NO baja D (se contaria dos veces); «registrador» es un aparato o un rol.
 _VERBOS_DETECTIVOS = (r"\b(?:detect|alert|avis|notific|registr(?!os?\b|ad[oa]s?\b|ador(?:a|es|as)?\b)|concili|revis|verific|compar(?!t))\w*|"
                       r"\bquedan?\s+(?:registrad|numerad|guardad)\w+|\breport(?:a|an|ara|aran)\b|"
@@ -58,7 +59,6 @@ _VERBOS_DETECTIVOS = (r"\b(?:detect|alert|avis|notific|registr(?!os?\b|ad[oa]s?\
 _VERBOS_AUTOMATICOS = (r"\b(?:alert(?:a|an|ara|aran)|avis(?:a|an|ara|aran)|notific(?:a|an|ara|aran))\b|"
                        r"\b(?:gener|emit|muestr|envi)\w*\b[^.;]{0,30}\b(?:aviso|alerta|notificacion|mensaje de error)\b")
 _RE_PREVENTIVO, _RE_DETECTIVO, _RE_AUTOMATICO = re.compile(_VERBOS_PREVENTIVOS), re.compile(_VERBOS_DETECTIVOS), re.compile(_VERBOS_AUTOMATICOS)
-_RE_PENDIENTE = re.compile(_PREVENTIVOS_PENDIENTES)
 # «no avisa», «sin registro»: lo negado no cuenta («no permite / no se puede / no deja» es preventivo y se conserva; «no deja rastro» no)
 _RE_NEGADO = re.compile(r"\b(?:no|sin|ni|nunca)\s+(?:se\s+)?(?!(?:puede|permite|admite|habilita|acepta|avanza)n?\b|"
                         r"dejan?\b(?![^.;]{0,30}\b(?:registro|rastro|traza|constancia)\b)|es\s+posible\b|se\b)\w+")
@@ -67,16 +67,24 @@ _RE_LO_HACE_UNA_PERSONA = re.compile(r"(?<!\bal )(?<!\ba )(?<!\bdel )\b" + _PALA
                                      r"(?:alert|avis|notific|bloque|rechaz|gener|emit|envi)\w*|\b(?:aviso|alerta|notificacion)\s+manual\w*|\bmanualmente\b")
 
 
-def _restringe(t: str) -> bool:
-    if _RE_PREVENTIVO.search(_RE_CRITERIO.sub(" ", t)) or (BAJAN_P_LOS_PENDIENTES and _RE_PENDIENTE.search(t)):
-        return True
-    return any(_RE_CONDICION.search(c) and not _RE_NO_RESTRINGE.search(c) for c in re.split(r"[.;]", t))
+def _alcance_preventivo(t: str) -> int:
+    """Cuanto puede bajar P lo que dice el texto: 0 nada, 1 un paso (sesion o contrasena que vence), 2 lo que impida."""
+    alcance = 0
+    for c in re.split(r"[.;]", t):
+        if _RE_SESION_O_CLAVE.search(c):
+            alcance = 1
+            continue
+        if _RE_FIRMA.search(c) and _RE_CREDENCIAL.search(c):
+            c = _RE_PEDIR_CREDENCIAL.sub(" ", c)
+        if _RE_PREVENTIVO.search(_RE_CRITERIO.sub(" ", c)) or (_RE_CONDICION.search(c) and not _RE_NO_RESTRINGE.search(c)):
+            return 2
+    return alcance
 
 
 def tipos_de_control(texto) -> tuple:
     """(preventivo, detectivo, deteccion automatica) segun los verbos del control. En la duda, False: esa dimension no baja."""
     t = _RE_NEGADO.sub(" ", af.norm(texto))
-    return (_restringe(t), bool(_RE_DETECTIVO.search(t)),
+    return (_alcance_preventivo(t) > 0, bool(_RE_DETECTIVO.search(t)),
             bool(_RE_AUTOMATICO.search(_RE_LO_HACE_UNA_PERSONA.sub(" ", t))))
 
 
@@ -90,8 +98,11 @@ def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: boo
         return baja
     preventivo, detectivo, automatico = tipos_de_control(control) if citado else (False, False, False)
     out = {}
-    if "Pres" in baja and not (preventivo or mitigacion):
-        out["Pres"] = baja["Pres"]
+    if "Pres" in baja and not mitigacion:
+        if not preventivo:
+            out["Pres"] = baja["Pres"]
+        elif _alcance_preventivo(_RE_NEGADO.sub(" ", af.norm(control))) == 1 and entero["P"] - entero["Pres"] > 1:
+            out["Pres"] = entero["P"] - 1
     if "Dres" in baja:
         if not (detectivo or mitigacion or automatico):
             out["Dres"] = baja["Dres"]

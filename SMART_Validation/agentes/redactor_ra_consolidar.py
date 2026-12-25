@@ -90,6 +90,9 @@ def _fuentes_citables(filas: list, paquete: dict) -> list:
     pares = [("manual", i["ref"]) for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision", "usa") == "usa"]
     pares += [("mapa", p["id"]) for p in (paquete.get("mapa") or {}).get("pasos") or []]
     pares += [("frs", r["id"]) for r in (paquete.get("frs") or {}).get("requisitos") or []]
+    # el dato configurado del sistema (la ficha) tambien es un lado posible de una contradiccion
+    pares += [("ficha", i["ref"]) for i in (paquete.get("ficha") or {}).get("interfaces") or []]
+    pares += [("ficha", "roles_usuarios")] if (paquete.get("ficha") or {}).get("roles_usuarios") else []
     for f in filas:
         for o in list(f.get("origenes") or []) + list(_campos(f).get("origen_peligro") or []):
             if isinstance(o, dict) and o.get("tipo") in ctl.TIPOS_ORIGEN:

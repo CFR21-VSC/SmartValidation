@@ -210,17 +210,35 @@ def test_no_son_preventivos(texto):
     assert ctl.tipos_de_control(texto)[0] is False, texto
 
 
+# ── criterios del dueno (2026-12-25): sesion y contrasena bajan UN paso; firmar con usuario y contrasena no baja ──
+
+
 @pytest.mark.parametrize("texto", [
-    "La sesion se cierra tras un rato sin uso", "La contraseña vence cada tanto", "La clave caduca y hay que cambiarla",
-    "Se firma con su usuario y contraseña"])
-def test_pendientes_del_dueno_no_bajan_todavia(texto):
+    "La sesion se cierra tras un rato sin uso", "El sistema cierra solo la sesion inactiva", "La contraseña vence cada tanto",
+    "La clave caduca y el sistema exige cambiarla"])
+def test_cierre_de_sesion_y_vencimiento_de_clave_bajan_solo_un_paso(texto):
+    assert ctl.tipos_de_control(texto)[0] is True, texto
+    valores = {"P": 3, "D": 2, "Pres": 1, "Dres": 2}
+    assert ctl.residual_indebido(texto, valores, True, False) == {"Pres": 2}, texto
+    assert ctl.residual_indebido(texto, {**valores, "Pres": 2}, True, False) == {}, texto
+
+
+def test_un_bloqueo_junto_al_cierre_de_sesion_baja_todo_lo_que_impide():
+    texto = "La sesion se cierra sola. El sistema no permite repetir el pedido"
+    assert ctl.residual_indebido(texto, {"P": 3, "D": 2, "Pres": 1, "Dres": 2}, True, False) == {}
+
+
+@pytest.mark.parametrize("texto", [
+    "Se firma con su usuario y contraseña", "La baja exige la firma del Jefe con usuario y contraseña",
+    "Para firmar el pedido se requiere el usuario y la contraseña"])
+def test_firmar_con_usuario_y_contrasena_no_baja_la_probabilidad(texto):
     assert ctl.tipos_de_control(texto)[0] is False, texto
 
 
-def test_los_pendientes_se_habilitan_en_un_solo_lugar(monkeypatch):
-    monkeypatch.setattr(ctl, "BAJAN_P_LOS_PENDIENTES", True)
-    for texto in ("La sesion se cierra tras un rato sin uso", "La contraseña vence cada tanto", "Se firma con su usuario y contraseña"):
-        assert ctl.tipos_de_control(texto)[0] is True, texto
+@pytest.mark.parametrize("texto", [
+    "No permite dar de baja sin la firma con usuario y contraseña", "El sistema impide cerrar el pedido si falta la firma con su clave"])
+def test_un_bloqueo_por_falta_de_firma_sigue_siendo_un_bloqueo(texto):
+    assert ctl.tipos_de_control(texto)[:2] == (True, False), texto
 
 
 @pytest.mark.parametrize("texto", [

@@ -29,10 +29,17 @@ def _respaldo_es_la_funcion(paquete: dict) -> bool:
     return bool(requisitos) and sum(1 for r in requisitos if propio.search(af.norm(r.get("texto") or ""))) * 2 >= len(requisitos)
 
 
+def _cae_el_sistema(t: str, paquete: dict) -> bool:
+    """El peligro empieza diciendo que el sistema entero (o su nombre) no esta disponible: es la disponibilidad del servidor."""
+    nombre = af.norm((paquete.get("sistema") or {}).get("nombre") or "")
+    sujetos = ["sistema", "aplicacion", "plataforma"] + ([re.escape(nombre)] if len(nombre) >= 3 else [])
+    return bool(re.match(r"(?:(?:el|la) )?(?:" + "|".join(sujetos) + r") (?:" + cargar()["caida_del_sistema"].pattern + ")", t))
+
+
 def solo_infraestructura(peligro: str, paquete: dict) -> bool:
     reglas, t = cargar(), af.norm(peligro)
     if reglas["funcional"].search(t):
         return False
-    if reglas["infraestructura"].search(t):
+    if reglas["infraestructura"].search(t) or _cae_el_sistema(t, paquete):
         return True
     return bool(reglas["respaldo"].search(t)) and not _respaldo_es_la_funcion(paquete)

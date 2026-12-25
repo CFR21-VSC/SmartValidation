@@ -35,8 +35,13 @@ def _grupo_ok(texto: str, grupo) -> bool:
 
 
 def _solo_accesoria(peligro: str, comunes: list, regla: dict) -> bool:
-    return (_grupo_ok(peligro, comunes + (regla.get("accesorias") or []))
+    return (_grupo_ok(peligro, comunes + (regla.get("accesorias") or []) + (regla.get("accesorias_de_peligro") or []))
             and not _grupo_ok(peligro, regla.get("falla_principal") or []))
+
+
+def _salvado(textos: list, salvo: dict) -> bool:
+    """Lo que el tema declara como «no es esto»: todos los textos tienen cada grupo de `grupos` y ningun termino de `salvo_si`."""
+    return bool(salvo) and all(all(_grupo_ok(t, g) for g in salvo["grupos"]) and not _grupo_ok(t, salvo["salvo_si"]) for t in textos)
 
 
 def piso_desde_textos(textos, peligros=()) -> "dict | None":
@@ -58,6 +63,10 @@ def piso_desde_textos(textos, peligros=()) -> "dict | None":
         if not grupos or not all(_grupo_ok(visto, g) for g in grupos):
             continue
         if riesgos and all(_solo_accesoria(r, comunes, regla) for r in riesgos):
+            continue
+        if regla.get("exige_falla_principal") and riesgos and not any(_grupo_ok(r, regla["falla_principal"]) for r in riesgos):
+            continue
+        if _salvado(riesgos or [texto], regla.get("salvo")):
             continue
         piso = min(int(regla["piso"]), PISO_MAX)
         if mejor is None or piso > mejor["piso"]:

@@ -1,21 +1,32 @@
 {
   "infraestructura": [
     "\\b(?:caida|falla|fallo|interrupcion|indisponibilidad|corte|averia|rotura)\\w*\\b[^,.;]{0,30}\\b(?:alojamiento|hosting|servidor(?:es)?|nube|computadora|pc|equipo informatico|disco|red|internet|conectividad|conexion|energia|sistema operativo|centro de datos|servicio del proveedor)\\b",
-    "\\b(?:alojamiento|hosting|servidor(?:es)?|servicio en la nube|servicio del proveedor|computadora|pc|disco|internet|conexion a internet|energia electrica|la red)\\b[^,.;]{0,30}\\b(?:se cae|se caen|cae|falla|fallan|deja de (?:responder|funcionar|estar)|no (?:esta|queda) disponible|indisponible|se interrumpe|se corta|se rompe)"
+    "\\b(?:alojamiento|hosting|servidor(?:es)?|servicio en la nube|servicio del proveedor|computadora|pc|disco|internet|conexion a internet|energia electrica|la red)\\b[^,.;]{0,30}\\b(?:se cae|se caen|cae|falla|fallan|deja de (?:responder|funcionar|estar)|no (?:esta|queda) disponible|indisponible|se interrumpe|se corta|se rompe)",
+    "\\b(?:acceso|conexion)\\b[^,.;]{0,60}\\b(?:alojad[oa]s? en|nube|servidor|alojamiento)\\b[^,.;]{0,30}\\b(?:no funciona|falla|se interrumpe|se corta|se pierde|no esta disponible)",
+    "\\b(?:disponibilidad|indisponibilidad)\\b[^,.;]{0,20}\\b(?:del servidor|del alojamiento|de la nube|del servicio en la nube|del servicio del proveedor)\\b"
   ],
   "respaldo": [
     "\\bcopias? de seguridad\\b",
     "\\bbackups?\\b",
     "\\b(?:el|los|del|al) respaldos?\\b",
     "\\brespaldos? (?:de (?:los )?(?:datos|registros|archivos)|de (?:la )?(?:base|informacion)|automatic\\w*|periodic\\w*|diari\\w*)",
-    "\\brestauracion (?:de (?:la base|los datos|el respaldo|la copia)|fallida)"
+    "\\brestauracion (?:de (?:la base|los datos|el respaldo|la copia)|fallida)",
+    "\\brespaldos? de (?:la )?configuracion\\b",
+    "\\bcopias?\\b[^.;]{0,120}\\brestaurar\\b[^,.;]{0,30}\\bconfiguracion\\b"
   ],
-  "respaldo_propio": ["\\brespaldos?\\b", "\\bbackups?\\b", "\\bcopias? de seguridad\\b"],
+  "respaldo_propio": [
+    "\\brespaldos?\\b",
+    "\\bbackups?\\b",
+    "\\bcopias? de seguridad\\b"
+  ],
   "funcional": [
     "\\b(?:el|la) (?:sistema|aplicacion|software|programa|plataforma) (?:(?:no|tambien|ademas) )?(?:guarda|registra|permite|valida|calcula|genera|muestra|acepta|graba|envia|asigna|bloquea|avisa|pierde|toma|aplica|exige|impide|controla|verifica|actualiza|modifica|borra|elimina|duplica|informa|confirma|conserva)\\w*",
     "\\bsin (?:motivo|aviso|avisar|permiso|autorizacion|validar|control|controlar|registrar|confirmar)\\b",
     "\\b(?:duplic|sobrescri|mezcl|confund)\\w*",
     "\\ba medias\\b",
     "\\b(?:usuario|analista|operador|administrador|supervisor)\\w* (?:\\w+ )?(?:borra|modifica|carga|crea|anula|aprueba|firma|elimina)\\b"
+  ],
+  "caida_del_sistema": [
+    "(?:alojad[oa] en [^,.;]{0,50}?)?(?:no esta disponible|queda (?:fuera de servicio|no disponible|inaccesible)|deja de estar disponible|esta caid[oa]|se cae)\\b"
   ]
 }

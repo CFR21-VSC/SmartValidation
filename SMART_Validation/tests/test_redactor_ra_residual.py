@@ -261,3 +261,14 @@ def test_la_prohibicion_que_el_peligro_da_por_rota_es_circular_y_no_baja(peligro
 ])
 def test_una_restriccion_sobre_otra_cosa_o_con_deteccion_propia_no_es_circular(peligro, control):
     assert not ctl.es_circular(peligro, control)
+
+
+def test_un_bloqueo_que_la_fuente_dice_que_se_elude_queda_citado_y_no_baja_la_probabilidad():
+    campos = res.marcar({"control": "El sistema impide cargar un pedido repetido", "P_propuesta": 3, "D_propuesta": 2, "Pres_propuesta": 1,
+                         "Dres_propuesta": 2})
+    fuente = "El sistema impide cargar un pedido repetido, salvo que el operador desactive la comprobacion."
+    voto = {"efecto": "impide", "misma_funcion": False, "eludible": True, "cita": "impide cargar un pedido repetido"}
+    leido = res.aplicar(campos, voto, fuente)
+    assert (leido["Pres_propuesta"], leido["control"]) == (3, "El sistema impide cargar un pedido repetido")
+    assert leido["recorte"]["motivo"] == "lectura_eludible"
+    assert res.aplicar(campos, {**voto, "eludible": False}, fuente)["Pres_propuesta"] == 1
