@@ -129,12 +129,34 @@ def _repite_al_requisito(peligro: str, control: str, requisito: str) -> bool:
     return not (_RE_REVISION.search(c) and not _RE_REVISION.search(r))
 
 
+# La restriccion que falla: el control prohibe («no deja X sin Y») o reserva («solo el rol R puede X») y el peligro es justamente que eso ocurre.
+_RE_PROHIBE = re.compile(r"\bno\s+(?:se\s+)?(?:puede|permite|deja|admite|habilita|acepta)n?\s+(?:[a-z]+\s+){0,2}?([a-z]{3,}(?:ar|er|ir))(?:se|lo|la|los|las)?\b")
+_RE_RESERVA = re.compile(r"\b(?:solo|unicamente|solamente)\b[^.;]{0,80}?\bpued(?:e|en)\s+([a-z]{3,}(?:ar|er|ir))\b")
+_RE_SIN_HABILITACION = re.compile(r"\bsin\s+(?:el\s+|tener\s+)?(?:rol|permiso|perfil|autorizacion|privilegio)\b|\bno\s+autorizad\w+")
+
+
+def _incumple_la_restriccion(peligro, control) -> bool:
+    """El peligro describe que ocurre lo que el control prohibe o reserva: si el control falla, es esa misma falla. Un control que ademas
+    detecta o deja rastro no entra (esa parte no falla con la restriccion). En la duda, False."""
+    p, c = af.norm(peligro), af.norm(control)
+    if _RE_DETECTIVO.search(_RE_NEGADO.sub(" ", c)):
+        return False
+    m = _RE_PROHIBE.search(c)
+    if m:
+        ocurre = r"(?<!\bno )(?<!\bno se )\b(?:permit|dej|acept|admit|habilit|pued)\w*\s+(?:\w+\s+){0,2}?" + re.escape(m.group(1)[:-2])
+        if (re.search(ocurre, p) and (not re.search(r"\bsin\b", c[m.end():]) or re.search(r"\bsin\b", p))
+                and len(_raices(c) & _raices(p) - _GENERICAS_DE_FUNCION) >= 2):
+            return True
+    m = _RE_RESERVA.search(c)
+    return bool(m and _RE_SIN_HABILITACION.search(p) and len((_raices(c[m.end():]) & _raices(p)) - _GENERICAS_DE_FUNCION) >= 2)
+
+
 def es_circular(peligro, control, requisitos=()) -> bool:
     """El control es la misma funcion que el requisito que el riesgo traza (`requisitos`: sus textos), o la que el peligro niega con las mismas
     palabras. Conservador: en la duda, False."""
     if any(_repite_al_requisito(peligro, control, r) for r in requisitos):
         return True
-    return _niega_al_control(peligro, control)
+    return _niega_al_control(peligro, control) or _incumple_la_restriccion(peligro, control)
 
 
 def _niega_al_control(peligro, control) -> bool:

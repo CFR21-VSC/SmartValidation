@@ -5,7 +5,7 @@ El mensaje llega entre <lote> y </lote>. Cada <riesgo id="..."> trae el modo de 
 Devolvé {filas: [...]} con exactamente una fila por cada <riesgo>, con las claves {id, efecto, misma_funcion, eludible, cita}. Juzgá solo con lo que dice la <fuente>: lo que no está escrito ahí no existe.
 - id: el del <riesgo>.
 - efecto: qué hace el control, según la fuente, contra ese modo de falla: «impide» (evita o restringe que ocurra), «detecta» (lo revela, lo avisa o deja un rastro que permite encontrarlo), «impide_y_detecta» o «ninguno». Si el control trata del mismo tema pero actúa sobre otra cosa, en otro momento o ante otra falla, es «ninguno».
-- misma_funcion: true si el control es la propia función cuya falla describe el peligro: si esa función falla, el control falla con ella.
+- misma_funcion: true si el control es la propia función cuya falla describe el peligro: si esa función falla, el control falla con ella. También es true cuando el control es una restricción (no deja, no permite, solo alguien puede) y el peligro es justamente que lo restringido igual ocurre.
 - eludible: true si la fuente dice que el control se puede saltear, desactivar, omitir o que solo rige en algunos casos.
 - cita: un fragmento corto, copiado letra por letra de la <fuente>, de 10 a 200 caracteres, que respalde tu respuesta. Si la fuente no tiene ninguno, cadena vacía.
 En la duda respondé lo que no permite bajar el riesgo. No agregues nada fuera del formato pedido.

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_modelo as mod, redactor_ra_residual as res
-from agentes import redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes import redactor_ra_control as ctl, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_modelo import P, riesgo, salida
@@ -231,3 +231,32 @@ def test_el_estimado_contempla_la_segunda_lectura_y_la_huella_la_cubre():
     assert "redactor_ra_residual.py" in mod._ARCHIVOS_DEL_RA
     from agentes import versiones
     assert mod.huella_instrucciones() == versiones.huella_texto(mod.texto_sistema() + res.texto_sistema())
+
+
+# ── la restriccion que falla (el control es la misma prohibicion cuyo incumplimiento describe el peligro) ────
+
+@pytest.mark.parametrize("peligro, control", [
+    ("El programa permite archivar un expediente sin motivo y queda sin evidencia de por que se cerro",
+     "El programa no deja archivar un expediente sin escribir el motivo del archivo."),
+    ("Se acepta despachar un pedido vencido y el cliente recibe mercaderia fuera de plazo",
+     "No se puede despachar un pedido vencido."),
+    ("Una persona sin permiso de Jefe de Deposito modifica los plazos de entrega y los pedidos salen tarde",
+     "Solo el Jefe de Deposito puede modificar los plazos de entrega."),
+    ("Un usuario sin rol de Contador anula facturas emitidas y se pierde el registro de la venta",
+     "Cada persona tiene su cuenta y solo el Contador puede anular facturas emitidas."),
+])
+def test_la_prohibicion_que_el_peligro_da_por_rota_es_circular_y_no_baja(peligro, control):
+    assert ctl.es_circular(peligro, control)
+    out, motivo = ctl.recorte(peligro, control, {"P": 2, "D": 3, "Pres": 1, "Dres": 3}, True, False)
+    assert motivo == "control_circular" and out == {"Pres": 2}
+
+
+@pytest.mark.parametrize("peligro, control", [
+    ("La firma de un expediente queda atribuida a otra persona", "El programa no deja archivar un expediente sin escribir el motivo del archivo."),
+    ("El Contador anula por error una factura correcta", "Solo el Contador puede anular facturas emitidas."),
+    ("Un usuario sin permiso de Contador consulta los saldos de clientes", "Solo el Jefe de Deposito puede modificar los plazos de entrega."),
+    ("El programa permite archivar un expediente sin motivo",
+     "El programa no deja archivar un expediente sin motivo y registra cada archivo en la auditoria."),
+])
+def test_una_restriccion_sobre_otra_cosa_o_con_deteccion_propia_no_es_circular(peligro, control):
+    assert not ctl.es_circular(peligro, control)
