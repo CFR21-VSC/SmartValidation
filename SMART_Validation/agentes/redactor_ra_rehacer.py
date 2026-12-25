@@ -3,9 +3,12 @@ requisito necesita un riesgo propio); un control real que una fila ignora se juz
 el codigo en la fila. El modelo no escribe texto en ninguno de los dos casos fuera de lo que ya pasa por la verificacion de una tanda.
 Funciones puras (las llamadas, la reserva y la base son del trabajador). Ninguna registra ni copia texto en un error.
 """
-from . import redactor_base_almacen as alm, redactor_frs_tandas as frs_ta
+import copy
+
+from . import redactor_base_almacen as alm, redactor_frs_tandas as frs_ta, redactor_ra_control as ctl, redactor_ra_residual as res
 
 MOTIVO_DIRIGIDA = "lectura_exclusion"
+_DIMENSIONES = (("Pres", "P", "impide"), ("Dres", "D", "detecta"))
 
 
 def _urs(fila: dict) -> list:
@@ -44,3 +47,76 @@ def campos_sin_la_exclusion(fila: dict, urs_id: str, quedan_senalados: set):
     if not quedan_senalados & set(resto):
         campos["consolidacion"] = [a for a in campos.get("consolidacion") or [] if a.get("c") != "exclusion_indebida"]
     return campos
+
+
+# ── B: el control que la fila ignora ─────────────────────────────────────
+
+def controles_pendientes(filas: list) -> list:
+    """[(fila_id, aviso)] de los controles senalados con su fuente, todavia sin leer, en riesgos propuestos cuyo residual no espera otra
+    lectura."""
+    return [(f["id"], a) for f in filas or []
+            if f.get("clase") == "riesgo" and f.get("estado") == "propuesto" and not res.pendiente(f.get("campos") or {})
+            for a in (f.get("campos") or {}).get("consolidacion") or []
+            if a.get("c") == "control_no_aprovechado" and a.get("origen") and not a.get("leido")]
+
+
+def para_leer(fila: dict, aviso: dict) -> dict:
+    """La fila tal como la juzga la lectura de residuales: con la cita como control y esa fuente sola."""
+    c = {k: v for k, v in fila["campos"].items() if k != "recorte"}
+    c["control"] = aviso["cita"]
+    c["recorte"] = {"motivo": res.PENDIENTE, **{r: max(1, c[r + "_propuesta"] - 1) for r, _i, _e in _DIMENSIONES}}
+    return {**fila, "origenes": [dict(aviso["origen"])], "campos": c, "confirmado": {}}
+
+
+def _reemplazar_aviso(campos: dict, aviso: dict, nuevo=None) -> dict:
+    avisos = [nuevo if a == aviso else a for a in campos.get("consolidacion") or []]
+    return {**campos, "consolidacion": [a for a in avisos if a is not None]}
+
+
+def aplicar_control(fila: dict, aviso: dict, voto, fuente: str, paquete: dict) -> tuple:
+    """(campos, origenes|None, resultado). `sumado`: el control queda escrito y baja solo lo que la lectura y los verbos permiten.
+    `sin_efecto`: la fila no cambia y el aviso se retira. `sin_lectura` / `sin_respaldo` / `sin_lugar`: queda el aviso (marcado leido)."""
+    campos, cita = fila["campos"], aviso["cita"]
+    quieto = lambda r: (_reemplazar_aviso(campos, aviso, {**aviso, "leido": True}), None, r)      # noqa: E731
+    sin_efecto = (_reemplazar_aviso(campos, aviso), None, "sin_efecto")
+    if not isinstance(voto, dict):
+        return quieto("sin_lectura")
+    if voto.get("efecto") == "ninguno" or voto.get("misma_funcion") is not False:
+        return sin_efecto
+    if ctl.es_circular(fila["texto"], cita, ctl.textos_de_urs(campos["urs"], paquete)):
+        return sin_efecto
+    if res.aplicar(para_leer(fila, aviso)["campos"], voto, fuente).get("recorte", {}).get("motivo") == "lectura_sin_cita":
+        return quieto("sin_lectura")
+    anterior = campos.get("control") or ""
+    texto = f"{anterior.rstrip('. ')}. {cita}" if anterior else cita
+    origenes = [dict(o) for o in fila.get("origenes") or []] if anterior else []
+    if aviso["origen"] not in origenes:
+        origenes.append(dict(aviso["origen"]))
+    if len(texto) > 300 or len(origenes) > ctl.CITAS_FILA_MAX:
+        return quieto("sin_lugar")
+    nuevos = {**campos, "control": texto, "respaldo_residual": "control"}
+    if ctl.motivo_control({**fila, "origenes": origenes, "campos": nuevos, "confirmado": {}}, paquete) is not None:
+        return quieto("sin_respaldo")
+    # las mismas reglas de la segunda lectura (cita, misma funcion, eludible, efecto) y despues los verbos del control
+    leidos = res.aplicar(para_leer(fila, aviso)["campos"], voto, fuente)
+    bajas = {r: leidos[r + "_propuesta"] for r, _i, _e in _DIMENSIONES if leidos[r + "_propuesta"] < campos[r + "_propuesta"]}
+    valores = {"P": campos["P_propuesta"], "D": campos["D_propuesta"], "Pres": bajas.get("Pres", campos["P_propuesta"]),
+               "Dres": bajas.get("Dres", campos["D_propuesta"])}
+    indebido = ctl.residual_indebido(cita, valores, True, False)
+    cambiadas = set()
+    for r in bajas:
+        valor = min(campos[r + "_propuesta"], indebido.get(r, bajas[r]))
+        if valor < campos[r + "_propuesta"]:
+            nuevos[r + "_propuesta"] = valor
+            cambiadas.add(r)
+    recorte = copy.deepcopy(nuevos.get("recorte"))
+    if recorte and cambiadas:        # lo que antes no se habia dejado bajar ya no describe lo que quedo
+        for parte in (recorte, recorte.get("previo") or {}):
+            for r in cambiadas:
+                parte.pop(r, None)
+        if any(r in recorte for r, _i, _e in _DIMENSIONES):
+            nuevos["recorte"] = recorte
+        else:
+            nuevos.pop("recorte")
+    nuevo = {"c": "control_sumado", "fuente": aviso["fuente"], "cita": cita}
+    return _reemplazar_aviso(nuevos, aviso, nuevo), origenes, "sumado"

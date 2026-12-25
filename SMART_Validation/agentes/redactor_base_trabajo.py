@@ -456,6 +456,8 @@ class Trabajador:
             gastado, info, nuevas = self._rehacer_exclusiones(trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados)
             if not info["perdido"] and not info["cancelado"] and nuevas and perfil.residual is not None:
                 gastado, info = self._leer_residuales(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados, solo=nuevas)
+            if not info["perdido"] and not info["cancelado"]:
+                gastado, info = self._rehacer_controles(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
             if info["perdido"]:
                 return "perdido"
             if info["cancelado"]:
@@ -905,6 +907,61 @@ class Trabajador:
                          "costo_usd": round(costo, 6), "intentos": res["uso"].get("intentos", 0), "error": None, "sin_aceptados": False,
                          **({"al_ira": res["al_ira"]} if res.get("al_ira") else {})})
         return True
+
+    def _rehacer_controles(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+        """Los controles que la consolidacion senalo y la fila no usa, por lotes, con la lectura de residuales. Lo que no se lea queda con
+        su aviso. Devuelve (gastado, info)."""
+        tid, modelo = trabajo["id"], trabajo["modelo"]
+        info = {"perdido": False, "cancelado": False}
+        rh, lectura = perfil.rehacer, perfil.residual
+        entrada = perfil.consolidacion.entrada(progreso)
+        if lectura is None or entrada is None:
+            return gastado, info
+        pendientes = rh.controles_pendientes(alm.filas_de(self._get_db(), tid))
+        n, resultados = 0, {}
+        for desde in range(0, len(pendientes), config.RA_RESIDUAL_LOTE):
+            paquete = self._paquete_vigente(trabajo)
+            if paquete is None:
+                break
+            pedazo = pendientes[desde:desde + config.RA_RESIDUAL_LOTE]
+            por_id = {f["id"]: f for f in alm.filas_de(self._get_db(), tid)}
+            lote = lectura.armar_lote([rh.para_leer(por_id[fid], aviso) for fid, aviso in pedazo], paquete)
+            reserva = lector_lecturas.techo_usd(lectura.AGENTE, modelo, len(lote["mensaje"]))
+            n += 1
+            causa, res, costo = self._llamada_reservada(
+                trabajo, perfil, gastado, techo, f"K{n}", reserva,
+                lambda envolver: lectura.verificar_lote(lote, envolver(prov), modelo=modelo, tope_usd=reserva),
+                lambda db, r, c: self._registrar_residual(db, trabajo, lectura, lote, r, c))
+            if causa is not None:
+                info.update(perdido=causa == "perdido", cancelado=causa == "cancelado")
+                break
+            gastado = round(gastado + costo, 6)
+            db = self._get_db()
+            ok = res["resultado"] == "verificado"
+            if ok:
+                for (fid, aviso), it in zip(pedazo, lote["items"]):
+                    fila = next(f for f in alm.filas_de(db, tid) if f["id"] == fid)
+                    campos, origenes, resultado = rh.aplicar_control(fila, aviso, res["veredictos"].get(it["id"]), it["fuente"], paquete)
+                    if alm.actualizar_campos(db, tid, fid, campos, self._duenio, origenes=origenes):
+                        entrada.setdefault("controles", []).append({"fila": fid, "r": resultado})
+                        resultados[resultado] = resultados.get(resultado, 0) + 1
+                        avisos = entrada.get("avisos") or {}
+                        if resultado in ("sumado", "sin_efecto") and avisos.get("control_no_aprovechado"):
+                            avisos["control_no_aprovechado"] -= 1
+                            if resultado == "sumado":
+                                avisos["control_sumado"] = avisos.get("control_sumado", 0) + 1
+                            if not avisos["control_no_aprovechado"]:
+                                del avisos["control_no_aprovechado"]
+            if not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                      duenio=self._duenio):
+                info["perdido"] = True
+                break
+            if not ok:
+                break
+        if resultados:
+            self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: controles senalados leidos: "
+                      + ", ".join(f"{k} {v}" for k, v in sorted(resultados.items())) + ".")
+        return gastado, info
 
     # ── segunda lectura ───────────────────────────────────────────────────
     @staticmethod

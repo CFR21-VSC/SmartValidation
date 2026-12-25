@@ -163,6 +163,80 @@ def test_el_riesgo_nuevo_con_control_pasa_por_la_lectura_de_residuales(tmp_path)
     assert f["campos"]["Pres_propuesta"] == 1 and not res.pendiente(f["campos"])
 
 
+# ── B: control real ignorado ─────────────────────────────────────────────
+
+def test_el_control_ignorado_se_escribe_y_baja_la_probabilidad(tmp_path):
+    m = _mundo(tmp_path, [_omitido(), _voto()], tandas=[salida([riesgo(urs=["URS-001"])])])
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+    assert f"<control>{CITA}</control>" in m.prov.usuarios[-1]
+    (f,) = _filas(m, "riesgo")
+    c = f["campos"]
+    assert c["control"] == CITA and f["origenes"] == [{"tipo": "frs", "ref": "FRS-001"}] and c["respaldo_residual"] == "control"
+    assert (c["P_propuesta"], c["Pres_propuesta"], c["D_propuesta"], c["Dres_propuesta"]) == (2, 1, 2, 2)
+    assert [a["c"] for a in c["consolidacion"]] == ["control_sumado"] and c["consolidacion"][0]["fuente"] == "FRS-001"
+    assert mod.campos_ok(c) and "recorte" not in c
+    e = _entrada(m)
+    assert e["controles"] == [{"fila": f["id"], "r": "sumado"}] and not e["avisos"].get("control_no_aprovechado")
+    claves = [r["clave"].split(":")[1] for r in m.con.execute("SELECT clave FROM redactor_reservas").fetchall()]
+    assert "K1" in claves
+    _reencolar(m)
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+
+
+def test_si_la_lectura_dice_ninguno_la_fila_no_cambia_y_el_aviso_se_retira(tmp_path):
+    m = _mundo(tmp_path, [_omitido(), _voto("ninguno")], tandas=[salida([riesgo(urs=["URS-001"])])])
+    _correr(m)
+    (f,) = _filas(m, "riesgo")
+    assert f["campos"]["control"] == "" and f["campos"]["Pres_propuesta"] == 2 and not f["campos"]["consolidacion"]
+    assert _entrada(m)["controles"] == [{"fila": f["id"], "r": "sin_efecto"}]
+
+
+@pytest.mark.parametrize("respuesta", [{"_error": "limite"}, _voto(cita="una frase que la fuente no trae")])
+def test_si_la_lectura_del_control_falla_queda_el_aviso(tmp_path, respuesta):
+    m = _mundo(tmp_path, [_omitido(), respuesta], tandas=[salida([riesgo(urs=["URS-001"])])])
+    assert _correr(m) == "listo"
+    (f,) = _filas(m, "riesgo")
+    assert f["campos"]["control"] == "" and [a["c"] for a in f["campos"]["consolidacion"]] == ["control_no_aprovechado"]
+
+
+def test_sin_lugar_en_el_maximo_no_se_lee(tmp_path, monkeypatch):
+    from agentes import lector_lecturas
+    original = lector_lecturas.techo_usd
+    monkeypatch.setattr(lector_lecturas, "techo_usd", lambda agente, *a: 99.0 if agente == res.AGENTE else original(agente, *a))
+    m = _mundo(tmp_path, [_omitido()], tandas=[salida([riesgo(urs=["URS-001"])])])
+    assert _correr(m) == "listo" and m.prov.llamadas == 2
+
+
+def _aplicar_control(voto, fila=None, cita=CITA, p=None):
+    p = p or _p()
+    fila = fila or _fila("f1", P_propuesta=3, Pres_propuesta=3, D_propuesta=3, Dres_propuesta=3)
+    aviso = {"c": "control_no_aprovechado", "fuente": "FRS-001", "cita": cita, "origen": {"tipo": "frs", "ref": "FRS-001"}}
+    fila["campos"]["consolidacion"] = [aviso]
+    return rh.aplicar_control(fila, aviso, voto, p["frs"]["requisitos"][0]["texto"], p)
+
+
+def test_un_control_eludible_no_baja_nada_pero_se_escribe():
+    campos, _o, r = _aplicar_control(_voto(eludible=True)["filas"][0])
+    assert r == "sumado" and campos["control"] == CITA and (campos["Pres_propuesta"], campos["Dres_propuesta"]) == (3, 3)
+
+
+def test_detectar_sin_aviso_automatico_baja_la_deteccion_de_a_un_paso_y_nunca_a_uno():
+    p = _p()
+    p["frs"]["requisitos"][0]["texto"] = "El analista revisa cada mes la planilla de anulaciones del laboratorio"
+    cita = "revisa cada mes la planilla de anulaciones"
+    voto = _voto("detecta", cita=cita)["filas"][0]
+    campos, _o, r = _aplicar_control(voto, cita=cita, p=p)
+    assert r == "sumado" and (campos["Pres_propuesta"], campos["Dres_propuesta"]) == (3, 2)
+    fila = _fila("f1", P_propuesta=3, Pres_propuesta=3, D_propuesta=2, Dres_propuesta=2)
+    campos, _o, _r = _aplicar_control(voto, fila=fila, cita=cita, p=p)
+    assert campos["Dres_propuesta"] == 2
+
+
+def test_la_misma_funcion_no_es_un_control():
+    campos, origenes, r = _aplicar_control(_voto(misma=True)["filas"][0])
+    assert r == "sin_efecto" and campos["control"] == "" and origenes is None and campos["consolidacion"] == []
+
+
 def test_el_maximo_que_se_confirma_deja_lugar_para_rehacer(monkeypatch):
     from agentes import config
     p = _p()

@@ -24,7 +24,7 @@ AGENTE = "redactor_ra_consolidar"
 PASO = "CONSOLIDA"                   # la entrada del progreso del trabajo
 MOTIVOS_EXCLUSION = ("funcion_central", "ya_tiene_riesgos")
 AVISOS = ("fusionada", "duplicado_sin_fusionar", "control_no_aprovechado", "contradiccion", "contradiccion_no_confirmada", "severidad_dispar",
-          "circular", "exclusion_indebida", "redactado_por_exclusion")
+          "circular", "exclusion_indebida", "redactado_por_exclusion", "control_sumado")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 1500
 URS_MAX, _NIVELES = 3, ("S", "P", "D")
 _RESIDUALES = (("Pres", "P"), ("Dres", "D"))
@@ -329,7 +329,8 @@ def _omitidos(cambios, pedidos, paquete):
             continue
         if cambios.campos(fid).get("control") and _par(fuente) in {_par(o) for o in cambios.origenes(fid)}:
             continue        # la fila ya usa esa fuente como control
-        cambios.avisar(fid, {"c": "control_no_aprovechado", "fuente": _rotulo(fuente, paquete), "cita": cita.strip()[:CITA_MAX]})
+        cambios.avisar(fid, {"c": "control_no_aprovechado", "fuente": _rotulo(fuente, paquete), "cita": cita.strip()[:CITA_MAX],
+                             "origen": {"tipo": fuente["tipo"], "ref": fuente["ref"]}})
 
 
 def _contradicciones(cambios, pedidas, paquete) -> tuple:

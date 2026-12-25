@@ -738,7 +738,7 @@ def campos_ok(c) -> bool:
     if not isinstance(c, dict) or not _forma_urs(c.get("urs")) or len(c["urs"]) > URS_MAX or not all(fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs"]):
         return False
     avisos = c.get("consolidacion", [])      # lo que anoto la consolidacion: codigos cerrados y, a lo sumo, la fuente y su cita
-    if not isinstance(avisos, list) or not all(isinstance(a, dict) and a.get("c") in cons.AVISOS and set(a) <= {"c", "n", "m", "fuente", "cita"}
+    if not isinstance(avisos, list) or not all(isinstance(a, dict) and a.get("c") in cons.AVISOS and set(a) <= {"c", "n", "m", "fuente", "cita", "origen", "leido"}
                                                for a in avisos):
         return False
     if set(c) - {"consolidacion"} == _CLAVES_CAMPOS_EXCLUSION:
