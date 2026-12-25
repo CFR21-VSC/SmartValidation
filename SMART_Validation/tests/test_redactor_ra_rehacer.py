@@ -153,8 +153,10 @@ def test_ya_tiene_riesgos_sin_ninguna_fila_se_trata_como_funcion_central(tmp_pat
 
 
 def test_una_exclusion_de_dos_requisitos_conserva_el_que_no_fue_senalado(tmp_path):
+    p = _p()
+    p["urs"]["requisitos"][0]["criticidad"] = "MEDIO"        # el que no se senala: uno de criticidad alta sin riesgo se senalaria solo
     m = _mundo(tmp_path, [_senal(), salida([riesgo(urs=["URS-002"], peligro=NUEVO)])],
-               tandas=[salida([], [_excl_de(["URS-001", "URS-002"])])])
+               tandas=[salida([], [_excl_de(["URS-001", "URS-002"])])], p=p)
     assert _correr(m) == "listo"
     (e,) = _filas(m, "exclusion")
     assert e["estado"] == "propuesto" and e["campos"]["urs"] == ["URS-001"] and not e["campos"].get("consolidacion")
@@ -256,3 +258,17 @@ def test_el_maximo_que_se_confirma_deja_lugar_para_rehacer(monkeypatch):
     monkeypatch.setattr(config, "RA_REHACER_LOTES", 0)
     sin = mod.estimar(p, tandas)
     assert con["techo_usd"] > sin["techo_usd"] and con["estimado_usd"] == sin["estimado_usd"] and con["maximo_usd"] == con["techo_usd"]
+
+
+def test_un_requisito_de_criticidad_alta_excluido_se_vuelve_a_pedir_aunque_el_modelo_no_lo_senale(tmp_path):
+    m = _mundo(tmp_path, [_resp(), salida([riesgo(urs=["URS-002"], peligro=NUEVO)])])
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+    assert '<repesca urs="URS-002"' in m.prov.usuarios[-1]
+    (e,) = _filas(m, "exclusion")
+    assert e["estado"] == "descartado" and _entrada(m)["exclusiones"] == [{"urs": "URS-002", "m": "funcion_central", "r": "riesgo_redactado"}]
+
+
+def test_si_no_trae_riesgo_queda_el_hallazgo_con_su_salida(tmp_path):
+    m = _mundo(tmp_path, [_resp(), salida()])
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+    assert ("exclusion_indebida", "URS-002") in cons.hallazgos(_trabajo(m), alm.filas_de(m.db, m.tid))

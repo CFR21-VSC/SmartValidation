@@ -238,6 +238,11 @@ def exclusion_indebida(motivo, requisito, grupo=None) -> bool:
     return bool(_RE_AL_IRA.search(af.norm(motivo))) and not _RE_INFRAESTRUCTURA.search(t)
 
 
+def derivada_al_ira(motivo, requisito, grupo=None) -> bool:
+    """La exclusion se deriva al IRA y la derivacion se sostiene (copia de seguridad o infraestructura)."""
+    return bool(_RE_AL_IRA.search(af.norm(motivo))) and not exclusion_indebida(motivo, requisito, grupo)
+
+
 def _solo_nombra_roles(t: str, roles: list) -> bool:
     """El texto entero es una enumeracion: «solo el Supervisor y el Jefe de Calidad»."""
     rol = r"(?:" + "|".join([re.escape(r) for r in roles if r] + [_PALABRAS_DE_ROL]) + r")\b(?:\s+(?:de|del)\s+(?:(?:el|la|los|las)\s+)?\w+)?"

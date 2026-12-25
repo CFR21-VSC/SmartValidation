@@ -332,3 +332,52 @@ def test_ni_la_auditoria_ni_la_bitacora_ni_la_consola_llevan_texto(tmp_path, cap
     assert MARCA not in registrado and TEXTO_A not in registrado and TEXTO_A not in json.dumps(m.eventos)
     salida_ = capsys.readouterr()
     assert TEXTO_A not in salida_.out + salida_.err
+
+
+# ── la exclusion que el codigo no admite: requisito de criticidad alta que ningun riesgo traza ──
+
+def _senaladas(r):
+    return [(x["urs"], x["m"]) for x in r["informe"]["exclusiones"]]
+
+
+@pytest.mark.parametrize("urs", ["URS-001", "URS-002"])          # CRITICO y ALTO
+def test_un_requisito_de_criticidad_alta_excluido_y_sin_riesgo_se_senala_sin_que_el_modelo_lo_diga(urs):
+    e = _excl("e1", urs=urs, motivo="Requisito de alcance: solo delimita lo que el sistema hace")
+    r = _aplicar([_fila("f1", urs=("URS-003",)), e], lambda l: _resp())
+    assert _senaladas(r) == [(urs, "funcion_central")]
+    assert r["campos"]["e1"][0]["consolidacion"] == [{"c": "exclusion_indebida", "m": "funcion_central"}]
+    assert r["informe"]["avisos"] == {"exclusion_indebida": 1}
+
+
+@pytest.mark.parametrize("filas", [
+    [_excl("e1", urs="URS-003")],                                                        # criticidad media
+    [_fila("f1", urs=("URS-001",)), _excl("e1", urs="URS-001")],                         # una fila viva ya lo traza
+    [_excl("e1", urs="URS-002", motivo="Requisito de infraestructura: se evalúa en el IRA del sistema.")]])
+def test_no_se_senala_si_no_es_alta_si_un_riesgo_lo_traza_o_si_es_del_ira(filas):
+    p = _p()
+    if "IRA" in filas[0]["texto"]:
+        p["urs"]["requisitos"][1]["texto"] = "respaldar la base de datos en el servidor cada dia"
+    assert _senaladas(_aplicar(filas, lambda l: _resp(), p=p)) == []
+
+
+def test_una_derivacion_al_ira_de_un_requisito_que_no_es_de_infraestructura_no_exime():
+    e = _excl("e1", urs="URS-002", motivo="Se evalúa en el IRA del sistema.")
+    assert _senaladas(_aplicar([e], lambda l: _resp())) == [("URS-002", "funcion_central")]
+
+
+def test_el_marcador_sin_escribir_y_la_fila_ya_decidida_no_se_senalan():
+    marcador = _excl("e1", urs="URS-001")
+    marcador["campos"]["marcador"] = True
+    decidida = {**_excl("e2", urs="URS-002"), "estado": "aceptado"}
+    assert _senaladas(_aplicar([marcador, decidida], lambda l: _resp())) == []
+
+
+def test_lo_que_el_modelo_ya_senalo_conserva_su_motivo_y_no_se_repite():
+    e = _excl("e1", urs="URS-001")
+    r = _aplicar([e], lambda l: _resp(exclusiones_a_revisar=[{"urs": "URS-001", "motivo": "ya_tiene_riesgos"}]))
+    assert _senaladas(r) == [("URS-001", "ya_tiene_riesgos")] and r["informe"]["avisos"] == {"exclusion_indebida": 1}
+
+
+def test_sin_lectura_del_documento_la_regla_de_criticidad_vale_igual():
+    r = cons.aplicar([_excl("e1", urs="URS-001")], [], _p(), completa=False)
+    assert _senaladas(r) == [("URS-001", "funcion_central")]

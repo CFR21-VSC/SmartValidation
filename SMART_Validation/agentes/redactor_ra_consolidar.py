@@ -3,7 +3,8 @@ modelo una lectura de TODO el RA. El modelo solo devuelve referencias, valores c
 todo lo que cambia lo decide este modulo de forma determinista y queda anotado en la fila en codigo:
 
 - duplicados: se fusionan en la primera (maximo S/P/D, union de requisitos y citas); el resto se descarta como `duplicado_consolidacion`.
-- exclusiones a revisar: no se cambian; quedan senaladas y son el hallazgo `exclusion_indebida` al guardar.
+- exclusiones a revisar: no se cambian; quedan senaladas y son el hallazgo `exclusion_indebida` al guardar. El codigo senala ademas, sin
+  depender de la lectura, la de un requisito de criticidad alta que ningun riesgo traza (salvo la derivada al IRA).
 - controles omitidos: aviso `control_no_aprovechado` en la fila, solo si la cita esta en la fuente. La persona decide; no cambia puntajes.
 - contradicciones: con las dos citas verificadas, marca la fila que la trata o, si ninguna, es el hallazgo `contradiccion_sin_riesgo`.
 - circulares: el residual vuelve al inicial.
@@ -27,6 +28,7 @@ AVISOS = ("fusionada", "duplicado_sin_fusionar", "control_no_aprovechado", "cont
           "circular", "exclusion_indebida", "redactado_por_exclusion", "control_sumado")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 1500
 URS_MAX, _NIVELES = 3, ("S", "P", "D")
+CRITICIDAD_ALTA = ("CRITICO", "ALTO")      # las del URS; las funciones del HLRA no sirven de señal (hoy todas salen criticas)
 _RESIDUALES = (("Pres", "P"), ("Dres", "D"))
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_ra.consolidar.txt")
@@ -418,6 +420,24 @@ def _severidad_dispar(cambios, fuera: set):
                         cambios.avisar(i, {"c": "severidad_dispar"})
 
 
+def _criticas_sin_riesgo(cambios, fuera: set, paquete: dict) -> list:
+    """[(fila_id, urs_id)] de las exclusiones escritas sobre un requisito de criticidad alta del URS que ningun riesgo vivo traza y que no
+    se derivan al IRA. No depende de lo que diga la lectura."""
+    requisitos = {r["id"]: r for r in (paquete.get("urs") or {}).get("requisitos") or []}
+    trazados = {u for i, f in cambios.filas.items() if i not in fuera and f["clase"] == "riesgo" and f.get("estado") != "descartado"
+                for u in cambios.campos(i).get("urs") or []}
+    out = []
+    for fid, f in cambios.filas.items():
+        if f["clase"] != "exclusion" or not cambios.editable(fid) or cambios.campos(fid).get("marcador"):
+            continue
+        for u in _urs(f):
+            r = requisitos.get(u)
+            if r and r.get("criticidad") in CRITICIDAD_ALTA and u not in trazados \
+                    and not ctl.derivada_al_ira(f.get("texto"), r.get("texto"), r.get("grupo")):
+                out.append((fid, u))
+    return out
+
+
 def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> dict:
     """Determinista. `respuestas`: [(lote, veredicto)] de las partes leidas; `completa`: se leyeron todas. Devuelve {"campos": {fila_id: (campos,
     origenes|None)}, "descartar": [(fila_id, fila_id_que_la_absorbe)], "informe": {"fusiones", "contradicciones", "exclusiones", "avisos"}}.
@@ -447,6 +467,10 @@ def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> 
     descartar = []
     fusiones = _fusionar(cambios, grupos, descartar)
     absorbidas = dict(descartar)
+    for fid, u in _criticas_sin_riesgo(cambios, set(absorbidas), paquete):
+        if u not in {x["urs"] for x in senaladas}:      # lo que la lectura ya senalo conserva su motivo
+            cambios.avisar(fid, {"c": "exclusion_indebida", "m": "funcion_central"})
+            senaladas.append({"urs": u, "m": "funcion_central"})
     registro = [{**c, "fila": absorbidas.get(c["fila"], c["fila"])} for c in registro]
     confirmadas = {absorbidas.get(i, i) for i in confirmadas}
     fuera = set(absorbidas)
