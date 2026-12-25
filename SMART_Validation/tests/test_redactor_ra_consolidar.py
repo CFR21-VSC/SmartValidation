@@ -143,6 +143,14 @@ def test_los_duplicados_se_fusionan_en_la_primera_con_el_maximo_y_la_union():
     assert r["informe"]["fusiones"] == [{"en": "f1", "n": 1}] and {"c": "fusionada", "n": 1} in campos["consolidacion"]
 
 
+def test_dos_filas_con_brechas_o_funciones_distintas_no_se_fusionan_y_queda_avisado():
+    for clave, x, y in (("gap", "GAP-01", "GAP-02"), ("fc", "FC-01", "FC-02")):
+        a, b = _fila("f1", **{clave: x}), _fila("f2", **{clave: y})
+        r = _aplicar([a, b], lambda l: _resp(duplicados=[{"filas": [_rid(l, "f1"), _rid(l, "f2")]}]))
+        assert r["descartar"] == [] and r["informe"]["fusiones"] == [], clave
+        assert {"c": "duplicado_sin_fusionar"} in r["campos"]["f2"][0]["consolidacion"], clave
+
+
 def test_una_baja_ya_leida_se_conserva_al_fusionar():
     a = _fila("f1", control="algo", P_propuesta=2, Pres_propuesta=1, respaldo_residual="control")
     b = _fila("f2", P_propuesta=3, Pres_propuesta=3)

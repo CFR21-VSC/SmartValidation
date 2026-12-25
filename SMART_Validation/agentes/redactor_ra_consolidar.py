@@ -370,7 +370,8 @@ def _fusionar(cambios, grupos, descartar: list) -> list:
             fuera = set(urs[URS_MAX:])
             cubiertos = {u for i, f in cambios.filas.items() if i not in ids and i not in hechas and f.get("estado") != "descartado"
                          for u in cambios.campos(i).get("urs") or []}
-            if fuera - cubiertos:      # fusionar dejaria un requisito sin riesgo: quedan las dos, avisado
+            distintas = any(a.get(k) and b.get(k) and a[k] != b[k] for k in ("gap", "fc"))
+            if fuera - cubiertos or distintas:      # fusionar dejaria un requisito, una brecha o una funcion sin riesgo: quedan las dos, avisado
                 cambios.avisar(otra, {"c": "duplicado_sin_fusionar"})
                 continue
             nuevos = {"urs": urs[:URS_MAX], "contradiccion": bool(a.get("contradiccion") or b.get("contradiccion")),
