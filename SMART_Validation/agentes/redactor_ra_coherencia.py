@@ -248,9 +248,14 @@ def _corregir_deteccion(fila: dict, campos: dict, paquete: dict):
     return {"c": "inicial_d_corregido", "D": antes, "Dres": residual}
 
 
-def _quitar_requisito(campos: dict, urs_id: str, fid: str, vigentes: dict, filas: list) -> bool:
-    """Sale de la fila solo si ella conserva otro requisito (y otra cita del peligro) y el que sale sigue con riesgo o exclusion en otra."""
+def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, filas: list, paquete: dict) -> bool:
+    """Sale de la fila solo si ella conserva otro requisito (y otra cita del peligro), el que sale sigue con riesgo o exclusion en otra y la
+    fila no pierde ni baja el piso de severidad de su tema."""
+    fid = fila["id"]
     resto = [u for u in campos["urs"] if u != urs_id]
+    antes, despues = pisos.piso_de({**fila, "campos": campos}, paquete), pisos.piso_de({**fila, "campos": {**campos, "urs": resto}}, paquete)
+    if antes and (not despues or despues["piso"] < antes["piso"]):
+        return False
     citas = campos.get("origen_peligro") or []
     quedan = [o for o in citas if o != {"tipo": "urs", "ref": urs_id}]
     cubierto = any(f["id"] != fid and f.get("estado") != "descartado" and urs_id in (vigentes.get(f["id"], f["campos"]).get("urs") or [])
@@ -283,7 +288,7 @@ def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list
         for urs_id in dict.fromkeys(voto["requisitos_ajenos"]):
             if urs_id not in campos["urs"]:
                 continue
-            quitado = _quitar_requisito(campos, urs_id, fila["id"], cambios, filas)
+            quitado = _quitar_requisito(campos, urs_id, fila, cambios, filas, paquete)
             nuevos.append({"c": "requisito_quitado" if quitado else "requisito_ajeno", "urs": urs_id})
         texto, anterior = " ".join(voto["fundamento"].split()), campos["fundamento"]
         if texto and texto != anterior:

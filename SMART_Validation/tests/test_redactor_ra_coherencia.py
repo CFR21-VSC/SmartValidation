@@ -162,6 +162,18 @@ def test_dos_filas_no_dejan_un_requisito_sin_nadie():
     assert r["campos"]["f1"]["urs"] == ["URS-001"] and r["campos"]["f2"]["urs"] == ["URS-003", "URS-002"]
 
 
+def test_un_requisito_ajeno_no_se_quita_si_la_fila_perderia_el_piso_de_su_tema():
+    p = _p()
+    ids = [r["id"] for r in p["urs"]["requisitos"]]
+    assert "URS-002" in ids
+    next(r for r in p["urs"]["requisitos"] if r["id"] == "URS-002")["texto"] = "registrar los eventos adversos de cada muestra"
+    fila = _fila("f1", urs=("URS-001", "URS-002"), S_propuesta=4)
+    assert coh.pisos.piso_de(fila, p) and not coh.pisos.piso_de({**fila, "campos": {**fila["campos"], "urs": ["URS-001"]}}, p)
+    r = _aplicar([fila, _excl("e1", urs="URS-002")], _voto(requisitos_ajenos=["URS-002"]), p=p)
+    c = r["campos"]["f1"]
+    assert c["urs"] == ["URS-001", "URS-002"] and c["coherencia"] == [{"c": "requisito_ajeno", "urs": "URS-002"}]
+
+
 def test_un_requisito_que_la_fila_no_tiene_se_ignora():
     assert _aplicar([_fila("f1")], _voto(requisitos_ajenos=["URS-099"]))["campos"] == {}
 
