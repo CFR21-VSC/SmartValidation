@@ -57,7 +57,7 @@
 .sv-redactor-edicion textarea { width: 100%; box-sizing: border-box; }
 .sv-redactor-guardar { margin-top: var(--sv-e-5); border-top: 2px solid var(--sv-marino); padding-top: var(--sv-e-3); }
 .sv-redactor-motivos { color: var(--sv-atencion); }
-.sv-redactor-cobertura .sv-sub { margin: var(--sv-e-1) 0; }
+.sv-redactor-cobertura .sv-sub, .sv-redactor-consolidacion .sv-sub { margin: var(--sv-e-1) 0; }
 @media (max-width: 720px) { .sv-redactor-datos { grid-template-columns: 1fr; } .sv-redactor-select { width: 100%; } }
 
 /* Redactar documentos: selector de documento y confirmaciones del documento */

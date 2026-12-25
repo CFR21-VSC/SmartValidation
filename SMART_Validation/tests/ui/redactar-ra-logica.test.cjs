@@ -205,6 +205,35 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.match(t, /eludir/); assert.match(t, /detección residual 2/);
   });
 
+  caso('RA: la consolidación se explica por fila, con la fuente y la cita', () => {
+    const f = riesgo({ campos: { ...riesgo().campos, consolidacion: [{ c: 'fusionada', n: 2 }, { c: 'control_no_aprovechado', fuente: 'MAN-1 §2', cita: 'exige un motivo' },
+      { c: 'contradiccion_no_confirmada' }, { c: 'severidad_dispar' }, { c: 'circular' }, { c: 'contradiccion' }, { c: 'duplicado_sin_fusionar' }, { c: '<img>' }] } });
+    const t = L.avisosDeConsolidacion(f);
+    assert.strictEqual(t.length, 7);
+    assert.match(t[0], /2 fila/); assert.match(t[1], /MAN-1 §2/); assert.match(t[1], /«exige un motivo»/);
+    assert.strictEqual(t.join(' ').includes('<img>'), false);
+    assert.deepStrictEqual(L.avisosDeConsolidacion(riesgo()), []);
+    assert.match(L.avisosDeConsolidacion({ clase: 'exclusion', campos: { consolidacion: [{ c: 'exclusion_indebida', m: 'ya_tiene_riesgos' }] } })[0], /ya tiene riesgos/);
+    assert.match(L.avisosDeConsolidacion({ clase: 'riesgo', estado: 'descartado', campos: {}, confirmado: { _consolidacion: { c: 'duplicado_consolidacion', en: 'r1' } } })[0], /[Vv]olver a pendiente/);
+    assert.match(L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'consolidacion_misma_funcion', Pres: 1 } } })), /probabilidad residual 1/);
+  });
+  caso('RA: el bloque de consolidación lista fusiones, contradicciones y exclusiones; si no se hizo lo dice', () => {
+    assert.strictEqual(L.bloqueConsolidacion(null, []), null);
+    const b = L.bloqueConsolidacion({ resultado: 'consolidado', partes: 2, fusiones: [{ en: 'r1', n: 1 }], exclusiones: [{ urs: 'URS-003', m: 'funcion_central' }],
+      contradicciones: [{ fila: '', a: { fuente: 'MAN-1', cita: 'permite pausar' }, b: { fuente: 'MAN-2', cita: 'nunca se pausa' } }], avisos: { severidad_dispar: 2 } },
+      [{ id: 'r1', texto: 'Un peligro de prueba' }]);
+    assert.strictEqual(b.titulo, 'Consolidación'); assert.match(b.resumen, /2 partes/);
+    const todo = b.listas.map((l) => l.titulo + ' ' + l.items.join(' ')).join(' | ');
+    for (const r of [/Un peligro de prueba/, /URS-003/, /función central/, /MAN-1: «permite pausar»/, /MAN-2: «nunca se pausa»/, /[Nn]inguna fila/]) assert.match(todo, r);
+    const no = L.bloqueConsolidacion({ resultado: 'no_realizada', partes: 1, causa: 'limite', fusiones: [], exclusiones: [], contradicciones: [], avisos: {} }, []);
+    assert.match(no.resumen, /no se pudo/); assert.match(no.resumen, /guardar igual/i); assert.strictEqual(no.atencion, true);
+  });
+  caso('RA: los hallazgos nuevos se leen en frases', () => {
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'consolidacion_no_realizada', donde: '0' }), /documento entero/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'contradiccion_sin_riesgo', donde: 'C1' }), /contradicción.*\(C1\)/);
+    assert.strictEqual(L.descartesPorMotivo({ duplicado_consolidacion: 1 })[0].texto === 'otro motivo', false);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

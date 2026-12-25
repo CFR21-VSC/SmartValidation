@@ -1,9 +1,10 @@
 // Prueba e2e de «Redactar documentos» para el RA (análisis de riesgos): login real, base aislada y proveedor SIMULADO (AGENTES_GUION);
 // nunca el proveedor real ni los puertos reservados. Datos inventados. El servidor de prueba se detiene siempre al terminar.
-// Un solo servidor y un solo navegador. Cuatro proyectos con HLRA, URS y FRS guardados, todo por caminos reales de la pantalla (sin tocar la base para forzar hallazgos):
+// Un solo servidor y un solo navegador. Cinco proyectos con HLRA, URS y FRS guardados, todo por caminos reales de la pantalla (sin tocar la base para forzar hallazgos):
 //   PA: recorrido completo de la pantalla y guardado directo.
 //   PB: la persona elige la detección residual 1 (menor que D) en un riesgo sin control existente (residual_sin_control): hallazgo CON corrección; «Aplicar corrección» guarda.
 //   PD: cinco riesgos de nivel medio: hallazgo SIN corrección (aplanamiento); solo «Guardar igual».
+//   PE: la lectura del documento entero señala una exclusión: bloque «Consolidación», aviso en la fila, hallazgo con «Guardar igual».
 //   PC: el proyecto se cierra antes de guardar (409): se ve el motivo y no se ofrece «Guardar igual».
 // El armador, el cálculo, los pisos y la autoverificación son los de producción; no hay ningún gancho en el código de producto.
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -12,9 +13,9 @@ const A = require('./_ayuda-pantallas.cjs');
 
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
-const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc', PD = 'dddddddd-4444-4444-8444-dddddddddddd';
-const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC, PD] }];
-const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033'], [PD, 'Sistema de muestras D', 'LAB-034']];
+const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc', PD = 'dddddddd-4444-4444-8444-dddddddddddd', PE = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee';
+const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC, PD, PE] }];
+const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033'], [PD, 'Sistema de muestras D', 'LAB-034'], [PE, 'Sistema de muestras E', 'LAB-035']];
 const CAPTURAS = process.env.SV_CAPTURA_DIR || '';
 const IA = /asistencia de (la )?IA|asistido por IA|revisad[oa] por (una )?persona|generad[oa] (por|con) (IA|inteligencia)|redactad[oa] con IA/i;
 
@@ -28,19 +29,24 @@ const CONTROL_SIN_FUENTE = 'El procedimiento de calibracion mensual del termomet
 const MOTIVO = 'La conservacion del registro no tiene un modo de falla funcional propio';
 const FUND = 'Afecta la confiabilidad del registro de la muestra en el laboratorio';
 const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', origenes: [], mitigacion: '', S, P, D, Pres: P, Dres: D, respaldo_residual: 'ninguno', fundamento: FUND, gap: '', fc: '', origen_peligro: [{ tipo: 'urs', ref: urs[0] }], contradiccion: false, ...(extra || {}) });
+// La última respuesta de cada guion es la lectura del documento entero (consolidación).
+const SIN_NADA = { duplicados: [], exclusiones_a_revisar: [], controles_omitidos: [], contradicciones: [], circulares: [] };
 // Una salida por tanda del escenario: T01 (URS-001 y URS-002), T02 (URS-003), T03 (URS-NF-001, exclusión), T04 (URS-NF-002).
 const GUION = [
   { riesgos: [riesgo(['URS-001'], PEL1, 4, 3, 2),                                                                   // normal
     riesgo(['URS-002'], PEL2, 3, 2, 3, { mitigacion: MITIGACION, Dres: 2, respaldo_residual: 'mitigacion' })], exclusiones: [] },   // con mitigación escrita
   { riesgos: [riesgo(['URS-003'], PEL3, 2, 2, 2)], exclusiones: [] },                                                // alarmas de temperatura: piso 4, el modelo propone 2
   { riesgos: [], exclusiones: [{ urs: ['URS-NF-001'], motivo: MOTIVO }] },                                            // exclusión con motivo
-  { riesgos: [riesgo(['URS-NF-002'], PEL4, 3, 2, 2, { control: CONTROL_SIN_FUENTE })], exclusiones: [] }];           // control que ninguna fuente describe
+  { riesgos: [riesgo(['URS-NF-002'], PEL4, 3, 2, 2, { control: CONTROL_SIN_FUENTE })], exclusiones: [] },           // control que ninguna fuente describe
+  SIN_NADA];
 // PD: cinco riesgos de nivel medio, sin exclusión ni mitigación: la matriz queda plana (hallazgo sin corrección propuesta).
 const GUION_D = [
   { riesgos: [riesgo(['URS-001'], PEL1, 3, 2, 2), riesgo(['URS-002'], PEL2, 2, 3, 3)], exclusiones: [] },
   { riesgos: [riesgo(['URS-003'], 'Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido', 4, 2, 2)], exclusiones: [] },
   { riesgos: [riesgo(['URS-NF-001'], 'El registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 3, 3, 2)], exclusiones: [] },
-  { riesgos: [riesgo(['URS-NF-002'], 'Una consulta tarda demasiado y el analista trabaja con datos desactualizados', 2, 2, 3)], exclusiones: [] }];
+  { riesgos: [riesgo(['URS-NF-002'], 'Una consulta tarda demasiado y el analista trabaja con datos desactualizados', 2, 2, 3)], exclusiones: [] },
+  SIN_NADA];
+const GUION_E = [...GUION.slice(0, -1), { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] }];
 const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
   'acceso indebido': { S: 4, P: 2, D: 2, Pres: 2, Dres: 2 }, 'historial': { S: 3, P: 3, D: 2, Pres: 3, Dres: 2 }, 'datos desactualizados': { S: 2, P: 2, D: 3, Pres: 2, Dres: 3 } };
 // Lo que la persona confirma en cada riesgo (reconocido por una parte de su peligro).
@@ -83,7 +89,8 @@ async function memoriaLibreGb() {
   ok(true, 'memoria libre suficiente: ' + libre.toFixed(1) + ' GB');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_ra_'));
   const vivo = path.join(tmp, 'guion.json'), fuente = path.join(tmp, 'fuente.json'), sembrador = path.join(tmp, 'sembrar.py');
-  const fuenteD = path.join(tmp, 'fuente_d.json');
+  const fuenteD = path.join(tmp, 'fuente_d.json'), fuenteE = path.join(tmp, 'fuente_e.json');
+  fs.writeFileSync(fuenteE, JSON.stringify(GUION_E));
   fs.writeFileSync(fuente, JSON.stringify(GUION)); fs.writeFileSync(fuenteD, JSON.stringify(GUION_D)); fs.writeFileSync(sembrador, SEMBRADOR);
   const raiz = path.resolve(__dirname, '..', '..');
   const py = (script, ...args) => execFileSync(A.PY, ['-I', script, ...args], { stdio: 'pipe' });
@@ -91,7 +98,7 @@ async function memoriaLibreGb() {
     s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', AGENTES_GUION: vivo, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
       AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', REDACTORES_HABILITADOS: 'RA', REDACTOR_URS_GUARDADOS_POR_MIN: '60', VERIFICADOR_HABILITADO: '0' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
-    for (const pid of [PA, PB, PC, PD]) py(sembrador, raiz, s.dbPath, pid, pid === PD ? fuenteD : fuente, path.join(tmp, 'g_' + pid + '.json'));
+    for (const pid of [PA, PB, PC, PD, PE]) py(sembrador, raiz, s.dbPath, pid, pid === PD ? fuenteD : pid === PE ? fuenteE : fuente, path.join(tmp, 'g_' + pid + '.json'));
     const sql = (q, ...args) => execFileSync(A.PY, ['-I', '-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit(); c.close()', s.dbPath, q, ...args], { stdio: 'pipe' });
     browser = await A.chromium.launch();
     const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -231,6 +238,21 @@ async function memoriaLibreGb() {
     const dD = await docRa(PD);
     ok(dD.st === 200 && idsDe(dD.t) === 'RA-001,RA-002,RA-003,RA-004,RA-005' && /autoverificacion_aceptada/.test(dD.t), '6/7. «Guardar igual» guarda con ids RA-001…RA-005 y deja registrado el hallazgo aceptado: ' + idsDe(dD.t));
     ok(!IA.test(await p.locator('body').innerText()) && !IA.test(dD.t), '9. el RA guardado igual tampoco dice «asistencia de IA» ni «revisado por una persona»');
+
+    // ── PE. Consolidación: el bloque, el aviso en la fila y el hallazgo con su salida ──────────────────────────────────
+    await aTrabajo(PE);
+    const bloque = p.locator('[data-panel="consolidacion"]');
+    ok(/Consolidación/.test(await bloque.innerText()) && /Se leyó el documento entero/.test(await bloque.innerText())
+      && await bloque.locator('summary:has-text("Exclusiones a revisar (1)")').count() === 1, '10. la revisión muestra el bloque «Consolidación» con la exclusión a revisar');
+    ok(/Esta exclusión quedó señalada/.test(await art('conservacion del registro').locator('[data-consolidacion="fila"]').innerText()), '10. la fila de la exclusión queda señalada');
+    await aceptarTodo(CONF, true);
+    await pedirGuardado();
+    await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
+    ok(await li('exclusion_indebida').count() === 1 && (await docRa(PE)).st === 404, '10. guardar avisa la exclusión señalada y no guarda todavía');
+    await dlg().locator('input[type="checkbox"]').check();
+    await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
+    await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
+    ok((await docRa(PE)).st === 200, '10. «Guardar igual» guarda el RA');
 
     // ── PC. Proyecto cerrado: se ve el motivo y no se ofrece «Guardar igual» ────────────────────────────────────────────
     await aTrabajo(PC);
