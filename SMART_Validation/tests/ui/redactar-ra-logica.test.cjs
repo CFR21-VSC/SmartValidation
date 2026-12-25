@@ -234,6 +234,14 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.descartesPorMotivo({ duplicado_consolidacion: 1 })[0].texto === 'otro motivo', false);
   });
 
+  caso('RA: lo descartado por ser de infraestructura se lista como pendiente para el IRA', () => {
+    const d = L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, pendientes_ira: [{ urs: ['URS-003'], texto: 'La caida del servidor de prueba' }] });
+    assert.match(d.resumen, /1 riesgo\(s\) pendiente\(s\) para el IRA/);
+    assert.deepStrictEqual(d.listas.find((l) => /Pendiente para el IRA \(1\)/.test(l.titulo)).items, ['URS-003 · La caida del servidor de prueba']);
+    assert.doesNotMatch(L.filasCobertura({ urs_sin_riesgo: [] }).resumen, /IRA/);
+    assert.strictEqual(L.descartesPorMotivo({ infraestructura_al_ira: 1 })[0].texto === 'otro motivo', false);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

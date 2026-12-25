@@ -790,15 +790,19 @@ export function filasCobertura(c) {
     const funciones = deId(c.funciones_sin_riesgo);
     const totalBrechas = Number.isInteger(c.total_brechas_sin_riesgo) ? c.total_brechas_sin_riesgo : brechas.length;
     const totalFunciones = Number.isInteger(c.total_funciones_sin_riesgo) ? c.total_funciones_sin_riesgo : funciones.length;
+    const ira = (Array.isArray(c.pendientes_ira) ? c.pendientes_ira : []).filter((x) => x && typeof x.texto === 'string')
+      .map((x) => (Array.isArray(x.urs) ? x.urs.join(', ') + ' · ' : '') + x.texto);
     return { titulo: 'Lo que quedó sin riesgo', resumen: 'Cobertura: ' + total + ' requisito(s) sin riesgo ni exclusión con motivo.'
         + (totalBrechas ? ' Hay ' + totalBrechas + ' brecha(s) o punto(s) abierto(s) sin riesgo.' : '')
         + (totalFunciones ? ' Hay ' + totalFunciones + ' función(es) crítica(s) del HLRA sin riesgo.' : '')
-        + (totalPerdidas ? ' Hay ' + totalPerdidas + ' fuente(s) sin revisar: no entraron en ninguna tanda.' : ''),
+        + (totalPerdidas ? ' Hay ' + totalPerdidas + ' fuente(s) sin revisar: no entraron en ninguna tanda.' : '')
+        + (ira.length ? ' Hay ' + ira.length + ' riesgo(s) pendiente(s) para el IRA (infraestructura): no entran en el RA.' : ''),
       listas: [{ titulo: 'Requisitos sin riesgo ni exclusión (' + total + ')', items: sin },
         { titulo: 'Brechas y puntos abiertos sin riesgo (' + totalBrechas + ')', items: brechas },
         { titulo: 'Funciones críticas del HLRA sin riesgo (' + totalFunciones + ')', items: funciones },
         { titulo: 'Fuentes que no entraron en ninguna tanda (' + totalPerdidas + ')',
-          items: perdidas.map((id) => conTitulo(id, Object.hasOwn(titulos, id) ? titulos[id] : '')) }] };
+          items: perdidas.map((id) => conTitulo(id, Object.hasOwn(titulos, id) ? titulos[id] : '')) }]
+        .concat(ira.length ? [{ titulo: 'Pendiente para el IRA (' + ira.length + ')', items: ira }] : []) };
   }
   if (Number.isInteger(c.total_funciones) || Number.isInteger(c.total_pasos)) {
     return { resumen: 'Cobertura: ' + (c.total_funciones || 0) + ' función(es) en uso y ' + (c.total_pasos || 0) + ' paso(s) del mapa sin requisito.',
@@ -840,7 +844,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

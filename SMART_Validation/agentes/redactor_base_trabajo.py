@@ -409,6 +409,8 @@ class Trabajador:
                              "sin_aceptados": bool(ok and not res["items"] and sum(res["descartados"].values()) > 0)})   # devolvio items y se descartaron todos: no pasa en silencio
             if ok and res.get("urs_descartados"):
                 progreso[-1]["urs_descartados"] = res["urs_descartados"]
+            if ok and res.get("al_ira"):
+                progreso[-1]["al_ira"] = res["al_ira"]
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if perfil.residual is not None:       # falla cerrado: nada baja por un control hasta que la segunda lectura lo sostenga

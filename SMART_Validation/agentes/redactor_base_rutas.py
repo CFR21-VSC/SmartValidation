@@ -724,6 +724,9 @@ class RedactorRutas:
             p = alm.propuesta(db, perfil, pid, tid, tanda=tanda, desde=nums["desde"], limite=nums["limite"], paquete=paquete)
             todas = alm.filas_de(db, tid)
             cobertura = perfil.cobertura(todas, paquete) if paquete is not None else None
+            al_ira = [a for x in t["progreso"] for a in x.get("al_ira") or []]
+            if cobertura is not None and al_ira:        # descartados por ser solo de infraestructura: se muestran para llevarlos al IRA
+                cobertura = {**cobertura, "pendientes_ira": al_ira}
             p["filas"] = [perfil.fila_publica(f, paquete) for f in p["filas"]]
             extra = {}
             sec = seccion_verificacion(S, perfil, t, todas, paquete) if getattr(perfil, "verificacion", None) is not None else None

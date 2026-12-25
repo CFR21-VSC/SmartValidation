@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
-from . import config, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
+from . import config, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
@@ -27,7 +27,7 @@ RESPALDOS = ("control", "mitigacion", "ninguno")
 MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "demasiados_urs", "ref_inexistente",
                     "ref_fuera_de_tanda", "escala_fuera_de_rango", "residual_mayor", "gap_inexistente", "fc_inexistente", "contiene_id",
                     "norma_citada", "cifra_sin_origen", "juicio_de_aptitud", "duplicado",
-                    "exclusion_indebida", "peligro_sin_cita",
+                    "exclusion_indebida", "peligro_sin_cita", "infraestructura_al_ira",
                     # ajustes visibles: el riesgo se conserva pero se tira algo del modelo (se cuentan para que no pasen en silencio)
                     "control_sin_origen_descartado", "origenes_sin_control_descartados",
                     # solo al editar el control: la fuente que cita no lo dice
@@ -69,6 +69,7 @@ EXPLICACION_DE_MOTIVO = {
     "juicio_de_aptitud": "un texto opinaba sobre el sistema o su cumplimiento, o hacía una recomendación",
     "duplicado": "repetía un riesgo ya propuesto",
     "exclusion_indebida": "la exclusión no se sostiene: el requisito necesita al menos un riesgo (no es de copia de seguridad ni de infraestructura, o es de roles y permisos)",
+    "infraestructura_al_ira": "la falla era solo de infraestructura y eso se evalúa en el IRA: proponé la falla de la función del sistema, si la hay",
     "control_sin_origen_descartado": "el control no citaba ninguna fuente",
     "origenes_sin_control_descartados": "citaba orígenes sin describir un control",
     "control_sin_fuente": "la fuente citada no dice lo que afirmaba el control",
@@ -94,7 +95,7 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema())
 
 
-_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_textos.py",
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_textos.py",
                     "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
@@ -504,7 +505,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     en_tanda = set(tanda.get("items") or [])
     ctx = tr.contexto_de_tanda(tanda, paquete)
     mostrado = respaldo_del_mensaje(tanda, paquete)
-    items, riesgos = [], []
+    items, riesgos, al_ira = [], [], []
     pares = tr.pares_de_brechas(paquete)
     for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
                                            ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):
@@ -520,6 +521,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                         urs_descartados.setdefault(u, []).append(motivo)         # solo ids de la tanda y codigos
                 continue
             sin_accion = con_control = False
+            if clase == "riesgo" and not x["contradiccion"] and infra.solo_infraestructura(x["peligro"], paquete):
+                descartados["infraestructura_al_ira"] = descartados.get("infraestructura_al_ira", 0) + 1
+                al_ira.append({"urs": list(x["urs"]), "texto": _plano(x["peligro"])})
+                continue
             if clase == "riesgo":
                 con_control = bool(_plano(x["control"]))
                 x = _sin_respaldo(x, paquete)
@@ -540,10 +545,29 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     for u in tanda.get("cubiertos") or []:          # se volvio a pedir el riesgo perdido y no llego: sigue pendiente
         if u not in con_riesgo and u not in urs_descartados:
             urs_descartados[u] = list((tanda.get("motivos") or {}).get(u) or [])
+    _huerfanos_de_infra(al_ira, tanda, paquete, con_riesgo, items, urs_descartados)
     if str(tanda.get("id", "")).startswith("R") and not tanda.get("sin_marcadores"):
         cubiertos = tr.cubiertos([{"clase": i["clase"], "estado": "propuesto", "texto": i["texto"], "campos": i["campos"]} for i in items])
         items += [_marcador(tanda["id"], tanda["grupo"], u) for u in tanda.get("items") or [] if u not in cubiertos]
-    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "urs_descartados": urs_descartados}
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "urs_descartados": urs_descartados, "al_ira": al_ira}
+
+
+def _huerfanos_de_infra(al_ira: list, tanda: dict, paquete: dict, con_riesgo: set, items: list, urs_descartados: dict) -> None:
+    """Un requisito de la tanda que se quedo sin nada porque su riesgo era de infraestructura: si el requisito tambien lo es, se excluye al
+    IRA; si es funcional, esa exclusion no se sostiene y queda pendiente (se vuelve a pedir)."""
+    excluidos = {u for i in items if i["clase"] == "exclusion" for u in i["campos"]["urs"]}
+    citados = {u for a in al_ira for u in a["urs"]}
+    por_id = fu_urs.por_id(paquete["urs"])
+    for u in tanda.get("items") or []:
+        if u not in citados or u in con_riesgo or u in excluidos or u in (tanda.get("cubiertos") or []):
+            continue
+        if ctl.exclusion_indebida(infra.MOTIVO_AL_IRA, por_id[u]["texto"], por_id[u].get("grupo")):
+            motivos = urs_descartados.setdefault(u, [])
+            if "infraestructura_al_ira" not in motivos:
+                motivos.append("infraestructura_al_ira")
+        else:
+            urs_descartados.pop(u, None)
+            items.append(_item_exclusion({"urs": [u], "motivo": infra.MOTIVO_AL_IRA}, tanda))
 
 
 def _urs_del_item(item: dict) -> list:

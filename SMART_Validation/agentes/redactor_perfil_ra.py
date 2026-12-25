@@ -42,16 +42,19 @@ def apartar_vinculos(verificado: dict, pares=None) -> dict:
 
 def redactar_tanda(tanda, paquete, proveedor, *, modelo, tope_usd, reloj=None) -> dict:
     kw = {} if reloj is None else {"reloj": reloj}
-    visto = {}
+    visto, al_ira = {}, []
 
     def verificar_y_anotar(texto, t, p):       # la base no conoce los requisitos de lo descartado: se anotan aca (ids y codigos)
         v = verificar(texto, t, p)
         visto.clear()
         visto.update(v.get("urs_descartados") or {})
+        al_ira[:] = v.get("al_ira") or []
         return apartar_vinculos(v, tr.pares_de_brechas(p))
     perfil = dataclasses.replace(PERFIL, verificar=verificar_y_anotar)
     res = bm.redactar_tanda_generico(perfil, tanda, paquete, proveedor, modelo=modelo, tope_usd=tope_usd, **kw)
-    return {**res, "urs_descartados": dict(visto)} if res["resultado"] == "redactado" and visto else res
+    if res["resultado"] != "redactado":
+        return res
+    return {**res, **({"urs_descartados": dict(visto)} if visto else {}), **({"al_ira": list(al_ira)} if al_ira else {})}
 
 
 def verificar(texto, tanda, paquete) -> dict:
