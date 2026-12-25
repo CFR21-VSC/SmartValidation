@@ -116,6 +116,16 @@ def test_sin_un_riesgo_valido_la_exclusion_queda_avisada_con_su_hallazgo(tmp_pat
     assert _correr(m) == "listo" and m.prov.llamadas == 3
 
 
+def test_si_la_repesca_dirigida_solo_trae_infraestructura_queda_pendiente_para_el_ira(tmp_path):
+    infra = "El servidor falla durante la jornada y el servicio no queda disponible para los usuarios"
+    m = _mundo(tmp_path, [_senal(), salida([riesgo(urs=["URS-002"], peligro=infra)])])
+    assert _correr(m) == "listo"
+    t = _trabajo(m)
+    pendientes = [a for x in t["progreso"] for a in x.get("al_ira") or []]
+    assert [a["urs"] for a in pendientes] == [["URS-002"]]
+    assert _entrada(m)["exclusiones"][0]["r"] == "sin_riesgo_valido" and len(_filas(m, "riesgo")) == 1
+
+
 def test_si_la_llamada_falla_queda_como_hoy_y_cobra(tmp_path):
     m = _mundo(tmp_path, [_senal(), {"_error": "limite"}])
     assert _correr(m) == "listo"

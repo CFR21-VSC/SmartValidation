@@ -890,6 +890,10 @@ class Trabajador:
             for motivo, k in motivos.items():
                 descartados[motivo] = descartados.get(motivo, 0) + k
         if not items and not vinculadas:
+            if res.get("al_ira"):      # lo que se saco por ser solo de infraestructura igual queda a la vista, en la entrada de la consolidacion
+                entrada = perfil.consolidacion.entrada(progreso)
+                if entrada is not None:
+                    entrada["al_ira"] = list(entrada.get("al_ira") or []) + list(res["al_ira"])
             return True
         guardar = []
         for it in perfil.enriquecer(items, paquete):
