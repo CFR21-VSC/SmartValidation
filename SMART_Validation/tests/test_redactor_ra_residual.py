@@ -36,8 +36,9 @@ def _campos(**kw):
     return mod.verificar(salida([_riesgo_con_control(**kw)]), ta.particionar(_p())[1], _p())["items"][0]["campos"]
 
 
-def _voto(ident="r01", efecto="impide", misma=False, eludible=False, cita=CITA):
-    return {"id": ident, "efecto": efecto, "misma_funcion": misma, "eludible": eludible, "cita": cita}
+def _voto(ident="r01", efecto="impide", misma=False, eludible=False, cita=CITA, impide="si", revela="si"):
+    return {"id": ident, "efecto": efecto, "misma_funcion": misma, "eludible": eludible, "cita": cita, "impide_esta_falla": impide,
+            "revela_esta_falla": revela}
 
 
 def _fila(campos, ident="f1"):
@@ -93,11 +94,33 @@ def test_cada_dimension_pide_su_efecto():
     assert (m["Pres_propuesta"], m["Dres_propuesta"]) == (1, 1) and "recorte" not in m
 
 
+@pytest.mark.parametrize("valor", ["no", "no_aplica"])
+def test_un_control_que_no_actua_sobre_esta_falla_no_baja_esa_dimension(valor):
+    c = res.marcar(_campos(Dres=1, control="La cuenta se bloquea tras 5 intentos fallidos y avisa el error en el momento"))
+    m = res.aplicar(c, _voto(efecto="impide_y_detecta", revela=valor), FUENTE)
+    assert (m["Pres_propuesta"], m["Dres_propuesta"]) == (1, 3) and m["recorte"] == {"motivo": "lectura_no_revela", "Dres": 1}
+    m = res.aplicar(c, _voto(efecto="impide_y_detecta", impide=valor), FUENTE)
+    assert (m["Pres_propuesta"], m["Dres_propuesta"]) == (3, 1) and m["recorte"] == {"motivo": "lectura_no_impide", "Pres": 1}
+    assert mod.campos_ok(m)
+
+
+@pytest.mark.parametrize("cambio", [{"revela_esta_falla": "quizas"}, {"impide_esta_falla": True}, {"revela_esta_falla": None}])
+def test_una_respuesta_sin_los_valores_cerrados_no_se_acepta(cambio):
+    lote = res.armar_lote([_fila(res.marcar(_campos()))], _p())
+    assert res.validar(lote, {"filas": [{**_voto(), **cambio}]}) is None
+    falta = _voto()
+    del falta["revela_esta_falla"]
+    assert res.validar(lote, {"filas": [falta]}) is None
+
+
 def test_el_esquema_es_estricto_y_con_el_objeto_en_defs():
     esq = res.esquema_salida()
     assert esq["properties"] == {"filas": {"type": "array", "items": {"$ref": "#/$defs/fila"}}} and esq["additionalProperties"] is False
     fila = esq["$defs"]["fila"]
-    assert sorted(fila["required"]) == ["cita", "efecto", "eludible", "id", "misma_funcion"] and fila["additionalProperties"] is False
+    assert sorted(fila["required"]) == ["cita", "efecto", "eludible", "id", "impide_esta_falla", "misma_funcion", "revela_esta_falla"]
+    assert fila["additionalProperties"] is False
+    assert all(fila["properties"][k] == {"$ref": "#/$defs/actua"} for k in ("impide_esta_falla", "revela_esta_falla"))
+    assert esq["$defs"]["actua"] == {"type": "string", "enum": ["si", "no", "no_aplica"]}
     assert fila["properties"]["efecto"]["enum"] == ["impide", "detecta", "impide_y_detecta", "ninguno"]
     assert "anyOf" not in json.dumps(esq)
 
@@ -267,7 +290,8 @@ def test_un_bloqueo_que_la_fuente_dice_que_se_elude_queda_citado_y_no_baja_la_pr
     campos = res.marcar({"control": "El sistema impide cargar un pedido repetido", "P_propuesta": 3, "D_propuesta": 2, "Pres_propuesta": 1,
                          "Dres_propuesta": 2})
     fuente = "El sistema impide cargar un pedido repetido, salvo que el operador desactive la comprobacion."
-    voto = {"efecto": "impide", "misma_funcion": False, "eludible": True, "cita": "impide cargar un pedido repetido"}
+    voto = {"efecto": "impide", "misma_funcion": False, "eludible": True, "cita": "impide cargar un pedido repetido", "impide_esta_falla": "si",
+            "revela_esta_falla": "no_aplica"}
     leido = res.aplicar(campos, voto, fuente)
     assert (leido["Pres_propuesta"], leido["control"]) == (3, "El sistema impide cargar un pedido repetido")
     assert leido["recorte"]["motivo"] == "lectura_eludible"

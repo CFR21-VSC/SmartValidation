@@ -539,6 +539,7 @@ const MOTIVOS_DE_RECORTE = Object.freeze({
   sin_segunda_lectura: 'no se pudo hacer la segunda lectura del control', lectura_no_cubre: 'según su fuente, el control no impide ni detecta esta falla',
   lectura_misma_funcion: 'el control es la misma función cuya falla describe el riesgo', lectura_eludible: 'su fuente dice que el control se puede eludir o desactivar',
   lectura_sin_cita: 'la segunda lectura no encontró en la fuente un texto que sostenga el control',
+  lectura_no_impide: 'el control no impide esta falla', lectura_no_revela: 'el control no revela esta falla',
   consolidacion_misma_funcion: 'al mirar el documento entero, el control es la misma función cuya falla describe el riesgo'
 });
 const FACTORES_RESIDUALES = [['Pres', 'probabilidad residual'], ['Dres', 'detección residual']];

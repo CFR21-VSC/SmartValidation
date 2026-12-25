@@ -605,7 +605,8 @@ class Trabajador:
         uso["costo_usd"] = costo
         votos = res["veredictos"]
         registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None,
-                    "items": [{"id": i["fila_id"], **{k: votos[i["id"]][k] for k in ("efecto", "misma_funcion", "eludible")}}
+                    "items": [{"id": i["fila_id"], **{k: votos[i["id"]][k] for k in ("efecto", "misma_funcion", "eludible", "impide_esta_falla",
+                                                                         "revela_esta_falla")}}
                               for i in lote["items"] if i["id"] in votos]}
         try:
             return bitacora.registrar(db, agente=lectura.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),

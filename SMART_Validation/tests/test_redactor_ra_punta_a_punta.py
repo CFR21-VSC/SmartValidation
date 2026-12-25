@@ -260,7 +260,8 @@ def guion_rehecho():
             {"riesgos": [consulta, _riesgo(["URS-NF-002"], PELIGRO_INFRA)], "exclusiones": []},
             {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}], "controles_omitidos": omitidos},
             {"riesgos": [_riesgo(["URS-NF-001"], PELIGRO_NUEVO, S=4)], "exclusiones": []},
-            {"filas": [{"id": "r01", "efecto": "detecta", "misma_funcion": False, "eludible": False, "cita": CITA_FRS}]}, coherencia_sin_nada(5)]
+            {"filas": [{"id": "r01", "efecto": "detecta", "misma_funcion": False, "eludible": False, "cita": CITA_FRS,
+                        "impide_esta_falla": "no_aplica", "revela_esta_falla": "si"}]}, coherencia_sin_nada(5)]
 
 
 @pytest.fixture(scope="module")

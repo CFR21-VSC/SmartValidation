@@ -198,7 +198,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   });
 
   caso('RA: los motivos de la segunda lectura se explican, con lo que las reglas habían recortado antes', () => {
-    for (const motivo of ['sin_segunda_lectura', 'lectura_no_cubre', 'lectura_misma_funcion', 'lectura_eludible', 'lectura_sin_cita']) {
+    for (const motivo of ['sin_segunda_lectura', 'lectura_no_cubre', 'lectura_misma_funcion', 'lectura_eludible', 'lectura_sin_cita', 'lectura_no_impide', 'lectura_no_revela']) {
       assert.match(L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo, Pres: 1 } } })), /probabilidad residual 1/, motivo);
     }
     const t = L.avisoDeResidual(riesgo({ campos: { ...riesgo().campos, recorte: { motivo: 'lectura_eludible', Pres: 1, previo: { motivo: 'tipo_de_control', Dres: 2 } } } }));

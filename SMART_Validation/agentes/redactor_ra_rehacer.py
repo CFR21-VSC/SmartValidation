@@ -83,6 +83,8 @@ def aplicar_control(fila: dict, aviso: dict, voto, fuente: str, paquete: dict) -
         return quieto("sin_lectura")
     if voto.get("efecto") == "ninguno" or voto.get("misma_funcion") is not False:
         return sin_efecto
+    if voto.get("impide_esta_falla") != "si" and voto.get("revela_esta_falla") != "si":
+        return sin_efecto
     if ctl.es_circular(fila["texto"], cita, ctl.textos_de_urs(campos["urs"], paquete)):
         return sin_efecto
     if res.aplicar(para_leer(fila, aviso)["campos"], voto, fuente).get("recorte", {}).get("motivo") == "lectura_sin_cita":

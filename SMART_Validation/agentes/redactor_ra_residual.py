@@ -3,7 +3,7 @@
 Falla cerrada por construccion: al guardar la propuesta, todo residual que baja por un control queda en el inicial y marcado
 (`recorte.motivo = "sin_segunda_lectura"`, con el valor propuesto). Solo una lectura que lo sostenga (el control, segun su fuente, impide o
 detecta ESTE modo de falla, no es la funcion que falla, la fuente no dice que se pueda eludir, y trae una cita textual que esta en la fuente)
-vuelve a bajarlo. Un corte, el tope o una respuesta invalida dejan la marca. Lo que la persona elige despues en pantalla no pasa por aca.
+vuelve a bajarlo. Ademas cada dimension pide su «si» propio: impide ESTA falla (probabilidad) y la revela (deteccion). Un corte, el tope o una respuesta invalida dejan la marca. Lo que la persona elige despues en pantalla no pasa por aca.
 Funciones puras salvo `verificar_lote` (una llamada, un reintento por forma invalida). Nada de este modulo registra ni copia texto en un error.
 """
 import json
@@ -19,7 +19,10 @@ PENDIENTE = "sin_segunda_lectura"
 EFECTOS = ("impide", "detecta", "impide_y_detecta", "ninguno")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 3000
 _DIMENSIONES = (("Pres", "P", "impide"), ("Dres", "D", "detecta"))
-_CLAVES_FILA = frozenset(("id", "efecto", "misma_funcion", "eludible", "cita"))
+ACTUA = ("si", "no", "no_aplica")
+# por dimension: la pregunta sobre ESTA falla y el motivo si la respuesta no es «si»
+_SOBRE_ESTA_FALLA = {"Pres": ("impide_esta_falla", "lectura_no_impide"), "Dres": ("revela_esta_falla", "lectura_no_revela")}
+_CLAVES_FILA = frozenset(("id", "efecto", "misma_funcion", "eludible", "cita", "impide_esta_falla", "revela_esta_falla"))
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_ra.residual.txt")
 _DELIMITADOR = re.compile(r"<\s*/?\s*(lote|riesgo|peligro|control|fuente|valores)\b", re.IGNORECASE)
@@ -33,10 +36,11 @@ def texto_sistema() -> str:
 def esquema_salida() -> dict:
     fila = {"type": "object",
             "properties": {"id": {"type": "string"}, "efecto": {"type": "string", "enum": list(EFECTOS)}, "misma_funcion": {"type": "boolean"},
-                           "eludible": {"type": "boolean"}, "cita": {"type": "string"}},
+                           "eludible": {"type": "boolean"}, "cita": {"type": "string"},
+                           "impide_esta_falla": {"$ref": "#/$defs/actua"}, "revela_esta_falla": {"$ref": "#/$defs/actua"}},
             "required": sorted(_CLAVES_FILA), "additionalProperties": False}
     return {"type": "object", "properties": {"filas": {"type": "array", "items": {"$ref": "#/$defs/fila"}}}, "required": ["filas"],
-            "additionalProperties": False, "$defs": {"fila": fila}}
+            "additionalProperties": False, "$defs": {"fila": fila, "actua": {"type": "string", "enum": list(ACTUA)}}}
 
 
 # ── la marca ─────────────────────────────────────────────────────────────
@@ -93,6 +97,9 @@ def aplicar(campos: dict, voto, fuente: str) -> dict:
         if residual not in marca:
             continue
         falla = _motivo(voto, efecto, fuente)
+        pregunta, sin_si = _SOBRE_ESTA_FALLA[residual]
+        if falla is None and voto.get(pregunta) != "si":
+            falla = sin_si
         if falla is None:
             nuevos[residual + "_propuesta"] = marca[residual]
         else:
@@ -142,7 +149,7 @@ def validar(lote: dict, texto):
     filas = obj["filas"]
     if any(not isinstance(f, dict) or set(f) != _CLAVES_FILA or not isinstance(f["id"], str) or f["efecto"] not in EFECTOS
            or not isinstance(f["misma_funcion"], bool) or not isinstance(f["eludible"], bool) or not isinstance(f["cita"], str)
-           or len(f["cita"]) > 4 * CITA_MAX for f in filas):
+           or len(f["cita"]) > 4 * CITA_MAX or f["impide_esta_falla"] not in ACTUA or f["revela_esta_falla"] not in ACTUA for f in filas):
         return None
     if sorted(f["id"] for f in filas) != sorted(i["id"] for i in lote["items"]):
         return None

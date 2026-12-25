@@ -30,8 +30,9 @@ def _omitido(cita=CITA):
     return _resp(controles_omitidos=[{"fila": "r01", "origen": "@FRS-001", "cita": cita}])
 
 
-def _voto(efecto="impide", eludible=False, cita=CITA, misma=False):
-    return {"filas": [{"id": "r01", "efecto": efecto, "misma_funcion": misma, "eludible": eludible, "cita": cita}]}
+def _voto(efecto="impide", eludible=False, cita=CITA, misma=False, impide="si", revela="si"):
+    return {"filas": [{"id": "r01", "efecto": efecto, "misma_funcion": misma, "eludible": eludible, "cita": cita,
+                       "impide_esta_falla": impide, "revela_esta_falla": revela}]}
 
 
 def _mundo(tmp_path, guion, *, tandas=None, p=None, techo=20.0, antes=None):
@@ -242,6 +243,11 @@ def test_detectar_sin_aviso_automatico_baja_la_deteccion_de_a_un_paso_y_nunca_a_
     fila = _fila("f1", P_propuesta=3, Pres_propuesta=3, D_propuesta=2, Dres_propuesta=2)
     campos, _o, _r = _aplicar_control(voto, fila=fila, cita=cita, p=p)
     assert campos["Dres_propuesta"] == 2
+
+
+def test_un_control_que_no_actua_sobre_la_falla_de_la_fila_no_se_escribe():
+    _c, _o, r = _aplicar_control(_voto(efecto="detecta", impide="no_aplica", revela="no")["filas"][0])
+    assert r == "sin_efecto"
 
 
 def test_la_misma_funcion_no_es_un_control():
