@@ -29,16 +29,34 @@ def _respaldo_es_la_funcion(paquete: dict) -> bool:
     return bool(requisitos) and sum(1 for r in requisitos if propio.search(af.norm(r.get("texto") or ""))) * 2 >= len(requisitos)
 
 
+# el riesgo se escribe como posibilidad («puede no estar», «dejan de», «que no este»): los terminos estan en presente singular
+_INFINITIVOS = {"estar": "esta", "quedar": "queda", "quedarse": "queda", "caer": "cae", "caerse": "se cae", "fallar": "falla",
+                "dejar": "deja", "interrumpirse": "se interrumpe", "cortarse": "se corta", "romperse": "se rompe",
+                "apagarse": "se apaga", "perder": "pierde", "perderse": "se pierde", "funcionar": "funciona", "responder": "responde"}
+_FORMAS = {"estan": "esta", "este": "esta", "esten": "esta", "quedan": "queda", "caen": "cae", "fallan": "falla", "falle": "falla",
+           "dejan": "deja", "deje": "deja", "dejen": "deja", "pierden": "pierde", "apagan": "apaga", "apague": "apaga",
+           "rompen": "rompe", "disponibles": "disponible"}
+_PERIFRASIS = re.compile(r"\b(?:puede|pueden|podria|podrian)(?: llegar a)? (no )?(" + "|".join(_INFINITIVOS) + r")\b")
+_FORMA = re.compile(r"\b(?:" + "|".join(_FORMAS) + r")\b")
+
+
+def _en_presente(t: str) -> str:
+    """Solo para comparar: nunca se muestra ni se guarda. «este» delante de un sustantivo tambien cambia, sin efecto en los terminos."""
+    t = _PERIFRASIS.sub(lambda m: (m.group(1) or "") + _INFINITIVOS[m.group(2)], t)
+    return _FORMA.sub(lambda m: _FORMAS[m.group(0)], t)
+
+
 def _cae_el_sistema(t: str, paquete: dict) -> bool:
     """El peligro empieza diciendo que el sistema entero (o su nombre) no esta disponible: es la disponibilidad del servidor."""
     nombre = af.norm((paquete.get("sistema") or {}).get("nombre") or "")
     sujetos = ["sistema", "aplicacion", "plataforma"] + ([re.escape(nombre)] if len(nombre) >= 3 else [])
-    return bool(re.match(r"(?:(?:el|la) )?(?:" + "|".join(sujetos) + r") (?:" + cargar()["caida_del_sistema"].pattern + ")", t))
+    return bool(re.match(r"(?:que )?(?:(?:el|la) )?(?:" + "|".join(sujetos) + r") (?:" + cargar()["caida_del_sistema"].pattern + ")", t))
 
 
 def solo_infraestructura(peligro: str, paquete: dict) -> bool:
-    reglas, t = cargar(), af.norm(peligro)
-    if reglas["funcional"].search(t):
+    reglas, escrito = cargar(), af.norm(peligro)
+    t = _en_presente(escrito)
+    if reglas["funcional"].search(escrito) or reglas["funcional"].search(t):       # las dos formas: en la duda se queda
         return False
     if reglas["infraestructura"].search(t) or _cae_el_sistema(t, paquete):
         return True

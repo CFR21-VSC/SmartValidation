@@ -223,7 +223,8 @@ _RE_AL_IRA = re.compile(r"\bira\b")
 # lo unico que se deja para el IRA: copias de seguridad e infraestructura
 _RE_INFRAESTRUCTURA = re.compile(r"\brespald\w*|\bcopias? de seguridad\b|\bbackups?\b|\brestaur\w*|\brecuperacion ante\b|\binfraestructura\b|"
                                  r"\bservidor\w*|\bhardware\b|\bsistema operativo\b|\b(?:la|de|en) red\b|\bconectividad\b|\benergia electrica\b|"
-                                 r"\balmacenamiento en (?:disco|la nube)\b|\bantivirus\b|\bvirtualiza\w*|\bestacion(?:es)? de trabajo\b")
+                                 r"\balmacenamiento en (?:disco|la nube)\b|\bantivirus\b|\bvirtualiza\w*|\bestacion(?:es)? de trabajo\b|"
+                                 r"\balojar (?:el sistema|la aplicacion|la plataforma)\b|\bplc\b")
 _RE_ROLES = re.compile(r"\broles\b|\bpor rol\b|\bcada rol\b|\bsegun (?:su|el) (?:rol|perfil)\b|\bperfiles? de (?:usuario|acceso)\b|"
                        r"\bpermisos?\b|\bprivilegios?\b|\bsegregacion de funciones\b")
 

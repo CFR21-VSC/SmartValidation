@@ -86,3 +86,54 @@ def test_la_tanda_guarda_lo_pendiente_para_el_ira():
 def test_las_instrucciones_dicen_que_esas_fallas_no_van():
     t = mod.texto_sistema()
     assert "alojamiento" in t and "servicio en la nube" in t and "falla del equipo" in t
+
+
+# la redaccion habitual del riesgo: «puede/podria + infinitivo», plural y subjuntivo dicen lo mismo que el presente
+EN_OTRO_TIEMPO = ["La aplicacion alojada en la nube del proveedor puede no estar disponible en la jornada y la consulta de las cuentas se demora",
+                  "El sistema podria quedar fuera de servicio a media tarde y las cuentas se anotan en papel",
+                  "El servidor puede dejar de responder y las cuentas no se consultan",
+                  "Los servidores pueden llegar a caerse y las cuentas no se consultan",
+                  "Que la aplicacion no este disponible demora la consulta de las cuentas"]
+
+# el equipamiento (controlador, pantalla, panel) que deja de andar entero
+EQUIPO = ["Si el PLC o la pantalla del equipo de la sala dejan de funcionar o pierden su programa, las cuentas no se consultan",
+          "La pantalla tactil puede apagarse en plena tarea y las cuentas no se consultan",
+          "Una falla del controlador logico deja la tarea de las cuentas detenida"]
+
+FUNCIONA_MAL = ["El PLC no detiene la carga cuando la cuenta supera el limite",
+                "La pantalla del equipo muestra un valor de la cuenta distinto del medido",
+                "Una falla del PLC al calcular el total de la cuenta aprueba una incorrecta",
+                "Una falla en el calculo que hace el PLC aprueba una cuenta incorrecta",
+                "La pantalla falla al mostrar el estado y se aprueba una cuenta bloqueada",
+                "El sistema puede no registrar quien bloqueo la cuenta cuando el servidor puede fallar",
+                "El sistema puede permitir el ingreso mientras el servidor puede dejar de responder",
+                "La pantalla puede apagarse con la carga de la cuenta a medias"]
+
+
+@pytest.mark.parametrize("texto", EN_OTRO_TIEMPO + EQUIPO)
+def test_se_reconoce_en_cualquier_tiempo_verbal_y_en_el_equipamiento(texto):
+    assert infra.solo_infraestructura(texto, P)
+
+
+@pytest.mark.parametrize("texto", FUNCIONA_MAL)
+def test_un_equipo_que_funciona_mal_o_una_mezcla_se_queda(texto):
+    assert not infra.solo_infraestructura(texto, P)
+
+
+@pytest.mark.parametrize("requisito", ["alojar el sistema en un servicio contratado al proveedor",
+                                       "alojar el sistema con su PLC junto a la linea"])
+def test_el_requisito_de_alojamiento_huerfano_queda_excluido_al_ira(requisito):
+    v = mod.verificar(salida([riesgo(peligro=EN_OTRO_TIEMPO[0])]), T_ACC, _con_requisito(requisito))
+    assert [(i["clase"], i["texto"]) for i in v["items"]] == [("exclusion", infra.MOTIVO_AL_IRA)] and v["urs_descartados"] == {}
+
+
+def test_el_nombre_de_una_etapa_del_proceso_no_es_una_mezcla_de_datos():
+    assert infra.solo_infraestructura("El servidor de la sala de mezclado deja de responder y las cuentas no se consultan", P)
+    assert infra.solo_infraestructura("Una falla de la computadora del area de mezcla interrumpe la consulta de las cuentas", P)
+
+
+@pytest.mark.parametrize("texto", ["Al caerse el servidor se mezclan los registros de dos cuentas",
+                                   "Una falla de la red deja datos de cuentas mezclados entre usuarios",
+                                   "La caida del servidor puede mezclar las cuentas de dos analistas"])
+def test_mezclar_datos_sigue_siendo_una_falla_del_sistema(texto):
+    assert not infra.solo_infraestructura(texto, P)
