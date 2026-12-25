@@ -216,5 +216,6 @@ class Perfil:
     autoverificacion: object = None        # Declaracion de redactor_base_autoverificar: lo que este tipo aporta a la autoverificacion (None = solo las genericas)
     verificacion: object = None            # Verificacion: lo que este tipo aporta a la segunda lectura de items (None = no se verifica)
     residual: object = None                # modulo con la segunda lectura obligatoria de residuales (marcar, armar_lote, verificar_lote...); None = no hay
+    consolidacion: object = None           # modulo que lee el documento entero al final (partes, verificar_lote, aplicar, hallazgos, hecha); None = no hay
     derivado: object = None                # Derivado: una clase de item que arma el codigo con los otros (None = ninguna)
     usa_propuesta_doc: bool = False        # el guardado le pasa a `armar` lo que propuso el modelo a nivel documento (kw `propuesta`)

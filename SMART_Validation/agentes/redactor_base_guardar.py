@@ -178,9 +178,13 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     # Autoverificacion obligatoria: el documento armado se recalcula desde si mismo y desde las fuentes; ante cualquier hallazgo no se guarda
     # salvo que la persona haya decidido guardarlo igual sabiendo exactamente cuales eran (nunca en blanco).
     def verificar(doc, items=filas):
-        return av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=items, ids=armado["ids"],
-                            documentos=documentos, confirmaciones=t.get("confirmaciones") or {},
-                            verificado=bool((t.get("versiones") or {}).get("verificador")))
+        hallados, correcciones = av.verificar(perfil, doc, paquete=paquete, inventario=pack["idInventory"], base=base, items=items,
+                                              ids=armado["ids"], documentos=documentos, confirmaciones=t.get("confirmaciones") or {},
+                                              verificado=bool((t.get("versiones") or {}).get("verificador")))
+        if perfil.consolidacion is not None:       # lo que dejo (o no pudo hacer) la lectura del documento entero
+            ya = {(h["codigo"], h["donde"]) for h in hallados}
+            hallados = list(hallados) + [{"codigo": c, "donde": d} for c, d in perfil.consolidacion.hallazgos(t, items) if (c, d) not in ya]
+        return hallados, correcciones
 
     def conteo(hs):
         cuenta = {}

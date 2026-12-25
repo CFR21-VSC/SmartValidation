@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 
 from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as bm, redactor_frs_modelo as fm, redactor_frs_tandas as frs_ta, redactor_frs_urs as fu_urs, versiones
-from . import config, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
+from . import config, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
 VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.1"
@@ -46,7 +46,7 @@ _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
-_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion"))        # un RA guardado antes no las trae
+_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion"))        # un RA guardado antes no las trae
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
 _RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
 # Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
@@ -91,11 +91,11 @@ def texto_sistema_calificado() -> str:
 
 
 def huella_instrucciones() -> str:
-    return versiones.huella_texto(texto_sistema() + res.texto_sistema())
+    return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema())
 
 
 _ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_textos.py",
-                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
+                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
 def _codigo_del_ra() -> str:
@@ -238,8 +238,10 @@ def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
     # la segunda lectura de los residuales: cuantas filas van a bajar no se sabe de antemano; se estima y se reserva lugar en el maximo
     c = lector_lecturas.costos(res.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_RESIDUAL_CARACTERES)
     lotes = math.ceil(len(tandas) * config.RA_RESIDUAL_FILAS_POR_TANDA / config.RA_RESIDUAL_LOTE)
-    estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"], 4)
-    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"])
+    # y la consolidacion del final (una llamada)
+    f = lector_lecturas.costos(cons.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_CONSOLIDAR_CARACTERES)
+    estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"] + f["estimado_usd"], 4)
+    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"] + f["techo_usd"])
     return {**base, "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": techo if saldo_usd is None else round(min(techo, saldo_usd), 4)}
 
 
@@ -706,7 +708,11 @@ def campos_ok(c) -> bool:
     """Forma exacta de `campos` de un item (la usa el perfil): de un riesgo o de una exclusion (con su marcador)."""
     if not isinstance(c, dict) or not _forma_urs(c.get("urs")) or len(c["urs"]) > URS_MAX or not all(fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs"]):
         return False
-    if set(c) == _CLAVES_CAMPOS_EXCLUSION:
+    avisos = c.get("consolidacion", [])      # lo que anoto la consolidacion: codigos cerrados y, a lo sumo, la fuente y su cita
+    if not isinstance(avisos, list) or not all(isinstance(a, dict) and a.get("c") in cons.AVISOS and set(a) <= {"c", "n", "m", "fuente", "cita"}
+                                               for a in avisos):
+        return False
+    if set(c) - {"consolidacion"} == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)
     return (set(c) - _CLAVES_OPCIONALES == _CLAVES_CAMPOS_RIESGO and _forma_origenes(c.get("origen_peligro", []), CITAS_FILA_MAX, TIPOS_CITA)
             and isinstance(c.get("contradiccion", False), bool) and isinstance(c.get("recorte", {}), dict) and all(isinstance(c[k], str) for k in ("control", "mitigacion", "fundamento", "gap", "fc"))

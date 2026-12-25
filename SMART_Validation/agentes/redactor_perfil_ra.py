@@ -10,7 +10,7 @@ import dataclasses
 
 from . import redactor_base_almacen as alm, redactor_base_modelo as bm, redactor_frs_urs as fu_urs, redactor_perfil_frs as pfrs
 from . import redactor_ra_autoverificar as autov, redactor_ra_calculo as ca, redactor_ra_documento as doc, redactor_ra_fuentes as fr
-from . import redactor_ra_modelo as mod, redactor_ra_pisos as pisos, redactor_ra_residual as residual, redactor_ra_tandas as tr
+from . import redactor_ra_consolidar as consolidar, redactor_ra_modelo as mod, redactor_ra_pisos as pisos, redactor_ra_residual as residual, redactor_ra_tandas as tr
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "RA"
@@ -132,4 +132,4 @@ PERFIL = Perfil(
     mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
     repetidos=mod.repetidos, vincular=mod.vincular, repesca=tr.repesca, rondas_repesca=2, repesca_informada=tr.repesca_informada, marcadores=tr.marcadores, campos_de_item=campos_de_item, fila_publica=fila_publica,
-    armar=armar, autoverificacion=autov.DECLARACION, residual=residual, meta_de=doc.meta_de, cobertura=tr.cobertura, versiones_vigentes=mod.versiones_vigentes)
+    armar=armar, autoverificacion=autov.DECLARACION, residual=residual, consolidacion=consolidar, meta_de=doc.meta_de, cobertura=tr.cobertura, versiones_vigentes=mod.versiones_vigentes)

@@ -284,12 +284,14 @@ def resumen(t: dict) -> dict:
     prog = [{"tanda": p.get("tanda"), "resultado": p.get("resultado"), "requisitos": p.get("requisitos", 0),
              "descartados": p.get("descartados") or {}, "costo_usd": p.get("costo_usd", 0.0), "error": p.get("error"),
              "sin_aceptados": bool(p.get("sin_aceptados"))}
-            for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL")]      # VERIF se muestra en `verificacion`; RESIDUAL, en cada fila
+            for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL", "CONSOLIDA")]      # VERIF en `verificacion`; RESIDUAL, en cada fila; CONSOLIDA, aparte
     sin_rehacer: dict = {}
     for motivos in descartes_pendientes(t["progreso"], t.get("plan") or []).values():
         for m in motivos:
             sin_rehacer[m] = sin_rehacer.get(m, 0) + 1          # conteo de requisitos por codigo
+    consolidacion = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "CONSOLIDA"), None)
     return {**({"riesgos_sin_rehacer": sin_rehacer} if sin_rehacer else {}),
+            **({"consolidacion": consolidacion} if consolidacion else {}),
             "id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],
             "cancelando": bool(t["cancelar"]) and t["estado"] == "en_curso",
             "tandas_total": t["tandas_total"], "tandas_hechas": t["tandas_hechas"], "gastado_usd": t["gastado_usd"],

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_modelo as mod, redactor_ra_residual as res
-from agentes import redactor_ra_control as ctl, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes import redactor_ra_consolidar as cons, redactor_ra_control as ctl, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_modelo import P, riesgo, salida
@@ -130,7 +130,8 @@ def test_verificar_lote_valida_la_respuesta_y_reintenta_una_vez_la_forma():
 def _mundo(tmp_path, guion, riesgos=None, techo=5.0):
     p = _p()
     plan = [t for t in ta.particionar(p) if t["items"] == ["URS-003"]]
-    perfil = dataclasses.replace(pra.PERFIL, repesca=None, repesca_informada=None, rondas_repesca=0)      # aca solo interesa la lectura: sin repesca
+    perfil = dataclasses.replace(pra.PERFIL, repesca=None, repesca_informada=None, rondas_repesca=0,
+                                 consolidacion=None)      # aca solo interesa la lectura: sin repesca ni consolidacion
     m = Mundo(str(tmp_path / "ra.db"), [salida(riesgos or [_riesgo_con_control()])] + guion, perfiles_de=lambda t: perfil)
     m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": p}
     m.tid = alm.crear(m.db, "P1", tipo="RA", clave="c1", huella_fuentes=fu.huella_paquete(p), modo="nuevo", base_rev=None, modelo=MODELO,
@@ -230,7 +231,7 @@ def test_el_estimado_contempla_la_segunda_lectura_y_la_huella_la_cubre():
     assert mod.estimar(p, tandas, MODELO, saldo_usd=0.01)["maximo_usd"] == 0.01
     assert "redactor_ra_residual.py" in mod._ARCHIVOS_DEL_RA
     from agentes import versiones
-    assert mod.huella_instrucciones() == versiones.huella_texto(mod.texto_sistema() + res.texto_sistema())
+    assert mod.huella_instrucciones() == versiones.huella_texto(mod.texto_sistema() + res.texto_sistema() + cons.texto_sistema())
 
 
 # ── la restriccion que falla (el control es la misma prohibicion cuyo incumplimiento describe el peligro) ────

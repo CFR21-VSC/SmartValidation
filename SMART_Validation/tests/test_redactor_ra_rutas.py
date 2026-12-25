@@ -28,6 +28,9 @@ def _riesgo(urs, peligro, S=3, P=2, D=2, fundamento="Afecta la confiabilidad del
             "origen_peligro": [{"tipo": "urs", "ref": list(urs)[0]}], "contradiccion": False}
 
 
+CONSOLIDACION_SIN_NADA = {"duplicados": [], "exclusiones_a_revisar": [], "controles_omitidos": [], "contradicciones": [], "circulares": []}
+
+
 def guion_ra():
     """Una salida por tanda del escenario: T01 (URS-001 y URS-002), T02 (URS-003), T03 (URS-NF-001, exclusion), T04 (URS-NF-002)."""
     return [
@@ -36,7 +39,8 @@ def guion_ra():
         {"riesgos": [_riesgo(["URS-003"], "Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido", S=4)],
          "exclusiones": []},
         {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
-        {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []}]
+        {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []},
+        CONSOLIDACION_SIN_NADA]
 
 
 @pytest.fixture(scope="module")

@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from test_lector_rutas import auditoria, pedir, sql  # noqa: E402
-from test_redactor_ra_rutas import (_riesgo, aceptar_todo, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
+from test_redactor_ra_rutas import (CONSOLIDACION_SIN_NADA, _riesgo, aceptar_todo, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
                                     huella_de_gasto, listo, n_trabajos, propuesta, rr)
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
@@ -30,7 +30,8 @@ def guion_completo():
     return [{"riesgos": [r1, r2], "exclusiones": []},
             {"riesgos": [_riesgo(["URS-003"], PELIGRO_3, S=4)], "exclusiones": []},
             {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
-            {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []}]
+            {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []},
+            CONSOLIDACION_SIN_NADA]
 
 
 @pytest.fixture(scope="module")
@@ -186,3 +187,55 @@ def test_si_la_fuente_del_control_cambia_antes_de_guardar_no_se_guarda(srv):
     r = guardar(srv, pid, tid, len(filas))
     assert r.status_code == 409 and r.json()["reason"] == "fuentes_cambiaron", r.text      # falla cerrado: nada se guarda con fuentes viejas
     assert sql(srv, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'RA'", (pid,))[0]["n"] == 0
+
+
+# ── consolidacion del documento entero ───────────────────────────────────
+
+def guion_consolida():
+    g = guion_completo()
+    g[-1] = {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}],
+             "duplicados": [{"filas": ["r01", "r99"]}]}
+    return g
+
+
+@pytest.fixture(scope="module")
+def srv_consolida():
+    yield from _fixture(guion_consolida())
+
+
+def test_la_exclusion_senalada_se_ve_en_la_revision_y_frena_hasta_guardar_igual(srv_consolida):
+    s = srv_consolida
+    pid, tid = hasta_listo(s)
+    pr = propuesta(s, pid, tid)
+    c = pr["trabajo"]["consolidacion"]
+    assert c["resultado"] == "consolidado" and c["fusiones"] == [] and c["exclusiones"] == [{"urs": "URS-NF-001", "m": "funcion_central"}]
+    assert "CONSOLIDA" not in [p["tanda"] for p in pr["trabajo"]["progreso"]]
+    excl = next(f for f in pr["filas"] if f["clase"] == "exclusion")
+    assert excl["campos"]["consolidacion"] == [{"c": "exclusion_indebida", "m": "funcion_central"}]
+    filas = confirmar_todo(s, pid, tid)
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 422 and r.json()["salteable"] is True, r.text
+    assert [(h["codigo"], h["donde"]) for h in r.json()["hallazgos"]] == [("exclusion_indebida", "URS-NF-001")]
+    assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=[{"codigo": "exclusion_indebida", "donde": "URS-NF-001"}]).status_code == 200
+
+
+def guion_sin_consolidar():
+    return guion_completo()[:-1]        # la lectura del final falla: no hay respuesta
+
+
+@pytest.fixture(scope="module")
+def srv_sin_consolidar():
+    yield from _fixture(guion_sin_consolidar())
+
+
+def test_si_la_consolidacion_falla_el_ra_queda_y_el_guardado_lo_dice(srv_sin_consolidar):
+    s = srv_sin_consolidar
+    pid, tid = hasta_listo(s)
+    assert propuesta(s, pid, tid)["trabajo"]["consolidacion"]["resultado"] == "no_realizada"
+    filas = confirmar_todo(s, pid, tid)
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 422, r.text
+    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]
+    assert hall == [{"codigo": "consolidacion_no_realizada", "donde": "0"}]
+    assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
+    assert len(filas_fmea(s, pid)) == 4

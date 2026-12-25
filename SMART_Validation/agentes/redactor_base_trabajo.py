@@ -441,6 +441,14 @@ class Trabajador:
             if info["cancelado"]:
                 final = "cancelado"
 
+        if final is None and perfil.consolidacion is not None and not perfil.consolidacion.hecha(progreso):
+            # Lectura del documento entero, despues de todo lo demas. Si no se hace, el guardado lo muestra como hallazgo.
+            gastado, info = self._consolidar(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
+            if info["perdido"]:
+                return "perdido"
+            if info["cancelado"]:
+                final = "cancelado"
+
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
             # los items `sin_verificar` con su causa; no degradan el trabajo (continuar volveria a pagar redaccion).
@@ -579,6 +587,135 @@ class Trabajador:
                               for i in lote["items"] if i["id"] in votos]}
         try:
             return bitacora.registrar(db, agente=lectura.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),
+                                      entrada=lote["mensaje"], salida=registro)
+        except Exception as e:
+            print(f"[REDACTOR] No se pudo registrar la corrida: {type(e).__name__}")
+            try:
+                db.execute("ROLLBACK")
+            except Exception:
+                pass
+            return None
+
+    # ── consolidacion del documento entero ────────────────────────────────
+    def _consolidar(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+        """Una llamada por parte (normalmente una), cada una con su reserva (clave `<trabajo>:C<n>:<k>`). Lo que las partes leidas senalen lo
+        aplica el perfil de forma determinista. Cualquier freno o falla deja la entrada `no_realizada` con su causa. Devuelve (gastado, info:
+        perdido, cancelado). Nunca imprime ni audita texto."""
+        tid, pid, tipo, modelo = trabajo["id"], trabajo["project_id"], trabajo["tipo"], trabajo["modelo"]
+        cons, info = perfil.consolidacion, {"perdido": False, "cancelado": False}
+        db = self._get_db()
+        fuentes = self._fuentes_de(db, pid, tipo, trabajo.get("alcance"))
+        causa, lotes, respuestas, costo_total, paquete = None, [], [], 0.0, None
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            causa = "fuentes_cambiaron"
+        else:
+            paquete = fuentes["paquete"]
+            lotes = cons.partes(alm.filas_de(db, tid), paquete)
+            if not lotes:
+                return gastado, info       # no hay nada que leer
+        for n, lote in enumerate(lotes, 1):
+            db = self._get_db()
+            sit = alm.situacion(db, tid, self._duenio)
+            if sit != "sigo":
+                info["perdido" if sit == "perdido" else "cancelado"] = True
+                return gastado, info
+            if not self._consentimiento(db, pid):
+                causa = "sin_consentimiento"
+                break
+            reserva = lector_lecturas.techo_usd(cons.AGENTE, modelo, len(lote["mensaje"]))
+            if gastado + reserva > techo:
+                causa = "maximo"
+                break
+            lugar = self._lugar(tid)
+            if lugar in ("perdido", "parar"):
+                info["perdido"] = True
+                return gastado, info
+            if lugar == "cancelar":
+                info["cancelado"] = True
+                return gastado, info
+            tope = lector_lecturas.tope_usd()
+            barridas = []
+            try:
+                if tope is None:
+                    raise lector_lecturas.ErrorLectura("tope_mal_configurado", "tope", estado=503)
+                k = alm.reservas_de_tanda(db, pid, tid, f"C{n}") + 1
+                reserva_id = transaccion_proyecto(db, pid, lambda d: alm.reservar(
+                    d, pid, tid, clave=f"{tid}:C{n}:{k}", reserva_usd=reserva, tope=tope, usuario=alm.usuario_de(trabajo), barridas=barridas))
+            except lector_lecturas.ErrorLectura as e:
+                self._soltar_lugar()
+                if e.razon == "sin_acceso":
+                    info["perdido"] = True
+                    return gastado, info
+                causa = e.razon
+                break
+            except alm.ErrorRedactor as e:
+                self._soltar_lugar()
+                causa = e.razon
+                break
+            except BaseException:
+                self._soltar_lugar()
+                raise
+            self._barridas(trabajo, perfil, barridas)
+            self._release_db()
+            try:
+                try:
+                    res = cons.verificar_lote(lote, _ProveedorLatido(prov, lambda: self._latir(tid, reserva_id)), modelo=modelo, tope_usd=reserva)
+                finally:
+                    self._soltar_lugar()
+            except Exception:
+                self._cerrar_libro(trabajo, perfil, self._get_db(), reserva_id, False, reserva, reserva)
+                raise
+            db = self._get_db()
+            ok = res["resultado"] == "verificado"
+            cod = (res.get("error") or {}).get("codigo") or "otro"
+            costo = float(res["uso"].get("costo_usd") or 0.0)
+            if not ok:
+                costo = costo_con_reserva(costo, res["resultado"], cod, reserva)
+            corrida = self._registrar_consolidacion(db, trabajo, cons, lote, res, costo)
+            self._cerrar_libro(trabajo, perfil, db, reserva_id, ok, costo, reserva, corrida)
+            gastado = round(gastado + costo, 6)
+            costo_total = round(costo_total + costo, 6)
+            if not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                      duenio=self._duenio):
+                info["perdido"] = True
+                return gastado, info
+            if not ok:
+                causa = cod
+                break
+            respuestas.append((lote, res["veredicto"]))
+        completa = bool(lotes) and len(respuestas) == len(lotes)
+        db = self._get_db()
+        informe = {"fusiones": [], "contradicciones": [], "exclusiones": [], "avisos": {}}
+        if paquete is not None:
+            hecho = cons.aplicar(alm.filas_de(db, tid), respuestas, paquete, completa=completa)
+            for fila_id, (campos, origenes) in hecho["campos"].items():
+                alm.actualizar_campos(db, tid, fila_id, campos, self._duenio, origenes=origenes)
+            for fila_id, en_id in hecho["descartar"]:
+                alm.descartar_por_consolidacion(db, tid, fila_id, en_id, self._duenio)
+            informe = hecho["informe"]
+            if hecho["descartar"]:
+                descartados["duplicado_consolidacion"] = descartados.get("duplicado_consolidacion", 0) + len(hecho["descartar"])
+        progreso.append({"tanda": "CONSOLIDA", "resultado": "consolidado" if completa else "no_realizada", "partes": len(lotes),
+                         "costo_usd": costo_total, "causa": causa, **informe})
+        if not alm.guardar_avance(db, tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                  duenio=self._duenio):
+            info["perdido"] = True
+            return gastado, info
+        self._aud(trabajo, perfil, "consolidacion",
+                  f"Trabajo {tid}: consolidacion {'hecha' if completa else 'no realizada'} en {len(lotes)} parte(s): "
+                  f"{sum(f['n'] for f in informe['fusiones'])} fila(s) fusionada(s), {len(informe['contradicciones'])} contradiccion(es), "
+                  f"{sum(informe['avisos'].values())} aviso(s){f' (causa: {causa})' if causa else ''}, costo USD {costo_total}.")
+        return gastado, info
+
+    def _registrar_consolidacion(self, db, trabajo, cons, lote, res, costo):
+        """Una corrida por parte: la entrada va como huella y largo; la salida lleva solo conteos, nunca ids de texto ni citas."""
+        uso = dict(res["uso"])
+        uso["costo_usd"] = costo
+        v = res["veredicto"] or {}
+        registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None,
+                    "conteos": {k: len(x) for k, x in v.items()}}
+        try:
+            return bitacora.registrar(db, agente=cons.AGENTE, project_id=trabajo["project_id"], usuario=alm.usuario_de(trabajo),
                                       entrada=lote["mensaje"], salida=registro)
         except Exception as e:
             print(f"[REDACTOR] No se pudo registrar la corrida: {type(e).__name__}")
