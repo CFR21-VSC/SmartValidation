@@ -276,6 +276,15 @@ def _mensaje_error(codigo, tipo="URS"):
     return None if not codigo else (_msg(MENSAJES_ERROR, codigo, tipo) or _MENSAJE_PROVEEDOR)
 
 
+def coherencia_de(progreso: list):
+    """La ultima lectura de coherencia con los conteos de todas las corridas; sin ids de fila (la pantalla solo muestra resultado y conteos)."""
+    corridas = [p for p in progreso if p.get("tanda") == "COHERENCIA"]
+    if not corridas:
+        return None
+    return {**{k: v for k, v in corridas[-1].items() if k != "leidas"},
+            **{k: sum(p.get(k, 0) for p in corridas) for k in ("reescritos", "corregidos")}}
+
+
 def resumen(t: dict) -> dict:
     """Estado y avance de un trabajo, sin texto de items ni de las fuentes."""
     tipo = t.get("tipo", "URS")
@@ -290,9 +299,7 @@ def resumen(t: dict) -> dict:
         for m in motivos:
             sin_rehacer[m] = sin_rehacer.get(m, 0) + 1          # conteo de requisitos por codigo
     consolidacion = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "CONSOLIDA"), None)
-    coherencia = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "COHERENCIA"), None)
-    if coherencia:          # sin los ids de fila: la pantalla solo muestra el resultado y los conteos
-        coherencia = {k: v for k, v in coherencia.items() if k != "leidas"}
+    coherencia = coherencia_de(t["progreso"])
     return {**({"riesgos_sin_rehacer": sin_rehacer} if sin_rehacer else {}),
             **({"coherencia": coherencia} if coherencia else {}),
             **({"consolidacion": consolidacion} if consolidacion else {}),

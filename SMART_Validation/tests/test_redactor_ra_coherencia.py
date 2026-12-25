@@ -305,3 +305,20 @@ def test_las_huellas_del_ra_cubren_la_coherencia():
         assert mod.huella_instrucciones() != antes
     finally:
         coh.texto_sistema = original
+
+
+def test_una_fila_que_no_se_pudo_escribir_no_cuenta_como_leida_y_el_trabajo_no_queda_colgado(tmp_path, monkeypatch):
+    m = _mundo(tmp_path, [{"filas": [_voto(fundamento=NUEVO)]}])
+    monkeypatch.setattr(alm, "actualizar_campos", lambda *a, **k: False)
+    assert _correr(m) == "listo"
+    assert _entrada(m)["resultado"] == "no_realizada" and _entrada(m)["leidas"] == []
+    assert coh.hallazgos(alm.obtener(m.db, "P1", m.tid), []) == [("coherencia_no_realizada", "0")]
+
+
+def test_el_resumen_suma_las_corridas_de_coherencia_y_no_lleva_ids():
+    from agentes import redactor_base_rutas as rutas
+    entradas = [{"tanda": "COHERENCIA", "resultado": "no_realizada", "reescritos": 2, "corregidos": 1, "leidas": ["a"]},
+                {"tanda": "COHERENCIA", "resultado": "leida", "reescritos": 1, "corregidos": 0, "leidas": ["b"]}]
+    c = rutas.coherencia_de(entradas)
+    assert (c["resultado"], c["reescritos"], c["corregidos"]) == ("leida", 3, 1) and "leidas" not in c
+    assert rutas.coherencia_de([]) is None

@@ -468,7 +468,7 @@ class Trabajador:
             gastado, info = self._leer_coherencia(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
             if info["perdido"]:
                 return "perdido"
-            if info["cancelado"]:
+            if info["cancelado"] and not solo_verifica:
                 final = "cancelado"
 
         if final is None and quiere_verificar:
@@ -1015,10 +1015,11 @@ class Trabajador:
             db = self._get_db()
             hecho = coh.aplicar(alm.filas_de(db, tid), lote, res["veredictos"], paquete, trabajo["plan"])
             escritas = [fid for fid, campos in hecho["campos"].items() if alm.actualizar_campos(db, tid, fid, campos, self._duenio)]
-            if len(escritas) != len(hecho["campos"]):
-                info["perdido"] = True
+            sin_escribir = set(hecho["campos"]) - set(escritas)      # no cuentan como leidas: la lectura queda incompleta, a la vista
+            entrada["leidas"] += [f["id"] for f in pedazo if f["id"] not in sin_escribir]
+            if sin_escribir:
+                entrada["causa"] = "sin_escribir"
                 break
-            entrada["leidas"] += [f["id"] for f in pedazo]
             for clave in ("reescritos", "corregidos"):
                 entrada[clave] += hecho["informe"][clave]
             for codigo, k in hecho["informe"]["avisos"].items():
