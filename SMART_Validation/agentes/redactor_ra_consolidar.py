@@ -454,6 +454,9 @@ def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> 
         grupos += [[fila(r) for r in g["filas"] if fila(r)] for g in v["duplicados"]]
         for e in v["exclusiones_a_revisar"]:
             exclusiones.setdefault(e["urs"], e["motivo"])
+    # un requisito que solo delimita el alcance o el entorno no pide una funcion: su exclusion no se rehace aunque la lectura la senale
+    requisitos = {r["id"]: r for r in (paquete.get("urs") or {}).get("requisitos") or []}
+    exclusiones = {u: m for u, m in exclusiones.items() if not (requisitos.get(u) and infra.delimita_alcance(requisitos[u]))}
     _circulares(cambios, circulares)
     _omitidos(cambios, omitidos, paquete)
     registro, confirmadas = _contradicciones(cambios, contradicciones, paquete)
