@@ -77,6 +77,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   rr_pendientes_total: 'una cantidad de riesgos residuales pendientes que no coincide',
   consolidacion_no_realizada: 'no se pudo hacer la lectura del documento entero que busca riesgos repetidos, controles omitidos y contradicciones',
   contradiccion_sin_riesgo: 'una contradicción entre fuentes que ningún riesgo trata',
+  coherencia_no_realizada: 'no se pudo hacer la lectura que revisa la coherencia de cada riesgo con sus valores, su control y su fundamento',
   hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 export function textoHallazgoAutoverificacion(h) {
@@ -576,13 +577,34 @@ export function avisosDeConsolidacion(fila) {
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
   return out;
 }
+// Coherencia: lo que la última lectura cambió o señaló en la fila (códigos cerrados; los ids y el fundamento anterior vienen del servidor).
+const AVISOS_DE_COHERENCIA = Object.freeze({
+  inicial_d_corregido: (a) => 'La detección inicial pasó de ' + (esEntero(a.D) ? a.D : '?') + ' a 3: el valor propuesto descontaba un control, y sin controles nada lo detecta.',
+  inicial_p_descontado: () => 'La probabilidad inicial parece descontar un control. El valor no se cambió: revisalo.',
+  requisito_quitado: (a) => 'Se quitó el requisito ' + textoCorto(a.urs, 20) + ' porque trata de otra función; sigue cubierto en otra fila.',
+  requisito_ajeno: (a) => 'El requisito ' + textoCorto(a.urs, 20) + ' parece tratar de otra función. No se quitó para no dejarlo sin riesgo: revisalo.',
+  fundamento_reescrito: (a, c) => 'El fundamento se reescribió para que coincida con los valores y el control de la fila. Antes decía: «' + textoCorto(c.fundamento_previo, 300) + '».',
+  fundamento_desactualizado: () => 'El fundamento puede no corresponder a los valores o al control de la fila. Revisalo.'
+});
+export function avisosDeCoherencia(fila) {
+  const c = (fila && fila.campos) || {};
+  return (Array.isArray(c.coherencia) ? c.coherencia : []).filter((a) => a && typeof a === 'object' && Object.hasOwn(AVISOS_DE_COHERENCIA, a.c)).map((a) => AVISOS_DE_COHERENCIA[a.c](a, c));
+}
+function lineaDeCoherencia(c) {
+  if (!c || typeof c !== 'object') return '';
+  const n = (v) => (esEntero(v) ? v : 0);
+  const conteo = n(c.reescritos) + ' fundamento(s) reescrito(s) y ' + n(c.corregidos) + ' valor(es) inicial(es) corregido(s).';
+  return c.resultado === 'leida' ? 'Coherencia de cada fila: ' + conteo
+    : 'La lectura de coherencia de las filas no se pudo completar (' + conteo + ') Al guardar se va a avisar y podés guardar igual.';
+}
 const RESULTADOS_DE_EXCLUSION = Object.freeze({ riesgo_redactado: 'se redactó un riesgo y la exclusión se descartó',
   ya_tenia_riesgo: 'ya tenía un riesgo y la exclusión se descartó', sin_riesgo_valido: 'no se pudo redactar un riesgo válido: revisala' });
 const RESULTADOS_DE_CONTROL = Object.freeze({ sumado: 'se sumó el control', sin_efecto: 'no cambia la fila (la fuente no impide ni detecta esta falla)',
   sin_lectura: 'no se pudo confirmar: decidilo vos', sin_respaldo: 'la fuente no alcanza para escribirlo: decidilo vos', sin_lugar: 'no entra en el campo: decidilo vos' });
 // {titulo, resumen, atencion, listas:[{titulo, items}]} para el bloque de la revisión; null si el trabajo no tiene esa lectura.
-export function bloqueConsolidacion(c, filas) {
-  if (!c || typeof c !== 'object') return null;
+export function bloqueConsolidacion(c, filas, coherencia) {
+  const linea = lineaDeCoherencia(coherencia), mal = !!linea && coherencia.resultado !== 'leida';
+  if (!c || typeof c !== 'object') return linea ? { titulo: 'Consolidación', resumen: '', coherencia: linea, atencion: mal, listas: [] } : null;
   const lista = (v) => (Array.isArray(v) ? v : []);
   const porId = new Map(lista(filas).map((f) => [f.id, f.texto]));
   const nombre = (id) => (porId.has(id) ? '«' + textoCorto(porId.get(id), 90) + '»' : 'una fila de otra página');
@@ -600,7 +622,7 @@ export function bloqueConsolidacion(c, filas) {
     ? 'Se leyó el documento entero' + (c.partes > 1 ? ' en ' + c.partes + ' partes (dos filas de partes distintas no se comparan entre sí)' : '') + '. '
       + (avisos ? avisos + ' aviso(s) en las filas.' : 'No dejó avisos.')
     : 'La lectura del documento entero no se pudo completar: revisá a mano repetidos, controles omitidos y contradicciones. Al guardar se va a avisar y podés guardar igual.';
-  return { titulo: 'Consolidación', resumen, atencion: !hecha, listas };
+  return { titulo: 'Consolidación', resumen, coherencia: linea, atencion: !hecha || mal, listas };
 }
 const NIVELES = Object.freeze({ BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' });
 // Lo que calculó el servidor (la pantalla no calcula nada): {ri, nivel, rr, nivelResidual, Pres, Dres, respaldo}, o null si no hay.

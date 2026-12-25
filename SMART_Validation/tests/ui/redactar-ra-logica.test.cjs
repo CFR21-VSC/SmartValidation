@@ -228,6 +228,26 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     const no = L.bloqueConsolidacion({ resultado: 'no_realizada', partes: 1, causa: 'limite', fusiones: [], exclusiones: [], contradicciones: [], avisos: {} }, []);
     assert.match(no.resumen, /no se pudo/); assert.match(no.resumen, /guardar igual/i); assert.strictEqual(no.atencion, true);
   });
+  caso('RA: la coherencia se explica por fila, con códigos cerrados', () => {
+    const f = riesgo({ campos: { ...riesgo().campos, fundamento_previo: 'El texto de antes', coherencia: [{ c: 'inicial_d_corregido', D: 2, Dres: 2 }, { c: 'inicial_p_descontado' },
+      { c: 'requisito_quitado', urs: 'URS-002' }, { c: 'requisito_ajeno', urs: 'URS-003' }, { c: 'fundamento_reescrito' }, { c: 'fundamento_desactualizado' }, { c: '<img>' }] } });
+    const t = L.avisosDeCoherencia(f);
+    assert.strictEqual(t.length, 6);
+    assert.match(t[0], /pasó de 2 a 3/); assert.match(t[1], /probabilidad inicial/); assert.match(t[2], /URS-002/); assert.match(t[3], /URS-003/);
+    assert.match(t[4], /«El texto de antes»/); assert.match(t[5], /fundamento/i);
+    assert.strictEqual(t.join(' ').includes('<img>'), false);
+    assert.deepStrictEqual(L.avisosDeCoherencia(riesgo()), []);
+  });
+  caso('RA: el bloque de consolidación dice cuántos fundamentos se reescribieron y cuántos valores iniciales se corrigieron', () => {
+    const cons = { resultado: 'consolidado', partes: 1, fusiones: [], exclusiones: [], contradicciones: [], avisos: {} };
+    assert.strictEqual(L.bloqueConsolidacion(cons, []).coherencia, '');
+    const b = L.bloqueConsolidacion(cons, [], { resultado: 'leida', reescritos: 3, corregidos: 1 });
+    assert.match(b.coherencia, /3 fundamento/); assert.match(b.coherencia, /1 valor/); assert.strictEqual(b.atencion, false);
+    const no = L.bloqueConsolidacion(cons, [], { resultado: 'no_realizada', reescritos: 0, corregidos: 0 });
+    assert.match(no.coherencia, /no se pudo/); assert.match(no.coherencia, /guardar igual/i); assert.strictEqual(no.atencion, true);
+    assert.match(L.bloqueConsolidacion(null, [], { resultado: 'leida', reescritos: 0, corregidos: 0 }).coherencia, /0 fundamento/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'coherencia_no_realizada', donde: '0' }), /coher/);
+  });
   caso('RA: los hallazgos nuevos se leen en frases', () => {
     assert.match(L.textoHallazgoAutoverificacion({ codigo: 'consolidacion_no_realizada', donde: '0' }), /documento entero/);
     assert.match(L.textoHallazgoAutoverificacion({ codigo: 'contradiccion_sin_riesgo', donde: 'C1' }), /contradicción.*\(C1\)/);

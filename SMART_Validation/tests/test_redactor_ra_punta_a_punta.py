@@ -288,3 +288,56 @@ def test_lo_senalado_se_rehace_y_la_infraestructura_queda_para_el_ira(srv_rehech
     assert CITA_FRS in con_control["control"] and "FRS-001" in con_control["control"] and (con_control["D"], con_control["Dres"]) == (3, 2)
     texto = json.dumps(doc_ra(s, pid), ensure_ascii=False)
     assert PELIGRO_INFRA not in texto and PELIGRO_NUEVO in texto and "REQUISITOS SIN RIESGO FUNCIONAL" not in texto
+
+
+# ── la coherencia de cada fila con su estado final ───────────────────────────
+
+FUNDAMENTO_NUEVO = "Afecta el registro de la muestra y nada lo revela hasta que el dato se vuelve a usar en el laboratorio"
+
+
+def guion_coherencia():
+    g = guion_completo()
+    g[-1]["filas"][2].update(inicial_descuenta="D", fundamento=FUNDAMENTO_NUEVO)        # la tercera trae D = 2
+    return g
+
+
+@pytest.fixture(scope="module")
+def srv_coherencia():
+    yield from _fixture(guion_coherencia())
+
+
+def test_la_coherencia_corrige_el_inicial_reescribe_el_fundamento_y_llega_al_documento(srv_coherencia):
+    s = srv_coherencia
+    pid, tid = hasta_listo(s)
+    p = propuesta(s, pid, tid)
+    c = p["trabajo"]["coherencia"]
+    assert (c["resultado"], c["reescritos"], c["corregidos"]) == ("leida", 1, 1) and "leidas" not in c
+    assert "COHERENCIA" not in [x["tanda"] for x in p["trabajo"]["progreso"]]
+    fila = next(f for f in p["filas"] if f["campos"].get("coherencia"))
+    assert fila["campos"]["D_propuesta"] == 3 and fila["campos"]["fundamento"] == FUNDAMENTO_NUEVO and fila["campos"]["fundamento_previo"]
+    filas = confirmar_todo(s, pid, tid)
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 200, r.text
+
+
+def guion_sin_coherencia():
+    g = guion_completo()
+    g[-1] = {"_error": "limite"}
+    return g
+
+
+@pytest.fixture(scope="module")
+def srv_sin_coherencia():
+    yield from _fixture(guion_sin_coherencia())
+
+
+def test_si_la_coherencia_falla_el_guardado_lo_dice_y_tiene_salida(srv_sin_coherencia):
+    s = srv_sin_coherencia
+    pid, tid = hasta_listo(s)
+    assert propuesta(s, pid, tid)["trabajo"]["coherencia"]["resultado"] == "no_realizada"
+    filas = confirmar_todo(s, pid, tid)
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 422 and r.json()["salteable"] is True, r.text
+    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]
+    assert hall == [{"codigo": "coherencia_no_realizada", "donde": "0"}]
+    assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
