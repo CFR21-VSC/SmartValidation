@@ -45,6 +45,7 @@ RA_RESIDUAL_FILAS_POR_TANDA, RA_RESIDUAL_CARACTERES = 4, 16000
 # Consolidacion del RA: largo maximo del mensaje de una llamada (si no entra, se parte por requisitos relacionados) y lo que supone el estimado.
 RA_CONSOLIDAR_MAX_CAR = 80000
 RA_CONSOLIDAR_CARACTERES = 40000
+RA_REHACER_TANDAS, RA_REHACER_LOTES = 2, 1      # lugar en el maximo confirmado para lo que la consolidacion manda rehacer
 # Levantamiento: caracteres de texto por bloque (una llamada); una página más larga va sola.
 LEVANTAMIENTO_BLOQUE_CAR = 12000
 # Depuración: largo máximo (caracteres) del mensaje con la lista de ítems; más que eso se rechaza sin gastar (no se parte).

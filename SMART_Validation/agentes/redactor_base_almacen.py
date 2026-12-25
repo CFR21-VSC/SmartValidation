@@ -584,13 +584,14 @@ def actualizar_campos(db, trabajo_id, item_id, campos: dict, duenio=None, origen
                       (_json(campos), None if origenes is None else _json(origenes), item_id, trabajo_id)).rowcount == 1
 
 
-def descartar_por_consolidacion(db, trabajo_id, item_id, en_id, duenio=None) -> bool:
-    """Descarta un item todavia propuesto de un trabajo en curso porque la consolidacion lo unio a `en_id`. Vuelve con «pendiente»."""
+def descartar_por_consolidacion(db, trabajo_id, item_id, en_id, duenio=None, motivo="duplicado_consolidacion") -> bool:
+    """Descarta un item todavia propuesto de un trabajo en curso por lo que dijo la consolidacion (`motivo`: codigo cerrado; `en_id`: la fila
+    que lo reemplaza, si hay). Vuelve con «pendiente»."""
     f = db.execute("SELECT estado, duenio FROM redactor_trabajos WHERE id = ?", (trabajo_id,)).fetchone()
     if f is None or f["estado"] != "en_curso" or (duenio is not None and f["duenio"] != duenio):
         return False
     return db.execute("UPDATE redactor_items SET estado = 'descartado', confirmado_json = ? WHERE id = ? AND trabajo_id = ? AND estado = 'propuesto'",
-                      (_json({"_consolidacion": {"c": "duplicado_consolidacion", "en": en_id}}), item_id, trabajo_id)).rowcount == 1
+                      (_json({"_consolidacion": {"c": motivo, "en": en_id}}), item_id, trabajo_id)).rowcount == 1
 
 
 def _item(f) -> dict:

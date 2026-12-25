@@ -282,7 +282,7 @@ class Trabajador:
             alm.finalizar(self._get_db(), tid, estado=final, error_codigo="apagado", gastado_usd=gastado, duenio=self._duenio)
             self._aud(trabajo, perfil, "fin", f"Trabajo {tid}: {final} (motivo: apagado). Tandas {len(hechas)}/{trabajo['tandas_total']}.")
             return final
-        pendientes = [t for t in trabajo["plan"] if t["id"] not in hechas]
+        pendientes = [t for t in trabajo["plan"] if t["id"] not in hechas and not t.get("dirigida")]      # las dirigidas son de la consolidacion
         existentes_texto = [e["texto"] for t in trabajo["plan"] for e in t.get("existentes") or [] if isinstance(e.get("texto"), str)]
         self._aud(trabajo, perfil, "marcha", f"Trabajo {tid} en marcha: {len(pendientes)} tandas por redactar, {len(hechas)} ya hechas.")
         try:
@@ -299,7 +299,7 @@ class Trabajador:
         cola = list(pendientes)
         quiere_verificar = self._quiere_verificar(trabajo, perfil)
         # la repesca tiene las rondas que declare el perfil (una si no dice); una pasada que solo verifica no vuelve a pedir redaccion
-        rondas = max([t.get("ronda", 1) for t in trabajo["plan"] if str(t["id"]).startswith("R")], default=0)
+        rondas = max([t.get("ronda", 1) for t in trabajo["plan"] if str(t["id"]).startswith("R") and not t.get("dirigida")], default=0)
         if quiere_verificar and not pendientes:
             rondas = perfil.rondas_repesca
         while True:
@@ -451,6 +451,16 @@ class Trabajador:
             if info["cancelado"]:
                 final = "cancelado"
 
+        if final is None and perfil.rehacer is not None and perfil.consolidacion is not None:
+            # Lo que la lectura del documento entero senalo se rehace, una sola vez: no se vuelve a consolidar.
+            gastado, info, nuevas = self._rehacer_exclusiones(trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados)
+            if not info["perdido"] and not info["cancelado"] and nuevas and perfil.residual is not None:
+                gastado, info = self._leer_residuales(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados, solo=nuevas)
+            if info["perdido"]:
+                return "perdido"
+            if info["cancelado"]:
+                final = "cancelado"
+
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
             # los items `sin_verificar` con su causa; no degradan el trabajo (continuar volveria a pagar redaccion).
@@ -475,14 +485,14 @@ class Trabajador:
         return final
 
     # ── segunda lectura de los residuales ─────────────────────────────────
-    def _leer_residuales(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):
+    def _leer_residuales(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados, solo=None):
         """Lee por lotes las filas cuyo residual quedo esperando. Cada lote toma su reserva y la cierra como una tanda (clave
         `<trabajo>:L<n>:<k>`). Ante cualquier freno o falla las filas quedan como estaban (sin bajar y avisadas). Devuelve (gastado, info:
         perdido, cancelado). Nunca imprime ni audita texto."""
         tid, pid, tipo, modelo = trabajo["id"], trabajo["project_id"], trabajo["tipo"], trabajo["modelo"]
         lectura, info = perfil.residual, {"perdido": False, "cancelado": False}
         db = self._get_db()
-        pendientes = lectura.filas_pendientes(alm.filas_de(db, tid))
+        pendientes = [f for f in lectura.filas_pendientes(alm.filas_de(db, tid)) if solo is None or f["id"] in solo]
         lotes, costo_total, leidas, bajan, causa = 0, 0.0, 0, 0, None
         while leidas < len(pendientes):
             pedazo = pendientes[leidas:leidas + config.RA_RESIDUAL_LOTE]
@@ -727,12 +737,181 @@ class Trabajador:
                 pass
             return None
 
+    # ── lo que la consolidacion senalo se rehace ──────────────────────────
+    def _llamada_reservada(self, trabajo, perfil, gastado, techo, paso, reserva, llamar, registrar):
+        """Una llamada con su reserva (clave `<trabajo>:<paso>:<k>`), con los mismos frenos que una tanda. Devuelve (causa, res, costo):
+        causa None si se llamo; «perdido», «cancelado» o el codigo del freno si no. Un corte sin uso informado cobra la reserva."""
+        tid, pid = trabajo["id"], trabajo["project_id"]
+        db = self._get_db()
+        sit = alm.situacion(db, tid, self._duenio)
+        if sit != "sigo":
+            return ("perdido" if sit == "perdido" else "cancelado"), None, 0.0
+        if not self._consentimiento(db, pid):
+            return "sin_consentimiento", None, 0.0
+        if gastado + reserva > techo:
+            return "maximo", None, 0.0
+        lugar = self._lugar(tid)
+        if lugar in ("perdido", "parar"):
+            return "perdido", None, 0.0
+        if lugar == "cancelar":
+            return "cancelado", None, 0.0
+        tope = lector_lecturas.tope_usd()
+        barridas = []
+        try:
+            if tope is None:
+                raise lector_lecturas.ErrorLectura("tope_mal_configurado", "tope", estado=503)
+            k = alm.reservas_de_tanda(db, pid, tid, paso) + 1
+            reserva_id = transaccion_proyecto(db, pid, lambda d: alm.reservar(
+                d, pid, tid, clave=f"{tid}:{paso}:{k}", reserva_usd=reserva, tope=tope, usuario=alm.usuario_de(trabajo), barridas=barridas))
+        except lector_lecturas.ErrorLectura as e:
+            self._soltar_lugar()
+            return ("perdido" if e.razon == "sin_acceso" else e.razon), None, 0.0
+        except alm.ErrorRedactor as e:
+            self._soltar_lugar()
+            return e.razon, None, 0.0
+        except BaseException:
+            self._soltar_lugar()
+            raise
+        self._barridas(trabajo, perfil, barridas)
+        self._release_db()
+        try:
+            try:
+                res = llamar(lambda prov: _ProveedorLatido(prov, lambda: self._latir(tid, reserva_id)))
+            finally:
+                self._soltar_lugar()
+        except Exception:
+            self._cerrar_libro(trabajo, perfil, self._get_db(), reserva_id, False, reserva, reserva)
+            raise
+        db = self._get_db()
+        ok = res["resultado"] in ("redactado", "verificado")
+        costo = float(res["uso"].get("costo_usd") or 0.0)
+        if not ok:
+            costo = costo_con_reserva(costo, res["resultado"], (res.get("error") or {}).get("codigo") or "otro", reserva)
+        corrida = registrar(db, res, costo)
+        self._cerrar_libro(trabajo, perfil, db, reserva_id, ok, costo, reserva, corrida)
+        return None, res, costo
+
+    def _paquete_vigente(self, trabajo):
+        fuentes = self._fuentes_de(self._get_db(), trabajo["project_id"], trabajo["tipo"], trabajo.get("alcance"))
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            return None
+        return fuentes["paquete"]
+
+    def _rehacer_exclusiones(self, trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados):
+        """Cada requisito que la consolidacion senalo como mal excluido y no tiene resultado anotado: si ya tiene riesgos (y ese era el
+        motivo), la exclusion se descarta; si no, una tanda de repesca dirigida. Devuelve (gastado, info, ids de las filas nuevas).
+        Sin una llamada completa no se anota resultado y queda como estaba (aviso y hallazgo)."""
+        tid, pid, modelo = trabajo["id"], trabajo["project_id"], trabajo["modelo"]
+        info, nuevas = {"perdido": False, "cancelado": False}, set()
+        entrada = perfil.consolidacion.entrada(progreso) or {}
+        rh, hechos = perfil.rehacer, 0
+        for senal in [x for x in entrada.get("exclusiones") or [] if "r" not in x]:
+            paquete = self._paquete_vigente(trabajo)
+            if paquete is None:
+                break
+            urs_id = senal["urs"]
+            filas = alm.filas_de(self._get_db(), tid)
+            excluidas = rh.exclusiones_de(filas, urs_id)
+            antes = rh.filas_con_riesgo(filas, urs_id)
+            if not excluidas:
+                senal["r"] = "sin_exclusion"
+                continue
+            reemplazo = next(iter(sorted(antes)), None)
+            if senal["m"] == "ya_tiene_riesgos" and antes:
+                resultado = "ya_tenia_riesgo"
+            else:
+                tanda = rh.tanda_dirigida(urs_id, paquete, trabajo["plan"], bool(antes))
+                mensaje = perfil.mensaje_usuario(tanda, paquete)
+                reserva = lector_lecturas.techo_usd(perfil.agente, modelo, len(mensaje))
+                causa, res, costo = self._llamada_reservada(
+                    trabajo, perfil, gastado, techo, tanda["id"], reserva,
+                    lambda envolver: perfil.redactar_tanda(tanda, paquete, envolver(prov), modelo=modelo, tope_usd=reserva),
+                    lambda db, r, c: self._registrar_corrida(db, perfil, trabajo, tanda, mensaje, r, c))
+                if causa is not None:
+                    info.update(perdido=causa == "perdido", cancelado=causa == "cancelado")
+                    break
+                gastado = round(gastado + costo, 6)
+                if res["resultado"] != "redactado":
+                    if not alm.guardar_avance(self._get_db(), tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso,
+                                              descartados=descartados, duenio=self._duenio):
+                        info["perdido"] = True
+                    break
+                if not self._guardar_dirigida(trabajo, perfil, paquete, tanda, urs_id, res, costo, hechas, progreso, descartados):
+                    info["perdido"] = True
+                    break
+                ahora = rh.filas_con_riesgo(alm.filas_de(self._get_db(), tid), urs_id)
+                nuevas |= ahora - antes
+                reemplazo = next(iter(sorted(ahora - antes)), None)
+                resultado = "riesgo_redactado" if ahora - antes else "sin_riesgo_valido"
+            senal["r"] = resultado
+            db = self._get_db()
+            if resultado != "sin_riesgo_valido":
+                quedan = {x["urs"] for x in entrada["exclusiones"] if x.get("r") in (None, "sin_riesgo_valido")}
+                for f in excluidas:
+                    campos = rh.campos_sin_la_exclusion(f, urs_id, quedan)
+                    if campos is None:
+                        alm.descartar_por_consolidacion(db, tid, f["id"], reemplazo, self._duenio, motivo="exclusion_reemplazada")
+                    else:
+                        alm.actualizar_campos(db, tid, f["id"], campos, self._duenio)
+                descartados["exclusion_reemplazada"] = descartados.get("exclusion_reemplazada", 0) + 1
+            hechos += 1
+            if not alm.guardar_avance(db, tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso, descartados=descartados,
+                                      duenio=self._duenio):
+                info["perdido"] = True
+                break
+        if hechos:
+            self._aud(trabajo, perfil, "consolidacion",
+                      f"Trabajo {tid}: {hechos} exclusion(es) senalada(s) revisada(s), {len(nuevas)} riesgo(s) nuevo(s).")
+        return gastado, info, nuevas
+
+    def _guardar_dirigida(self, trabajo, perfil, paquete, tanda, urs_id, res, costo, hechas, progreso, descartados) -> bool:
+        """Guarda de una tanda dirigida solo los riesgos de ese requisito (una exclusion no se admite). La tanda entra al plan si dejo
+        algo. False = el trabajo ya no es mio."""
+        tid, pid = trabajo["id"], trabajo["project_id"]
+        db = self._get_db()
+        otras = [f for f in alm.filas_de(db, tid) if f["estado"] != "descartado"]
+        vinculos = [v for v in res.get("vinculos") or [] if urs_id in v["item"]["campos"]["urs"]]
+        vinculadas = []
+
+        def anotar(fila_id, campos, origenes=None):
+            ok = alm.actualizar_campos(db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos, self._duenio,
+                                       origenes=origenes)
+            vinculadas.append(fila_id)
+            return ok
+        sueltos, _n = unir_vinculos(perfil.vincular, vinculos, otras, anotar)
+        propios = [i for i in list(res["items"]) + list(sueltos) if i.get("clase") != "exclusion"]
+        previos = [f["texto"] for f in otras]
+        existentes = [e["texto"] for t in trabajo["plan"] for e in t.get("existentes") or [] if isinstance(e.get("texto"), str)]
+        items, extra = perfil.repetidos(propios, previos, existentes, previas=otras)
+        items = [i for i in items if i["clase"] == "riesgo" and urs_id in i["campos"]["urs"]]
+        for motivos in (res["descartados"], extra):
+            for motivo, k in motivos.items():
+                descartados[motivo] = descartados.get(motivo, 0) + k
+        if not items and not vinculadas:
+            return True
+        guardar = []
+        for it in perfil.enriquecer(items, paquete):
+            campos = perfil.campos_de_item(it)
+            campos = perfil.residual.marcar(campos) if perfil.residual else campos
+            guardar.append({**it, "campos": {**campos, "consolidacion": [{"c": "redactado_por_exclusion"}]}})
+        if not alm.agregar_tandas(db, tid, [tanda], self._duenio):
+            return False
+        trabajo["plan"] = list(trabajo["plan"]) + [tanda]
+        trabajo["tandas_total"] = len(trabajo["plan"])
+        if not alm.agregar_items(db, tid, pid, tanda["id"], guardar, self._duenio):
+            return False
+        hechas.add(tanda["id"])
+        progreso.append({"tanda": tanda["id"], "resultado": "redactado", "requisitos": len(guardar), "descartados": dict(res["descartados"]),
+                         "costo_usd": round(costo, 6), "intentos": res["uso"].get("intentos", 0), "error": None, "sin_aceptados": False,
+                         **({"al_ira": res["al_ira"]} if res.get("al_ira") else {})})
+        return True
+
     # ── segunda lectura ───────────────────────────────────────────────────
     @staticmethod
     def _solo_verifica(trabajo, hechas) -> bool:
         """Una pasada sin tandas por redactar de un trabajo que hace la segunda lectura (p. ej. «verificar lo pendiente»)."""
         return bool((trabajo.get("versiones") or {}).get("verificador")) and bool(trabajo["plan"]) \
-            and all(t["id"] in hechas for t in trabajo["plan"])
+            and all(t["id"] in hechas for t in trabajo["plan"] if not t.get("dirigida"))
 
     def _cerrar_listo(self, tid, gastado) -> str:
         """Cierra una pasada de solo verificacion como `listo` (sin error): lo no verificado queda sin veredicto y se puede reintentar."""

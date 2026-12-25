@@ -24,7 +24,7 @@ AGENTE = "redactor_ra_consolidar"
 PASO = "CONSOLIDA"                   # la entrada del progreso del trabajo
 MOTIVOS_EXCLUSION = ("funcion_central", "ya_tiene_riesgos")
 AVISOS = ("fusionada", "duplicado_sin_fusionar", "control_no_aprovechado", "contradiccion", "contradiccion_no_confirmada", "severidad_dispar",
-          "circular", "exclusion_indebida")
+          "circular", "exclusion_indebida", "redactado_por_exclusion")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 1500
 URS_MAX, _NIVELES = 3, ("S", "P", "D")
 _RESIDUALES = (("Pres", "P"), ("Dres", "D"))
@@ -439,7 +439,7 @@ def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> 
         urs = [u for u in _urs(f) if u in exclusiones]
         if urs and cambios.editable(fid):
             cambios.avisar(fid, {"c": "exclusion_indebida", "m": exclusiones[urs[0]]})
-            senaladas.append({"urs": urs[0], "m": exclusiones[urs[0]]})
+            senaladas += [{"urs": u, "m": exclusiones[u]} for u in urs if u not in {x["urs"] for x in senaladas}]
     descartar = []
     fusiones = _fusionar(cambios, grupos, descartar)
     absorbidas = dict(descartar)
@@ -478,5 +478,7 @@ def hallazgos(trabajo: dict, items: list) -> list:
     for f in items or []:
         if f.get("clase") == "exclusion" and f.get("estado") != "descartado" \
                 and any(a.get("c") == "exclusion_indebida" for a in _campos(f).get("consolidacion") or []):
-            out += [("exclusion_indebida", u) for u in _urs(f)[:1] if fu_urs.RE_ID_URS.fullmatch(u)]
+            senalados = {x.get("urs") for x in (e or {}).get("exclusiones") or []}
+            urs = [u for u in _urs(f) if u in senalados] or _urs(f)[:1]
+            out += [("exclusion_indebida", u) for u in urs if fu_urs.RE_ID_URS.fullmatch(u)]
     return out

@@ -77,6 +77,9 @@ EXPLICACION_DE_MOTIVO = {
     "control_sin_accion": "el control solo enumeraba roles o permisos, sin decir qué impide, exige, registra o detecta el sistema",
     "peligro_sin_cita": "el peligro no citaba en origen_peligro ninguna fuente del mensaje",
 }
+# La repesca dirigida no viene de un descarte: la pide la lectura del documento entero.
+TEXTO_DIRIGIDA = ("La lectura del documento entero señaló que este requisito es una función del sistema con fallas propias: necesita un riesgo "
+                  "propio y no admite exclusión.")
 _ESCALAS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 
 
@@ -95,7 +98,7 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema())
 
 
-_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_textos.py",
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_rehacer.py", "redactor_ra_textos.py",
                     "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
@@ -229,6 +232,7 @@ def _bloques_de_repesca(tanda: dict) -> list:
         cods = [c for c in motivos.get(u) or [] if c in EXPLICACION_DE_MOTIVO]
         texto = (" ".join(f"Se descartó ({c}): {EXPLICACION_DE_MOTIVO[c]}." for c in cods)
                  or "El pedido anterior no dejó ni riesgo ni exclusión para este requisito.")
+        texto = TEXTO_DIRIGIDA if tanda.get("dirigida") else texto
         partes_si = "si" if u in cubiertos else "no"
         out.append(f'<repesca urs="{_attr(u)}" ya_tiene_otro_riesgo="{partes_si}">{texto}</repesca>')
     return out
@@ -242,7 +246,8 @@ def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
     # y la consolidacion del final (una llamada)
     f = lector_lecturas.costos(cons.AGENTE, modelo or config.modelo_de(AGENTE), config.RA_CONSOLIDAR_CARACTERES)
     estimado = round(base["estimado_usd"] + lotes * c["estimado_usd"] + f["estimado_usd"], 4)
-    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"] + f["techo_usd"])
+    rehacer = base["techo_usd"] / max(1, len(tandas)) * config.RA_REHACER_TANDAS + c["techo_usd"] * config.RA_REHACER_LOTES
+    techo = bm.redondear_arriba(base["techo_usd"] + lotes * c["techo_usd"] + f["techo_usd"] + rehacer)
     return {**base, "estimado_usd": estimado, "techo_usd": techo, "maximo_usd": techo if saldo_usd is None else round(min(techo, saldo_usd), 4)}
 
 
