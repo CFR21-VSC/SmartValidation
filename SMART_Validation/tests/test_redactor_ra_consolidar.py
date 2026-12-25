@@ -381,3 +381,15 @@ def test_lo_que_el_modelo_ya_senalo_conserva_su_motivo_y_no_se_repite():
 def test_sin_lectura_del_documento_la_regla_de_criticidad_vale_igual():
     r = cons.aplicar([_excl("e1", urs="URS-001")], [], _p(), completa=False)
     assert _senaladas(r) == [("URS-001", "funcion_central")]
+
+
+@pytest.mark.parametrize("grupo,texto", [
+    ("Alcance", "seguir la autoclave desde el cierre de la puerta hasta la descarga, sin incluir el armado de la carga"),
+    ("Disponibilidad y continuidad", "alojar el sistema en el servidor de la empresa")])
+def test_un_requisito_que_solo_delimita_no_lo_senala_el_codigo_pero_si_la_lectura(grupo, texto):
+    p = _p()
+    p["urs"]["requisitos"][0].update(grupo=grupo, texto=texto)
+    e = _excl("e1", urs="URS-001")
+    assert _senaladas(_aplicar([e], lambda l: _resp(), p=p)) == []
+    r = _aplicar([e], lambda l: _resp(exclusiones_a_revisar=[{"urs": "URS-001", "motivo": "funcion_central"}]), p=p)
+    assert _senaladas(r) == [("URS-001", "funcion_central")]

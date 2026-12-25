@@ -53,6 +53,21 @@ def _cae_el_sistema(t: str, paquete: dict) -> bool:
     return bool(re.match(r"(?:que )?(?:(?:el|la) )?(?:" + "|".join(sujetos) + r") (?:" + cargar()["caida_del_sistema"].pattern + ")", t))
 
 
+def delimita_alcance(requisito: dict) -> bool:
+    """El requisito solo delimita el alcance o describe el entorno (no pide una funcion). Primero manda el grupo del URS; dentro de el, el
+    texto: en «Alcance», un limite declarado, o un tramo sin una funcion concreta antes de lo que deja afuera. En la duda, False."""
+    reglas, t = cargar(), af.norm(requisito.get("texto") or "")
+    grupo = af.norm(requisito.get("grupo") or "").strip()
+    if reglas["grupo_entorno"].search(grupo):
+        return bool(reglas["alojamiento"].search(t)) and not reglas["funcion_concreta"].search(t)
+    if not reglas["grupo_alcance"].search(grupo):
+        return False
+    if reglas["limite_declarado"].search(t):
+        return True
+    afirmado = reglas["exclusion_del_tramo"].split(t)[0]
+    return bool(reglas["limite_de_tramo"].search(t)) and not reglas["funcion_concreta"].search(afirmado)
+
+
 def solo_infraestructura(peligro: str, paquete: dict) -> bool:
     reglas, escrito = cargar(), af.norm(peligro)
     t = _en_presente(escrito)

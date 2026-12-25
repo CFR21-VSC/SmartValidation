@@ -4,7 +4,8 @@ todo lo que cambia lo decide este modulo de forma determinista y queda anotado e
 
 - duplicados: se fusionan en la primera (maximo S/P/D, union de requisitos y citas); el resto se descarta como `duplicado_consolidacion`.
 - exclusiones a revisar: no se cambian; quedan senaladas y son el hallazgo `exclusion_indebida` al guardar. El codigo senala ademas, sin
-  depender de la lectura, la de un requisito de criticidad alta que ningun riesgo traza (salvo la derivada al IRA).
+  depender de la lectura, la de un requisito de criticidad alta que ningun riesgo traza (salvo la derivada al IRA y la de un requisito que
+  solo delimita el alcance o el entorno).
 - controles omitidos: aviso `control_no_aprovechado` en la fila, solo si la cita esta en la fuente. La persona decide; no cambia puntajes.
 - contradicciones: con las dos citas verificadas, marca la fila que la trata o, si ninguna, es el hallazgo `contradiccion_sin_riesgo`.
 - circulares: el residual vuelve al inicial.
@@ -19,7 +20,7 @@ import re
 import time
 
 from . import config, lector_lecturas, redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs
-from . import redactor_perfil_frs as pfrs, redactor_ra_control as ctl, redactor_ra_tandas as tr, versiones
+from . import redactor_perfil_frs as pfrs, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_tandas as tr, versiones
 
 AGENTE = "redactor_ra_consolidar"
 PASO = "CONSOLIDA"                   # la entrada del progreso del trabajo
@@ -421,8 +422,8 @@ def _severidad_dispar(cambios, fuera: set):
 
 
 def _criticas_sin_riesgo(cambios, fuera: set, paquete: dict) -> list:
-    """[(fila_id, urs_id)] de las exclusiones escritas sobre un requisito de criticidad alta del URS que ningun riesgo vivo traza y que no
-    se derivan al IRA. No depende de lo que diga la lectura."""
+    """[(fila_id, urs_id)] de las exclusiones escritas sobre un requisito de criticidad alta del URS que ningun riesgo vivo traza, que no
+    se derivan al IRA y que piden una funcion (no solo delimitan el alcance o el entorno). No depende de lo que diga la lectura."""
     requisitos = {r["id"]: r for r in (paquete.get("urs") or {}).get("requisitos") or []}
     trazados = {u for i, f in cambios.filas.items() if i not in fuera and f["clase"] == "riesgo" and f.get("estado") != "descartado"
                 for u in cambios.campos(i).get("urs") or []}
@@ -432,7 +433,7 @@ def _criticas_sin_riesgo(cambios, fuera: set, paquete: dict) -> list:
             continue
         for u in _urs(f):
             r = requisitos.get(u)
-            if r and r.get("criticidad") in CRITICIDAD_ALTA and u not in trazados \
+            if r and r.get("criticidad") in CRITICIDAD_ALTA and u not in trazados and not infra.delimita_alcance(r) \
                     and not ctl.derivada_al_ira(f.get("texto"), r.get("texto"), r.get("grupo")):
                 out.append((fid, u))
     return out

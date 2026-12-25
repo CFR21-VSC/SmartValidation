@@ -137,3 +137,36 @@ def test_el_nombre_de_una_etapa_del_proceso_no_es_una_mezcla_de_datos():
                                    "La caida del servidor puede mezclar las cuentas de dos analistas"])
 def test_mezclar_datos_sigue_siendo_una_falla_del_sistema(texto):
     assert not infra.solo_infraestructura(texto, P)
+
+
+# ── el requisito que solo delimita el alcance o describe el entorno ──
+
+@pytest.mark.parametrize("grupo,texto", [
+    ("Alcance", "seguir la autoclave desde el cierre de la puerta hasta la descarga, sin incluir el armado de la carga"),
+    ("Alcance", "vigilar el deposito, sin registrar los turnos del personal"),
+    ("Alcance", "controlar el circuito de envases desde la recepcion hasta el despacho"),
+    ("Alcance", "anotar las entregas de reactivos como alcance funcional del sistema"),
+    ("Alcance", "abarcar las balanzas de la sala de pesadas"),
+    ("Alcance", "comprender el sector de estabilidad; la sala de retencion queda fuera"),
+    ("Alcance", "cubrir el ciclo del reclamo, sin incluir la investigacion de laboratorio"),
+    ("Alcance", "limitarse a la planta piloto, que no incluye el deposito"),
+    ("Disponibilidad y continuidad", "alojar el sistema en el servidor de la empresa"),
+    ("Disponibilidad y continuidad", "operar con alojamiento local, instalado en una computadora de la sala"),
+    ("Disponibilidad y continuidad", "permitir que se accede desde las oficinas de la planta")])
+def test_un_requisito_de_alcance_o_de_entorno_solo_delimita(grupo, texto):
+    assert infra.delimita_alcance({"grupo": grupo, "texto": texto})
+
+
+@pytest.mark.parametrize("grupo,texto", [
+    ("Alcance", "calcular el promedio de las lecturas de una excursion y proponer el dictamen"),
+    ("Alcance", "medir y registrar la conductividad, sin controlar la preparacion"),
+    ("Alcance", "calcular el rendimiento desde la pesada hasta el envasado"),
+    ("Alcance", "bloquear el lote que llega sin firma"),
+    ("Alcance", "controlar las campanas de flujo de la planta"),
+    ("Registro", "registrar cada movimiento desde el ingreso hasta la salida, sin incluir los ajustes"),
+    ("Disponibilidad y continuidad", "registrar cada corte del servicio con su hora"),
+    ("Seguridad y control de acceso", "reconocer los roles de usuario Analista y Supervisor"),
+    ("", "vigilar el deposito, sin registrar los turnos del personal"),
+    (None, "alojar el sistema en el servidor de la empresa")])
+def test_un_requisito_funcional_o_sin_grupo_de_delimitacion_no_solo_delimita(grupo, texto):
+    assert not infra.delimita_alcance({"grupo": grupo, "texto": texto})

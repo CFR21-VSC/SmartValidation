@@ -33,5 +33,33 @@
   ],
   "caida_del_sistema": [
     "(?:alojad[oa] en [^,.;]{0,50}?)?(?:no esta disponible|queda (?:fuera de servicio|no disponible|inaccesible)|deja de estar disponible|esta caid[oa]|se cae)\\b"
+  ],
+  "grupo_alcance": [
+    "^alcance$"
+  ],
+  "grupo_entorno": [
+    "^disponibilidad y continuidad$"
+  ],
+  "alojamiento": [
+    "\\b(?:alojar(?:se)?|alojamiento|alojad[oa]s?|instalad[oa]s? en|se accede desde)\\b"
+  ],
+  "limite_declarado": [
+    "\\bcomo alcance\\b",
+    "\\balcance (?:funcional|del sistema)\\b",
+    "\\bqueda(?:n)? fuera\\b",
+    "\\bfuera (?:del|de) alcance\\b"
+  ],
+  "limite_de_tramo": [
+    "\\bdesde\\b.*\\bhasta\\b",
+    "\\bsin (?:incluir|controlar|registrar|calcular|gestionar)\\b",
+    "\\bno (?:incluye|abarca|comprende|alcanza)\\b",
+    "\\b(?:abarcar|comprender|alcanzar|incluir|limitarse a)\\b",
+    "\\b(?:abarca|comprende|alcanza|incluye|se limita a)\\b"
+  ],
+  "funcion_concreta": [
+    "\\b(?:calcular|registrar|medir|bloquear|aprobar|rechazar|impedir|exigir|generar|emitir|guardar|validar|firmar|asignar|enviar|avisar|alertar|detener|verificar|conservar|abrir|cargar|anular|confirmar|dictaminar)\\b"
+  ],
+  "exclusion_del_tramo": [
+    "\\b(?:sin (?:incluir|controlar|registrar|calcular|gestionar)|no (?:incluye|abarca|comprende|alcanza))\\b"
   ]
 }
