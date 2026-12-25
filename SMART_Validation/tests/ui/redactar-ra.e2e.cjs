@@ -5,6 +5,7 @@
 //   PB: la persona elige la detección residual 1 (menor que D) en un riesgo sin control existente (residual_sin_control): hallazgo CON corrección; «Aplicar corrección» guarda.
 //   PD: cinco riesgos de nivel medio: hallazgo SIN corrección (aplanamiento); solo «Guardar igual».
 //   PE: la lectura del documento entero señala una exclusión: bloque «Consolidación», aviso en la fila, hallazgo con «Guardar igual».
+//   PF: lo señalado se rehace (riesgo en lugar de la exclusión, control sumado) y lo de infraestructura queda pendiente para el IRA.
 //   PC: el proyecto se cierra antes de guardar (409): se ve el motivo y no se ofrece «Guardar igual».
 // El armador, el cálculo, los pisos y la autoverificación son los de producción; no hay ningún gancho en el código de producto.
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -13,9 +14,9 @@ const A = require('./_ayuda-pantallas.cjs');
 
 let fallos = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallos++; };
-const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc', PD = 'dddddddd-4444-4444-8444-dddddddddddd', PE = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee';
-const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC, PD, PE] }];
-const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033'], [PD, 'Sistema de muestras D', 'LAB-034'], [PE, 'Sistema de muestras E', 'LAB-035']];
+const PA = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', PB = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', PC = 'cccccccc-3333-4333-8333-cccccccccccc', PD = 'dddddddd-4444-4444-8444-dddddddddddd', PE = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee', PF = 'ffffffff-6666-4666-8666-ffffffffffff';
+const usuarios = [{ u: 'adm', d: 'Administrador', role: 'admin', projects: [PA, PB, PC, PD, PE, PF] }];
+const proyectos = [[PA, 'Sistema de muestras A', 'LAB-031'], [PB, 'Sistema de muestras B', 'LAB-032'], [PC, 'Sistema de muestras C', 'LAB-033'], [PD, 'Sistema de muestras D', 'LAB-034'], [PE, 'Sistema de muestras E', 'LAB-035'], [PF, 'Sistema de muestras F', 'LAB-036']];
 const CAPTURAS = process.env.SV_CAPTURA_DIR || '';
 const IA = /asistencia de (la )?IA|asistido por IA|revisad[oa] por (una )?persona|generad[oa] (por|con) (IA|inteligencia)|redactad[oa] con IA/i;
 
@@ -47,6 +48,13 @@ const GUION_D = [
   { riesgos: [riesgo(['URS-NF-002'], 'Una consulta tarda demasiado y el analista trabaja con datos desactualizados', 2, 2, 3)], exclusiones: [] },
   SIN_NADA];
 const GUION_E = [...GUION.slice(0, -1), { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] }];
+const PEL_INFRA = 'La caida del servicio en la nube del proveedor deja sin acceso a las consultas';
+const CITA_FRS = 'registra cada muestra con su código único';
+const GUION_F = [GUION[0], GUION[1], GUION[2], { riesgos: [...GUION[3].riesgos, riesgo(['URS-NF-002'], PEL_INFRA, 3, 2, 2)], exclusiones: [] },
+  { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }],
+    controles_omitidos: Array.from({ length: 12 }, (_, i) => ({ fila: 'r02', origen: 'c' + String(i + 1).padStart(2, '0'), cita: CITA_FRS })) },   // solo cuenta la fuente que la trae
+  { riesgos: [riesgo(['URS-NF-001'], 'Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 4, 2, 2)], exclusiones: [] },
+  { filas: [{ id: 'r01', efecto: 'detecta', misma_funcion: false, eludible: false, cita: CITA_FRS }] }];
 const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
   'acceso indebido': { S: 4, P: 2, D: 2, Pres: 2, Dres: 2 }, 'historial': { S: 3, P: 3, D: 2, Pres: 3, Dres: 2 }, 'datos desactualizados': { S: 2, P: 2, D: 3, Pres: 2, Dres: 3 } };
 // Lo que la persona confirma en cada riesgo (reconocido por una parte de su peligro).
@@ -89,7 +97,8 @@ async function memoriaLibreGb() {
   ok(true, 'memoria libre suficiente: ' + libre.toFixed(1) + ' GB');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_ra_'));
   const vivo = path.join(tmp, 'guion.json'), fuente = path.join(tmp, 'fuente.json'), sembrador = path.join(tmp, 'sembrar.py');
-  const fuenteD = path.join(tmp, 'fuente_d.json'), fuenteE = path.join(tmp, 'fuente_e.json');
+  const fuenteD = path.join(tmp, 'fuente_d.json'), fuenteE = path.join(tmp, 'fuente_e.json'), fuenteF = path.join(tmp, 'fuente_f.json');
+  fs.writeFileSync(fuenteF, JSON.stringify(GUION_F));
   fs.writeFileSync(fuenteE, JSON.stringify(GUION_E));
   fs.writeFileSync(fuente, JSON.stringify(GUION)); fs.writeFileSync(fuenteD, JSON.stringify(GUION_D)); fs.writeFileSync(sembrador, SEMBRADOR);
   const raiz = path.resolve(__dirname, '..', '..');
@@ -98,7 +107,7 @@ async function memoriaLibreGb() {
     s = await A.arrancar({ auth: true, env: { AGENTES_HABILITADOS: '1', AGENTES_GUION: vivo, ANTHROPIC_API_KEY: '', LECTOR_IA_POR_MIN: '1000', AI_DAILY_LIMIT_PER_USER: '10000',
       AI_DAILY_LIMIT: '10000', AI_MONTHLY_LIMIT: '100000', REDACTORES_HABILITADOS: 'RA', REDACTOR_URS_GUARDADOS_POR_MIN: '60', VERIFICADOR_HABILITADO: '0' } });
     A.sembrar(s.dbPath, { pass: A.PASS, projects: proyectos, users: usuarios, docs: [], exec: [] });
-    for (const pid of [PA, PB, PC, PD, PE]) py(sembrador, raiz, s.dbPath, pid, pid === PD ? fuenteD : pid === PE ? fuenteE : fuente, path.join(tmp, 'g_' + pid + '.json'));
+    for (const pid of [PA, PB, PC, PD, PE, PF]) py(sembrador, raiz, s.dbPath, pid, pid === PD ? fuenteD : pid === PE ? fuenteE : pid === PF ? fuenteF : fuente, path.join(tmp, 'g_' + pid + '.json'));
     const sql = (q, ...args) => execFileSync(A.PY, ['-I', '-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit(); c.close()', s.dbPath, q, ...args], { stdio: 'pipe' });
     browser = await A.chromium.launch();
     const c = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -114,7 +123,7 @@ async function memoriaLibreGb() {
     const poner = async (a, v) => { for (const k of Object.keys(ROT)) if (v[k] !== undefined) await sel(a, k).selectOption(String(v[k])); };
     const aceptado = (a) => a.locator('.sv-pildora:has-text("Aceptado")').waitFor({ timeout: 15000 });
     const rr = async (a) => Number(/Riesgo residual \(con los controles existentes\): (\d+)/.exec(await a.locator('[data-calculo="riesgo"]').innerText())[1]);
-    const aTrabajo = async (pid) => {
+    const aTrabajo = async (pid, filas = 5) => {
       fs.copyFileSync(path.join(tmp, 'g_' + pid + '.json'), vivo);
       await p.goto('about:blank');
       await p.goto(s.base + '/#proyecto/' + pid + '/redactar?doc=RA', { waitUntil: 'domcontentloaded' });
@@ -122,7 +131,7 @@ async function memoriaLibreGb() {
       await p.click('button:has-text("Estimar costo")');
       await p.locator('button:has-text("Confirmar máximo y redactar")').waitFor({ timeout: 20000 });
       await p.click('button:has-text("Confirmar máximo y redactar")');
-      await p.waitForFunction(() => document.querySelectorAll('article.sv-redactor-req').length === 5, null, { timeout: 90000 });
+      await p.waitForFunction((n) => document.querySelectorAll('article.sv-redactor-req').length === n, filas, { timeout: 90000 });
     };
     const aceptarTodo = async (conf, conExclusion) => {
       for (const clave of Object.keys(conf)) { const a = art(clave); await poner(a, conf[clave]); await a.locator('button:has-text("Aceptar")').click(); await aceptado(a); }
@@ -243,7 +252,7 @@ async function memoriaLibreGb() {
     await aTrabajo(PE);
     const bloque = p.locator('[data-panel="consolidacion"]');
     ok(/Consolidación/.test(await bloque.innerText()) && /Se leyó el documento entero/.test(await bloque.innerText())
-      && await bloque.locator('summary:has-text("Exclusiones a revisar (1)")').count() === 1, '10. la revisión muestra el bloque «Consolidación» con la exclusión a revisar');
+      && await bloque.locator('summary:has-text("Exclusiones señaladas (1)")').count() === 1, '10. la revisión muestra el bloque «Consolidación» con la exclusión señalada');
     ok(/Esta exclusión quedó señalada/.test(await art('conservacion del registro').locator('[data-consolidacion="fila"]').innerText()), '10. la fila de la exclusión queda señalada');
     await aceptarTodo(CONF, true);
     await pedirGuardado();
@@ -253,6 +262,18 @@ async function memoriaLibreGb() {
     await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
     await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
     ok((await docRa(PE)).st === 200, '10. «Guardar igual» guarda el RA');
+
+    // ── PF. Lo señalado se rehace y la infraestructura queda para el IRA ─────────────────────────────────────────
+    await aTrabajo(PF, 6);      // cuatro riesgos, el redactado en lugar de la exclusión y la exclusión descartada
+    const bloqueF = p.locator('[data-panel="consolidacion"]');
+    for (const d of await bloqueF.locator('summary').all()) await d.click();
+    const tBloque = await bloqueF.innerText();
+    ok(/URS-NF-001: .*se redactó un riesgo/.test(tBloque) && /Controles leídos \(1\)/.test(tBloque) && /se sumó el control/.test(tBloque), '11. el bloque dice qué se rehízo: ' + tBloque.replace(/\s+/g, ' ').slice(0, 300));
+    ok(/se redactó porque la lectura del documento entero/.test(await art('purga antes del plazo').locator('[data-consolidacion="fila"]').innerText()), '11. el riesgo nuevo dice por qué se redactó');
+    ok(/El control se sumó después/.test(await art('sin motivo y nadie avisa').locator('[data-consolidacion="fila"]').innerText()), '11. la fila con el control sumado lo dice');
+    const cobF = p.locator('.sv-redactor-cobertura');
+    for (const d of await cobF.locator('summary').all()) await d.click();
+    ok(/Pendiente para el IRA \(1\)/.test(await cobF.innerText()) && (await cobF.innerText()).includes(PEL_INFRA) && await art(PEL_INFRA).count() === 0, '11. lo de infraestructura no es una fila: queda pendiente para el IRA');
 
     // ── PC. Proyecto cerrado: se ve el motivo y no se ofrece «Guardar igual» ────────────────────────────────────────────
     await aTrabajo(PC);

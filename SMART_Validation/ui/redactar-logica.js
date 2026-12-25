@@ -564,15 +564,22 @@ const AVISOS_CONSOLIDACION = Object.freeze({
   contradiccion_no_confirmada: () => 'Figura como contradicción entre fuentes, pero no se pudo confirmar con dos citas. Revisala.',
   severidad_dispar: () => 'Otra fila del mismo requisito y la misma fuente tiene una severidad distinta. Revisá las dos.',
   circular: () => 'El control citado es la misma función cuya falla describe el riesgo.',
+  redactado_por_exclusion: () => 'Este riesgo se redactó porque la lectura del documento entero señaló la exclusión del requisito.',
+  control_sumado: (a) => 'El control se sumó después de redactar el peligro, desde ' + textoCorto(a.fuente, 80) + ': «' + textoCorto(a.cita, 200) + '». Si el peligro dice que nada lo impide o revela, editalo.',
   exclusion_indebida: (a) => 'Esta exclusión quedó señalada: el requisito ' + (Object.hasOwn(MOTIVOS_DE_EXCLUSION, a.m) ? MOTIVOS_DE_EXCLUSION[a.m] : 'necesitaría un riesgo') + '.'
 });
 export function avisosDeConsolidacion(fila) {
   const l = fila && fila.campos && Array.isArray(fila.campos.consolidacion) ? fila.campos.consolidacion : [];
   const out = l.filter((a) => a && typeof a === 'object' && Object.hasOwn(AVISOS_CONSOLIDACION, a.c)).map((a) => AVISOS_CONSOLIDACION[a.c](a));
   const d = fila && fila.confirmado && fila.confirmado._consolidacion;
+  if (d && d.c === 'exclusion_reemplazada' && fila.estado === 'descartado') out.push('La reemplazó un riesgo: la lectura del documento entero señaló esta exclusión. Si no es así, «Volver a pendiente» la recupera.');
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
   return out;
 }
+const RESULTADOS_DE_EXCLUSION = Object.freeze({ riesgo_redactado: 'se redactó un riesgo y la exclusión se descartó',
+  ya_tenia_riesgo: 'ya tenía un riesgo y la exclusión se descartó', sin_riesgo_valido: 'no se pudo redactar un riesgo válido: revisala' });
+const RESULTADOS_DE_CONTROL = Object.freeze({ sumado: 'se sumó el control', sin_efecto: 'no cambia la fila (la fuente no impide ni detecta esta falla)',
+  sin_lectura: 'no se pudo confirmar: decidilo vos', sin_respaldo: 'la fuente no alcanza para escribirlo: decidilo vos', sin_lugar: 'no entra en el campo: decidilo vos' });
 // {titulo, resumen, atencion, listas:[{titulo, items}]} para el bloque de la revisión; null si el trabajo no tiene esa lectura.
 export function bloqueConsolidacion(c, filas) {
   if (!c || typeof c !== 'object') return null;
@@ -583,7 +590,9 @@ export function bloqueConsolidacion(c, filas) {
   const listas = [
     ['Filas unidas', lista(c.fusiones).map((f) => nombre(f.en) + ' absorbió ' + f.n + ' fila(s) repetida(s).')],
     ['Contradicciones entre fuentes', lista(c.contradicciones).map((x) => lado(x.a) + ' / ' + lado(x.b) + ' — ' + (x.fila ? 'la trata ' + nombre(x.fila) : 'ninguna fila la trata'))],
-    ['Exclusiones a revisar', lista(c.exclusiones).map((e) => textoCorto(e.urs, 20) + ': ' + (Object.hasOwn(MOTIVOS_DE_EXCLUSION, e.m) ? MOTIVOS_DE_EXCLUSION[e.m] : 'necesitaría un riesgo'))]
+    ['Exclusiones señaladas', lista(c.exclusiones).map((e) => textoCorto(e.urs, 20) + ': ' + (Object.hasOwn(MOTIVOS_DE_EXCLUSION, e.m) ? MOTIVOS_DE_EXCLUSION[e.m] : 'necesitaría un riesgo')
+      + (Object.hasOwn(RESULTADOS_DE_EXCLUSION, e.r) ? ' — ' + RESULTADOS_DE_EXCLUSION[e.r] : ''))],
+    ['Controles leídos', lista(c.controles).filter((x) => x && Object.hasOwn(RESULTADOS_DE_CONTROL, x.r)).map((x) => nombre(x.fila) + ': ' + RESULTADOS_DE_CONTROL[x.r])]
   ].filter((x) => x[1].length).map((x) => ({ titulo: x[0] + ' (' + x[1].length + ')', items: x[1] }));
   const hecha = c.resultado === 'consolidado';
   const avisos = Object.values(c.avisos && typeof c.avisos === 'object' ? c.avisos : {}).reduce((a, n) => a + (esEntero(n) ? n : 0), 0);
@@ -844,7 +853,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

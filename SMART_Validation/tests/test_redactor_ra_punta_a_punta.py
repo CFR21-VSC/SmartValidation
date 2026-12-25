@@ -239,3 +239,49 @@ def test_si_la_consolidacion_falla_el_ra_queda_y_el_guardado_lo_dice(srv_sin_con
     assert hall == [{"codigo": "consolidacion_no_realizada", "donde": "0"}]
     assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
     assert len(filas_fmea(s, pid)) == 4
+
+
+# ── lo que la consolidacion senala se rehace, y la infraestructura queda para el IRA ──────────────────────────────
+
+PELIGRO_INFRA = "La caida del servicio en la nube del proveedor deja sin acceso a las consultas"
+PELIGRO_NUEVO = "Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial"
+CITA_FRS = "registra cada muestra con su código único"
+
+
+def guion_rehecho():
+    consulta = _riesgo(["URS-NF-002"], "Una consulta muestra datos viejos y el analista decide con ellos", S=2, P=1, D=1)
+    omitidos = [{"fila": "r02", "origen": f"c{n:02d}", "cita": CITA_FRS} for n in range(1, 13)]      # solo la fuente que la trae cuenta
+    return [{"riesgos": [_riesgo(["URS-001"], PELIGRO_1, S=4), _riesgo(["URS-002"], PELIGRO_2, S=3, P=2, D=3)], "exclusiones": []},
+            {"riesgos": [_riesgo(["URS-003"], PELIGRO_3, S=4)], "exclusiones": []},
+            {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
+            {"riesgos": [consulta, _riesgo(["URS-NF-002"], PELIGRO_INFRA)], "exclusiones": []},
+            {**CONSOLIDACION_SIN_NADA, "exclusiones_a_revisar": [{"urs": "URS-NF-001", "motivo": "funcion_central"}], "controles_omitidos": omitidos},
+            {"riesgos": [_riesgo(["URS-NF-001"], PELIGRO_NUEVO, S=4)], "exclusiones": []},
+            {"filas": [{"id": "r01", "efecto": "detecta", "misma_funcion": False, "eludible": False, "cita": CITA_FRS}]}]
+
+
+@pytest.fixture(scope="module")
+def srv_rehecho():
+    yield from _fixture(guion_rehecho())
+
+
+def test_lo_senalado_se_rehace_y_la_infraestructura_queda_para_el_ira(srv_rehecho):
+    s = srv_rehecho
+    pid, tid = hasta_listo(s)
+    p = propuesta(s, pid, tid)
+    assert p["cobertura"]["pendientes_ira"] == [{"urs": ["URS-NF-002"], "texto": PELIGRO_INFRA}]
+    assert p["trabajo"]["descartados"] == {"infraestructura_al_ira": 1, "exclusion_reemplazada": 1}
+    cons = p["trabajo"]["consolidacion"]
+    assert [x["r"] for x in cons["exclusiones"]] == ["riesgo_redactado"] and [x["r"] for x in cons["controles"]] == ["sumado"]
+    vivas = [f for f in p["filas"] if f["estado"] != "descartado"]
+    assert [f["clase"] for f in vivas] == ["riesgo"] * 5
+    for f in vivas:
+        assert decidir(s, pid, tid, [f["id"]], confirmar=confirmacion(f)).status_code == 200
+    r = guardar(s, pid, tid, 5)
+    assert r.status_code == 200, r.text
+    fmea = filas_fmea(s, pid)
+    assert [f["id"] for f in fmea] == [f"RA-{n:03d}" for n in range(1, 6)]
+    con_control = next(f for f in fmea if f["urs"] == "URS-002")
+    assert CITA_FRS in con_control["control"] and "FRS-001" in con_control["control"] and (con_control["D"], con_control["Dres"]) == (3, 2)
+    texto = json.dumps(doc_ra(s, pid), ensure_ascii=False)
+    assert PELIGRO_INFRA not in texto and PELIGRO_NUEVO in texto and "REQUISITOS SIN RIESGO FUNCIONAL" not in texto

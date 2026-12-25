@@ -242,6 +242,23 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.descartesPorMotivo({ infraestructura_al_ira: 1 })[0].texto === 'otro motivo', false);
   });
 
+  caso('RA: lo rehecho después de la consolidación se explica en la fila y en el bloque', () => {
+    const aviso = (c, extra) => L.avisosDeConsolidacion({ clase: 'riesgo', campos: { consolidacion: [{ c, ...extra }] } }).join(' ');
+    assert.match(aviso('redactado_por_exclusion'), /se redactó porque la lectura del documento entero señaló la exclusión/i);
+    const s = aviso('control_sumado', { fuente: 'MAN-1 §2', cita: 'exige un motivo' });
+    assert.match(s, /se sumó después/); assert.match(s, /MAN-1 §2: «exige un motivo»/); assert.match(s, /editalo/);
+    const fuera = L.avisosDeConsolidacion({ clase: 'exclusion', estado: 'descartado', campos: {}, confirmado: { _consolidacion: { c: 'exclusion_reemplazada' } } });
+    assert.match(fuera[0], /reemplaz/); assert.match(fuera[0], /[Vv]olver a pendiente/);
+    const b = L.bloqueConsolidacion({ resultado: 'consolidado', partes: 1, fusiones: [], contradicciones: [], avisos: {},
+      exclusiones: [{ urs: 'URS-001', m: 'funcion_central', r: 'riesgo_redactado' }, { urs: 'URS-002', m: 'ya_tiene_riesgos', r: 'ya_tenia_riesgo' },
+        { urs: 'URS-003', m: 'funcion_central', r: 'sin_riesgo_valido' }],
+      controles: [{ fila: 'r1', r: 'sumado' }, { fila: 'r1', r: 'sin_efecto' }] }, [{ id: 'r1', texto: 'Un peligro de prueba' }]);
+    const todo = b.listas.map((l) => l.titulo + ' ' + l.items.join(' ')).join(' | ');
+    for (const r of [/URS-001: .*se redactó un riesgo/, /URS-002: .*ya tenía un riesgo/, /URS-003: .*no se pudo redactar/, /Controles leídos \(2\)/,
+      /«Un peligro de prueba»: se sumó/, /«Un peligro de prueba»: no cambia la fila/]) assert.match(todo, r);
+    assert.strictEqual(L.descartesPorMotivo({ exclusion_reemplazada: 1 })[0].texto === 'otro motivo', false);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();
