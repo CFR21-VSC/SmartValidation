@@ -1056,6 +1056,16 @@ class Trabajador:
             hecho = coh.aplicar(alm.filas_de(db, tid), lote, res["veredictos"], paquete, trabajo["plan"])
             escritas = [fid for fid, campos in hecho["campos"].items() if alm.actualizar_campos(db, tid, fid, campos, self._duenio)]
             sin_escribir = set(hecho["campos"]) - set(escritas)      # no cuentan como leidas: la lectura queda incompleta, a la vista
+            fuera = [fid for fid in hecho.get("descartar") or []
+                     if alm.descartar_por_consolidacion(db, tid, fid, None, self._duenio, motivo="riesgo_sobre_alcance")]
+            sin_escribir |= set(hecho.get("descartar") or []) - set(fuera)
+            if fuera:
+                descartados["riesgo_sobre_alcance"] = descartados.get("riesgo_sobre_alcance", 0) + len(fuera)
+                if len(fuera) == len(hecho["descartar"]):      # con un riesgo sin descartar, excluir su requisito se contradiria
+                    for item in hecho["excluir"]:
+                        if not alm.agregar_items(db, tid, trabajo["project_id"], item["tanda"], [item], self._duenio, sumar=True):
+                            info["perdido"] = True
+                            return gastado, info
             entrada["leidas"] += [f["id"] for f in pedazo if f["id"] not in sin_escribir]
             if sin_escribir:
                 entrada["causa"] = "sin_escribir"

@@ -576,6 +576,7 @@ export function avisosDeConsolidacion(fila) {
   const d = fila && fila.confirmado && fila.confirmado._consolidacion;
   if (d && d.c === 'exclusion_reemplazada' && fila.estado === 'descartado') out.push('La reemplazó un riesgo: la lectura del documento entero señaló esta exclusión. Si no es así, «Volver a pendiente» la recupera.');
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
+  if (d && d.c === 'riesgo_sobre_alcance' && fila.estado === 'descartado') out.push('Se descartó porque su requisito solo delimita el alcance o el entorno y la falla trata de otra función. Si no es así, «Volver a pendiente» la recupera; revisá entonces la exclusión del requisito.');
   return out;
 }
 // El riesgo que se conservó aunque cuelga solo de requisitos que delimitan el alcance o el entorno (lo calcula el servidor).

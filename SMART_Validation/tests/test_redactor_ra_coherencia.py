@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_coherencia as coh, redactor_ra_control as ctl
-from agentes import redactor_ra_consolidar as cons, redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes import redactor_ra_consolidar as cons, redactor_ra_infra as infra, redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
 from agentes.redactor_base_rutas import coherencia_de
 from test_redactor_base_trabajo import Mundo
@@ -497,3 +497,89 @@ def test_al_reanudar_la_correccion_del_codigo_se_cuenta_una_sola_vez(tmp_path):
     assert _correr(m) == "listo"
     resumen = coherencia_de(alm.obtener(m.db, "P1", m.tid)["progreso"])
     assert resumen["corregidos"] == 1 and resumen["resultado"] == "leida" and "corregidas" not in resumen
+
+
+# ── el riesgo que cuelga solo de un requisito de alcance y se declara ajeno ──
+
+def _con_alcance(*ids, criticidad="MEDIO"):
+    p = _p()
+    for r in p["urs"]["requisitos"]:
+        if r["id"] in ids:
+            r.update(grupo="Alcance", texto="queda fuera del alcance la facturacion de los ensayos", criticidad=criticidad)
+    assert all(infra.cuelga_solo_de_delimitacion([i], p) for i in ids)
+    return p
+
+
+def test_el_riesgo_sobre_alcance_declarado_ajeno_se_descarta_y_el_requisito_queda_excluido():
+    p = _con_alcance("URS-002")
+    r = _aplicar([_fila("f1", urs=("URS-002",))], _voto(requisitos_ajenos=["URS-002"], fundamento=NUEVO), p=p)
+    assert r["descartar"] == ["f1"] and r["campos"] == {}
+    (e,) = r["excluir"]
+    assert e["clase"] == "exclusion" and e["texto"] == infra.MOTIVO_SOLO_DELIMITA and e["campos"] == {"urs": ["URS-002"], "marcador": False}
+    assert mod.campos_ok(e["campos"])
+
+
+def test_con_dos_requisitos_de_alcance_hacen_falta_los_dos_ajenos():
+    p = _con_alcance("URS-001", "URS-002")
+    fila = _fila("f1", urs=("URS-001", "URS-002"))
+    r = _aplicar([fila], _voto(requisitos_ajenos=["URS-002"]), p=p)
+    assert r["descartar"] == [] and _codigos(r["campos"]["f1"]) == ["requisito_ajeno"]
+    r = _aplicar([fila], _voto(requisitos_ajenos=["URS-001", "URS-002"]), p=p)
+    assert r["descartar"] == ["f1"] and [e["campos"]["urs"] for e in r["excluir"]] == [["URS-001"], ["URS-002"]]
+
+
+@pytest.mark.parametrize("otra", [_fila("f2", urs=("URS-002",)), _excl("e1", urs="URS-002")])
+def test_no_se_agrega_exclusion_si_el_requisito_ya_tiene_otro_riesgo_o_exclusion(otra):
+    p = _con_alcance("URS-002")
+    votos = [_voto("r01", requisitos_ajenos=["URS-002"])] + ([_voto("r02")] if otra["clase"] == "riesgo" else [])
+    r = _aplicar([_fila("f1", urs=("URS-002",)), otra], *votos, p=p)
+    assert r["descartar"] == ["f1"] and r["excluir"] == []
+
+
+def test_dos_riesgos_descartados_del_mismo_requisito_dan_una_sola_exclusion():
+    p = _con_alcance("URS-002")
+    r = _aplicar([_fila("f1", urs=("URS-002",)), _fila("f2", urs=("URS-002",))], _voto("r01", requisitos_ajenos=["URS-002"]),
+                 _voto("r02", requisitos_ajenos=["URS-002"]), p=p)
+    assert r["descartar"] == ["f1", "f2"] and len(r["excluir"]) == 1
+
+
+@pytest.mark.parametrize("sostiene", [{"gap": "GAP-01"}, {"contradiccion": True}, {"fc": "FC-01"}])
+def test_con_brecha_contradiccion_o_funcion_critica_se_queda_con_su_aviso(sostiene):
+    r = _aplicar([_fila("f1", urs=("URS-002",), **sostiene)], _voto(requisitos_ajenos=["URS-002"]), p=_con_alcance("URS-002"))
+    assert r["descartar"] == [] and r["excluir"] == [] and _codigos(r["campos"]["f1"]) == ["requisito_ajeno"]
+
+
+def test_un_requisito_que_pide_una_funcion_no_se_descarta():
+    r = _aplicar([_fila("f1", urs=("URS-002",))], _voto(requisitos_ajenos=["URS-002"]))
+    assert r["descartar"] == [] and _codigos(r["campos"]["f1"]) == ["requisito_ajeno"]
+
+
+def test_la_revision_de_criticas_no_senala_la_exclusion_de_alcance():
+    p = _con_alcance("URS-002", criticidad="CRITICO")
+    r = _aplicar([_fila("f1", urs=("URS-002",))], _voto(requisitos_ajenos=["URS-002"]), p=p)
+    excl = {**r["excluir"][0], "id": "e1", "estado": "propuesto"}
+    assert cons.revisar_criticas([_fila("f1", urs=("URS-002",), estado="descartado"), excl], p) == {}
+
+
+def test_el_trabajo_descarta_el_riesgo_sobre_alcance_y_deja_la_exclusion_recuperable(tmp_path):
+    m = _mundo(tmp_path, [{"filas": [_voto(requisitos_ajenos=["URS-001"])]}])
+    p = _con_alcance("URS-001")
+    m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": p}
+    m.db.execute("UPDATE redactor_trabajos SET huella_fuentes = ? WHERE id = ?", (fu.huella_paquete(p), m.tid))
+    r1 = riesgo(urs=["URS-001"], peligro="Un resultado se anula sin dejar motivo y se pierde el dato original",
+                origen_peligro=[{"tipo": "urs", "ref": "URS-001"}])
+    m.prov._guion[0] = salida([r1])
+    # al redactar se saca solo lo que cuelga de alcance sin nada que lo sostenga: aca la fila llega ya escrita
+    original = infra.sin_funcion
+    infra.sin_funcion = lambda *a: None
+    try:
+        assert _correr(m) == "listo"
+    finally:
+        infra.sin_funcion = original
+    filas = alm.filas_de(m.db, m.tid)
+    (fila,) = [f for f in filas if f["clase"] == "riesgo"]
+    assert fila["estado"] == "descartado" and fila["confirmado"]["_consolidacion"]["c"] == "riesgo_sobre_alcance"
+    excl = [f for f in filas if f["clase"] == "exclusion" and f["campos"]["urs"] == ["URS-001"]]
+    assert len(excl) == 1 and excl[0]["estado"] == "propuesto" and excl[0]["texto"] == infra.MOTIVO_SOLO_DELIMITA
+    assert alm.obtener(m.db, "P1", m.tid)["descartados"]["riesgo_sobre_alcance"] == 1
+    assert _entrada(m)["resultado"] == "leida"

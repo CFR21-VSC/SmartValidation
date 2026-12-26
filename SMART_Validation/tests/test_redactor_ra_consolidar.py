@@ -36,7 +36,7 @@ def _campos(urs=("URS-001",), **kw):
 
 
 def _fila(ident, texto="Un resultado se anula sin dejar motivo y se pierde el dato original", origenes=(), estado="propuesto", **kw):
-    return {"id": ident, "clase": "riesgo", "estado": estado, "texto": texto, "origenes": list(origenes), "campos": _campos(**kw), "confirmado": {}}
+    return {"id": ident, "tanda": "T01", "grupo": "Registro", "clase": "riesgo", "estado": estado, "texto": texto, "origenes": list(origenes), "campos": _campos(**kw), "confirmado": {}}
 
 
 def _excl(ident, urs="URS-003", motivo="No tiene un modo de falla funcional propio"):

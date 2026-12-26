@@ -5,6 +5,8 @@ al modelo una lectura por lotes. El modelo solo devuelve valores cerrados y un f
 - `inicial_descuenta` con D: la deteccion inicial pasa a 3 (sin controles nada lo detecta) y queda registrado; con P: solo un aviso.
 - `deteccion_inicial`: una inicial 2 (o menor) solo se sostiene si la falla es `evidente` por si sola; con cualquier otra respuesta pasa a 3.
 - `requisitos_ajenos`: el requisito sale de la fila solo si ella conserva otro y el que sale sigue con riesgo o exclusion en otra fila.
+- la fila que cuelga solo de requisitos que delimitan el alcance o el entorno, con todos ellos declarados ajenos y sin brecha, contradiccion
+  ni funcion critica, se descarta a la vista (recuperable) y el requisito que queda sin nada se excluye con el motivo fijo.
 - `fundamento`: reemplaza al anterior (que se conserva) solo si pasa las validaciones de un fundamento de tanda y no afirma ni niega controles
   distintos de los de la fila; si no, queda el anterior con aviso.
 
@@ -316,14 +318,41 @@ def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, fil
     return True
 
 
+def _sobre_alcance(campos: dict, ajenos: list, paquete: dict) -> bool:
+    """El riesgo describe como falla del sistema algo ajeno a un limite de alcance o de entorno, y nada mas lo sostiene."""
+    if campos.get("gap") or campos.get("contradiccion") or campos.get("fc"):
+        return False
+    return infra.cuelga_solo_de_delimitacion(campos.get("urs"), paquete) and set(campos["urs"]) <= set(ajenos)
+
+
+def _exclusiones_de_alcance(filas: list, descartar: list, cambios: dict, paquete: dict) -> list:
+    """Las exclusiones con el motivo fijo de los requisitos que, al descartar esas filas, quedan sin riesgo ni exclusion."""
+    from . import redactor_ra_modelo as mod      # import local: el modelo importa este modulo
+    cubiertos = {u for f in filas if f.get("estado") != "descartado" and f["id"] not in descartar
+                 for u in (cambios.get(f["id"]) or f["campos"]).get("urs") or []}
+    out = []
+    for fila in filas:
+        if fila["id"] not in descartar:
+            continue
+        for urs_id in fila["campos"]["urs"]:
+            if urs_id not in cubiertos:
+                cubiertos.add(urs_id)
+                out.append(mod._item_exclusion({"urs": [urs_id], "motivo": infra.MOTIVO_SOLO_DELIMITA},
+                                               {"id": fila["tanda"], "grupo": fila.get("grupo")}))
+    return out
+
+
 def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list = ()) -> dict:
-    """Determinista. Devuelve {"campos": {fila_id: campos nuevos}, "informe": {"reescritos", "corregidos", "avisos": {codigo: n}}}. Solo
-    cambia filas todavia propuestas."""
+    """Determinista. Devuelve {"campos": {fila_id: campos nuevos}, "descartar": [fila_id], "excluir": [items de exclusion], "informe":
+    {"reescritos", "corregidos", "avisos": {codigo: n}}}. Solo cambia filas todavia propuestas."""
     por_id = {f["id"]: f for f in filas}
-    cambios, avisos = {}, {}
+    cambios, avisos, descartar = {}, {}, []
     for item in lote["items"]:
         fila, voto = por_id.get(item["fila_id"]), veredictos.get(item["id"])
         if not fila or fila.get("estado") != "propuesto" or voto is None:
+            continue
+        if _sobre_alcance(fila["campos"], voto["requisitos_ajenos"], paquete):
+            descartar.append(fila["id"])
             continue
         campos = copy.deepcopy(fila["campos"])
         nuevos = []
@@ -362,7 +391,8 @@ def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list
         cambios[fila["id"]] = campos
         for a in nuevos:
             avisos[a["c"]] = avisos.get(a["c"], 0) + 1
-    return {"campos": cambios, "informe": {"reescritos": avisos.get("fundamento_reescrito", 0),
+    return {"campos": cambios, "descartar": descartar, "excluir": _exclusiones_de_alcance(filas, descartar, cambios, paquete),
+            "informe": {"reescritos": avisos.get("fundamento_reescrito", 0),
                                            "corregidos": avisos.get("inicial_d_corregido", 0), "avisos": avisos}}
 
 

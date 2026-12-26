@@ -281,6 +281,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
 
   caso('RA: el riesgo descartado y el aviso sobre alcance se leen en frases', () => {
     assert.notStrictEqual(L.descartesPorMotivo({ riesgo_sobre_alcance: 1 })[0].texto, 'otro motivo');
+    assert.match(L.avisosDeConsolidacion({ clase: 'riesgo', estado: 'descartado', campos: {}, confirmado: { _consolidacion: { c: 'riesgo_sobre_alcance' } } })[0], /alcance o el entorno.*[Vv]olver a pendiente/);
     const t = L.avisoDeAlcance({ clase: 'riesgo', aviso_alcance: 'cuelga_solo_de_delimitacion' });
     assert.match(t, /alcance o el entorno/); assert.match(t, /de qué requisito cuelga/); assert.ok(!t.includes('<'));
     assert.strictEqual(L.avisoDeAlcance(riesgo()), '');
