@@ -84,13 +84,21 @@ def fila_publica(item: dict, paquete) -> dict:
         pass
     fila["origenes_heredados"] = heredado["refs"]
     try:
-        propias = columna_fuente(list(item["origenes"]) + heredado["refs"], paquete)
+        propias = columna_fuente((ca.ctl.origenes_de(item) if item.get("clase") == "riesgo" else list(item["origenes"])) + heredado["refs"], paquete)
     except Exception:       # noqa: BLE001
         try:
             propias = columna_fuente(item["origenes"], paquete)
         except Exception:   # noqa: BLE001
             propias = ""
     partes = propias.split(" | ") if propias else []
+    if item.get("clase") == "riesgo" and campos.get("control_considerado"):
+        fila["control_considerado"] = []
+        for e in campos["control_considerado"]:
+            try:
+                fuente = columna_fuente(e["origenes"], paquete)
+            except Exception:   # noqa: BLE001
+                fuente = ""
+            fila["control_considerado"].append({"control": e["control"], "motivo": e["motivo"], "fuente": fuente})
     fila["fuente"] = " | ".join(partes + [x for x in heredado["piezas"] if x not in partes])
     if item.get("clase") == "riesgo":
         try:       # se mira al mostrar, con los requisitos que la fila traza ahora: una union o la coherencia pueden cambiarlos

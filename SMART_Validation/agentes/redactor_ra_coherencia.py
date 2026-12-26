@@ -301,7 +301,10 @@ def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list
                 nuevos.append({"c": "fundamento_reescrito"})
             else:
                 nuevos.append({"c": "fundamento_desactualizado"})
-        elif corregida:          # el valor cambio despues de la lectura y no hay texto para el valor nuevo
+        elif corregida or (campos.get("control_considerado") and not campos.get("control")
+                           and contradice_controles(anterior, peligro=fila["texto"], control="", fuentes="",
+                                                    valores={k: campos[k + "_propuesta"] for k in _VALORES})):
+            # el valor cambio despues de la lectura, o el texto sigue hablando de un control retirado, y no hay texto nuevo
             nuevos.append({"c": "fundamento_desactualizado"})
         if not nuevos:
             continue

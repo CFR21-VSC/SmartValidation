@@ -73,12 +73,53 @@ def _reemplazar_aviso(campos: dict, aviso: dict, nuevo=None) -> dict:
     return {**campos, "consolidacion": [a for a in avisos if a is not None]}
 
 
+def considerar(campos: dict, control: str, origenes: list, motivo: str) -> dict:
+    """Los `campos` con ese control anotado como mirado y no contado: la persona lo ve con su fuente y puede volver a escribirlo."""
+    entrada = {"control": control, "origenes": [dict(o) for o in origenes], "motivo": motivo}
+    previos = campos.get("control_considerado") or []
+    return campos if entrada in previos else {**campos, "control_considerado": previos + [entrada]}
+
+
+# ── C: el control que la cadena ya juzgo inoperante ──────────────────────
+
+_MISMA_FUNCION = frozenset(("control_circular", "lectura_misma_funcion"))
+_NO_ALCANZA = frozenset(("lectura_no_cubre", "lectura_no_revela", "lectura_no_impide"))
+
+
+def retirar_inoperante(fila: dict):
+    """(campos, origenes) sin el control, o None si la fila se queda como esta. Solo una fila propuesta, con control del modelo, en la que
+    ningun residual baja y que la cadena juzgo inoperante: el codigo (circular), la consolidacion (circular) o la segunda lectura. Si la
+    lectura de ese mismo control vio que impide o revela la falla, se queda (salvo que sea circular)."""
+    campos = fila.get("campos") or {}
+    control = campos.get("control") or ""
+    if (fila.get("clase") != "riesgo" or fila.get("estado") != "propuesto" or not control
+            or "control" in ((fila.get("confirmado") or {}).get("campos") or {})
+            or any(campos[r + "_propuesta"] < campos[i + "_propuesta"] for r, i, _e in _DIMENSIONES)):
+        return None
+    recorte = campos.get("recorte") or {}
+    motivos = {recorte.get("motivo"), (recorte.get("previo") or {}).get("motivo")}
+    avisos = {a.get("c") for a in campos.get("consolidacion") or []}
+    lectura = campos.get("lectura") or {}
+    if lectura.get("control") != ctl.huella_control(control):
+        lectura = {}
+    misma = bool(motivos & _MISMA_FUNCION) or "circular" in avisos or lectura.get("misma_funcion") is True
+    if not misma:
+        if lectura.get("impide") or lectura.get("detecta"):
+            return None
+        niega = bool(lectura) and lectura.get("impide_esta_falla") != "si" and lectura.get("revela_esta_falla") != "si"
+        # tras sumarse otro control, el recorte anterior habla del texto viejo: solo cuenta la lectura del texto de ahora
+        if not (niega or (motivos & _NO_ALCANZA and "control_sumado" not in avisos)):
+            return None
+    nuevos = considerar(campos, control, fila.get("origenes") or [], "misma_funcion" if misma else "no_alcanza")
+    return {**nuevos, "control": "", "respaldo_residual": "ninguno"}, []
+
+
 def aplicar_control(fila: dict, aviso: dict, voto, fuente: str, paquete: dict) -> tuple:
     """(campos, origenes|None, resultado). `sumado`: el control queda escrito y baja solo lo que la lectura y los verbos permiten.
     `sin_efecto`: la fila no cambia y el aviso se retira. `sin_lectura` / `sin_respaldo` / `sin_lugar`: queda el aviso (marcado leido)."""
     campos, cita = fila["campos"], aviso["cita"]
     quieto = lambda r: (_reemplazar_aviso(campos, aviso, {**aviso, "leido": True}), None, r)      # noqa: E731
-    sin_efecto = (_reemplazar_aviso(campos, aviso), None, "sin_efecto")
+    sin_efecto = (considerar(_reemplazar_aviso(campos, aviso), cita, [aviso["origen"]], "no_alcanza"), None, "sin_efecto")
     if not isinstance(voto, dict):
         return quieto("sin_lectura")
     if voto.get("efecto") == "ninguno" or voto.get("misma_funcion") is not False:

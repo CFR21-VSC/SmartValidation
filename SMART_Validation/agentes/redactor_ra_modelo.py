@@ -46,7 +46,7 @@ _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
-_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion", "redactado", "coherencia", "fundamento_previo", "lectura"))        # un RA guardado antes no las trae
+_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion", "redactado", "coherencia", "fundamento_previo", "lectura", "control_considerado"))        # un RA guardado antes no las trae
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
 _RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
 # Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
@@ -624,9 +624,11 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
         return "forma"
     if any(not _dentro(v, LARGO_CONTROL if k == "control" else LARGO_MITIGACION) for k, v in campos.items()):
         return "largo"
-    if _plano(campos.get("control", "")) and not item.get("origenes"):
+    previo = item.get("confirmado") if isinstance(item.get("confirmado"), dict) else {}
+    origenes = ctl.origenes_de({**item, "confirmado": {**previo, "campos": {**(previo.get("campos") or {}), **campos}}})
+    if _plano(campos.get("control", "")) and not origenes:
         return "ref_inexistente"       # un control existente solo vale con la fuente que lo describe
-    motivo = _motivo_textos([campos.get("mitigacion", "")], _urs_del_item(item), item.get("origenes") or [], paquete, campos.get("control", ""),
+    motivo = _motivo_textos([campos.get("mitigacion", "")], _urs_del_item(item), origenes, paquete, campos.get("control", ""),
                             respaldo_del_mensaje(tanda, paquete))
     if motivo or not _plano(campos.get("control", "")):
         return motivo
@@ -774,6 +776,11 @@ def campos_ok(c) -> bool:
             or not all(isinstance(c.get(k, ""), str) for k in ("redactado", "fundamento_previo"))):
         return False
     if not isinstance(c.get("lectura", {}), dict) or not all(isinstance(v, (str, bool)) for v in c.get("lectura", {}).values()):
+        return False
+    considerado = c.get("control_considerado", [])      # los controles que se miraron y no se cuentan
+    if not isinstance(considerado, list) or not all(isinstance(e, dict) and set(e) == {"control", "origenes", "motivo"}
+                                                    and isinstance(e["control"], str) and e["motivo"] in ("misma_funcion", "no_alcanza")
+                                                    and _forma_origenes(e["origenes"], CITAS_FILA_MAX) for e in considerado):
         return False
     if set(c) - {"consolidacion"} == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)

@@ -92,7 +92,7 @@ def test_trabajo_completo_simulado(srv):
     por_urs = {f["urs"]: f for f in fmea}
     for f in fmea:
         assert f["RR"] == f["S"] * f["Pres"] * f["Dres"] and f["Pres"] <= f["P"] and f["Dres"] <= f["D"] and f["RR"] >= f["S"]
-    assert (por_urs["URS-001"]["Pres"], por_urs["URS-001"]["Dres"]) == (3, 3) and "(fuente:" in por_urs["URS-001"]["control"]   # control circular: residual = inicial
+    assert (por_urs["URS-001"]["Pres"], por_urs["URS-001"]["Dres"]) == (3, 3) and por_urs["URS-001"]["control"] == ""     # control circular: se retira, residual = inicial
     assert por_urs["URS-002"]["Dres"] == 2 and MITIGACION in json.dumps(por_urs["URS-002"], ensure_ascii=False)   # mitigacion aceptada
     assert por_urs["URS-003"]["S"] == 5 and por_urs["URS-003"]["RR"] == 5 * por_urs["URS-003"]["P"] * por_urs["URS-003"]["D"]    # sin control ni mitigacion: no baja
     pack = pedir(srv, "adm_a", "GET", f"/api/projects/{pid}/coherence-pack?for=IRA").json()

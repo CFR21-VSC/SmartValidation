@@ -118,7 +118,7 @@ def numerar(items: list, inventario: dict, *, urs=None, ocupados=()) -> dict:
 def _fuente(item: dict, paquete: dict) -> str:
     """«MAN-X-001 v1 §4.2 pág. 3 | FRS-001»: la columna de fuentes de siempre y los FRS citados; solo origenes que existen."""
     from . import redactor_perfil_frs as perfil          # el perfil importa el armador del FRS: import local, como en el FRS
-    vivos = [o for o in item.get("origenes") or [] if isinstance(o, dict) and ca._existe(o, paquete)]
+    vivos = [o for o in ca.ctl.origenes_de(item) if isinstance(o, dict) and ca._existe(o, paquete)]
     columna = perfil.columna_fuente([o for o in vivos if o["tipo"] != "frs"], paquete)
     partes = ([columna] if columna else []) + [o["ref"] for o in vivos if o["tipo"] == "frs" and o["ref"] not in (columna or "")]
     return " | ".join(partes)
@@ -254,7 +254,7 @@ def _aceptacion(n: int, pendientes: list, exclusiones: int) -> dict:
 def _documentos_citados(riesgos: list, paquete: dict) -> list:
     refs, docs = set(), set()
     for i in riesgos:
-        refs |= {o["ref"] for o in i["origenes"] if o.get("tipo") == "manual"}
+        refs |= {o["ref"] for o in ca.ctl.origenes_de(i) if o.get("tipo") == "manual"}
         h = rm.origenes_heredados(i, paquete)
         refs |= {o["ref"] for o in h["refs"] if o["tipo"] == "manual"}
         docs |= set(h["documentos"])

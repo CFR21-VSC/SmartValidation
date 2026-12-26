@@ -463,6 +463,9 @@ class Trabajador:
             if info["cancelado"]:
                 final = "cancelado"
 
+        if final is None and perfil.rehacer is not None:
+            self._retirar_inoperantes(trabajo, perfil)       # sin modelo: antes de la coherencia, que reescribe el fundamento
+
         if final is None and perfil.coherencia is not None and not perfil.coherencia.hecha(progreso):
             # Ultima lectura: cada fila en su estado final. Si no se hace, el guardado lo muestra como hallazgo.
             gastado, info = self._leer_coherencia(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados)
@@ -975,6 +978,17 @@ class Trabajador:
             self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: controles senalados leidos: "
                       + ", ".join(f"{k} {v}" for k, v in sorted(resultados.items())) + ".")
         return gastado, info
+
+    def _retirar_inoperantes(self, trabajo, perfil):
+        """El control que la cadena ya juzgo inoperante sale de la fila y queda anotado como considerado (sin llamada al modelo)."""
+        tid, n = trabajo["id"], 0
+        db = self._get_db()
+        for fila in alm.filas_de(db, tid):
+            hecho = perfil.rehacer.retirar_inoperante(fila)
+            if hecho and alm.actualizar_campos(db, tid, fila["id"], hecho[0], self._duenio, origenes=hecho[1]):
+                n += 1
+        if n:
+            self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: {n} control(es) que no se cuentan, quedan a la vista en su fila.")
 
     # ── coherencia de cada fila con su estado final ───────────────────────
     def _leer_coherencia(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):

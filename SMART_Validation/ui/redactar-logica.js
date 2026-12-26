@@ -583,6 +583,14 @@ export function avisoDeAlcance(fila) {
   return fila && fila.aviso_alcance === 'cuelga_solo_de_delimitacion'
     ? 'Cuelga solo de requisitos que delimitan el alcance o el entorno y no piden una función. Revisá de qué requisito cuelga.' : '';
 }
+// El control que se miró y no se cuenta: va con su texto y su fuente, para poder volver a escribirlo al editar.
+const MOTIVOS_DE_CONSIDERADO = Object.freeze({ misma_funcion: 'es la misma función que falla', no_alcanza: 'no alcanza a esta falla' });
+export function avisosDeControlConsiderado(fila) {
+  const l = fila && Array.isArray(fila.control_considerado) ? fila.control_considerado : [];
+  return l.filter((a) => a && typeof a === 'object' && Object.hasOwn(MOTIVOS_DE_CONSIDERADO, a.motivo)).map((a) => 'Se consideró este control y no se cuenta: '
+    + MOTIVOS_DE_CONSIDERADO[a.motivo] + '. «' + textoCorto(a.control, 300) + '»' + (textoCorto(a.fuente, 160) ? ' (fuente: ' + textoCorto(a.fuente, 160) + ')' : '')
+    + '. Podés volver a escribirlo al editar.');
+}
 // Coherencia: lo que la última lectura cambió o señaló en la fila (códigos cerrados; los ids y el fundamento anterior vienen del servidor).
 const AVISOS_DE_COHERENCIA = Object.freeze({
   inicial_d_corregido: (a) => 'La detección inicial pasó de ' + (esEntero(a.D) ? a.D : '?') + ' a 3: el valor propuesto descontaba un control, y sin controles nada lo detecta.',

@@ -8,7 +8,7 @@ import json
 import pytest
 
 from agentes import redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_consolidar as cons, redactor_ra_modelo as mod
-from agentes import redactor_ra_rehacer as rh, redactor_ra_residual as res, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes import redactor_ra_control as ctl, redactor_ra_rehacer as rh, redactor_ra_residual as res, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_consolidar import TEXTO_A, _fila, _p, _resp
 from test_redactor_ra_modelo import riesgo, salida
@@ -202,6 +202,8 @@ def test_si_la_lectura_dice_ninguno_la_fila_no_cambia_y_el_aviso_se_retira(tmp_p
     (f,) = _filas(m, "riesgo")
     assert f["campos"]["control"] == "" and f["campos"]["Pres_propuesta"] == 2 and not f["campos"]["consolidacion"]
     assert _entrada(m)["controles"] == [{"fila": f["id"], "r": "sin_efecto"}]
+    (considerado,) = f["campos"]["control_considerado"]           # no se borra sin rastro
+    assert considerado == {"control": CITA, "origenes": [{"tipo": "frs", "ref": "FRS-001"}], "motivo": "no_alcanza"} and mod.campos_ok(f["campos"])
 
 
 @pytest.mark.parametrize("respuesta", [{"_error": "limite"}, _voto(cita="una frase que la fuente no trae")])
@@ -278,3 +280,72 @@ def test_si_no_trae_riesgo_queda_el_hallazgo_con_su_salida(tmp_path):
     m = _mundo(tmp_path, [_resp(), salida()])
     assert _correr(m) == "listo" and m.prov.llamadas == 3
     assert ("exclusion_indebida", "URS-002") in cons.hallazgos(_trabajo(m), alm.filas_de(m.db, m.tid))
+
+
+# ── el control que la cadena ya juzgo inoperante se retira ────────────────
+
+ESCRITO = "El sistema impide dar de baja una muestra sin motivo"
+ORIGEN = [{"tipo": "frs", "ref": "FRS-001"}]
+
+
+def _inoperante(**kw):
+    campos = {"urs": ["URS-001"], "control": ESCRITO, "mitigacion": "", "S_propuesta": 3, "P_propuesta": 2, "D_propuesta": 3, "Pres_propuesta": 2,
+              "Dres_propuesta": 3, "respaldo_residual": "control", "fundamento": "Fundamento de prueba", "gap": "", "fc": ""}
+    lectura = kw.pop("lectura", None)
+    campos.update(kw)
+    if lectura is not None:
+        campos["lectura"] = {"control": ctl.huella_control(campos["control"]), "impide_esta_falla": "no", "revela_esta_falla": "no",
+                             "misma_funcion": False, "impide": False, "detecta": False, **lectura}
+    return {"id": "f1", "clase": "riesgo", "estado": "propuesto", "texto": NUEVO, "origenes": list(ORIGEN), "campos": campos, "confirmado": {}}
+
+
+@pytest.mark.parametrize("cambio, motivo", [
+    ({"recorte": {"motivo": "control_circular", "Pres": 1}}, "misma_funcion"),
+    ({"recorte": {"motivo": "lectura_misma_funcion", "Pres": 1}}, "misma_funcion"),
+    ({"recorte": {"motivo": "lectura_no_cubre", "Pres": 1}}, "no_alcanza"),
+    ({"recorte": {"motivo": "lectura_no_revela", "Dres": 1}}, "no_alcanza"),
+    ({"recorte": {"motivo": "lectura_no_impide", "Pres": 1}}, "no_alcanza"),
+    ({"consolidacion": [{"c": "circular"}]}, "misma_funcion"),
+    ({"lectura": {}}, "no_alcanza"),
+    ({"lectura": {"misma_funcion": True, "impide_esta_falla": "si"}}, "misma_funcion")])
+def test_sin_ninguna_baja_el_control_inoperante_se_retira_y_queda_a_la_vista(cambio, motivo):
+    campos, origenes = rh.retirar_inoperante(_inoperante(**cambio))
+    assert campos["control"] == "" and origenes == [] and campos["respaldo_residual"] == "ninguno" and mod.campos_ok(campos)
+    assert campos["control_considerado"] == [{"control": ESCRITO, "origenes": ORIGEN, "motivo": motivo}]
+    assert rh.retirar_inoperante({**_inoperante(), "campos": campos, "origenes": []}) is None
+
+
+@pytest.mark.parametrize("cambio", [
+    {}, {"recorte": {"motivo": "lectura_no_revela", "Dres": 1}, "Pres_propuesta": 1}, {"recorte": {"motivo": "tipo_de_control", "Dres": 1}},
+    {"recorte": {"motivo": "sin_segunda_lectura"}}, {"recorte": {"motivo": "lectura_eludible", "Pres": 1}},
+    {"recorte": {"motivo": "lectura_no_revela", "Dres": 1}, "lectura": {"impide_esta_falla": "si", "impide": True}}, {"control": ""}])
+def test_lo_que_baja_o_nadie_juzgo_inoperante_se_queda(cambio):
+    assert rh.retirar_inoperante(_inoperante(**cambio)) is None
+
+
+def test_una_fila_decidida_o_con_el_control_escrito_por_la_persona_no_se_toca():
+    fila = _inoperante(lectura={})
+    assert rh.retirar_inoperante({**fila, "estado": "aceptado"}) is None
+    assert rh.retirar_inoperante({**fila, "confirmado": {"campos": {"control": ESCRITO}}}) is None
+
+
+def test_la_persona_puede_volver_a_escribir_el_control_retirado():
+    p = _p()
+    campos, origenes = rh.retirar_inoperante(_inoperante(lectura={}))
+    fila = {**_inoperante(), "campos": campos, "origenes": origenes}
+    assert ctl.origenes_de(fila) == []                                  # sin control no hay fuentes
+    escrito = {**fila, "confirmado": {"campos": {"control": ESCRITO}}}
+    assert ctl.origenes_de(escrito) == ORIGEN and ctl.origenes_vivos(escrito, p) == ORIGEN
+    publica = pra.fila_publica({**fila, "tanda": "T01", "orden": 1, "grupo": "G"}, p)
+    assert publica["control_considerado"] == [{"control": ESCRITO, "motivo": "no_alcanza", "fuente": "FRS-001"}]
+
+
+def test_el_trabajo_retira_el_control_que_la_lectura_no_sostiene(tmp_path):
+    p = _p()
+    p["frs"]["requisitos"][0]["texto"] = "exige escribir el motivo en la planilla"
+    con = riesgo(urs=["URS-001"], control="Exige escribir el motivo en la planilla", origenes=ORIGEN, respaldo_residual="control", Pres=1)
+    m = _mundo(tmp_path, [_resp(), _voto("ninguno", impide="no", revela="no")], tandas=[salida([con])], p=p)
+    m.prov._guion[1], m.prov._guion[2] = m.prov._guion[2], m.prov._guion[1]        # primero la lectura de residuales, despues la consolidacion
+    assert _correr(m) == "listo"
+    (f,) = _filas(m, "riesgo")
+    assert f["campos"]["control"] == "" and f["origenes"] == [] and f["campos"]["control_considerado"][0]["motivo"] == "no_alcanza"

@@ -287,6 +287,16 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.avisoDeAlcance({ clase: 'riesgo', aviso_alcance: '<img>' }), '');
   });
 
+  caso('RA: el control retirado se lee con su motivo, su texto y su fuente', () => {
+    const l = L.avisosDeControlConsiderado({ control_considerado: [
+      { control: 'Un control de prueba', fuente: 'FRS-001', motivo: 'misma_funcion' },
+      { control: 'Otro <b>control</b>', fuente: '', motivo: 'no_alcanza' }, { control: 'x', motivo: '<img>' }, null] });
+    assert.strictEqual(l.length, 2);
+    assert.match(l[0], /no se cuenta: es la misma función que falla/); assert.match(l[0], /«Un control de prueba»/); assert.match(l[0], /FRS-001/);
+    assert.match(l[1], /no se cuenta: no alcanza a esta falla/); assert.ok(l[1].includes('<b>'));      // texto plano: la pantalla lo pone como nodo de texto
+    assert.deepStrictEqual(L.avisosDeControlConsiderado(riesgo()), []);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

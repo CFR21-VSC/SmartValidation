@@ -314,8 +314,20 @@ def texto_de_cita(o: dict, paquete: dict) -> str:
     return f"{nombre} {texto_del_origen(o, paquete)}"
 
 
+def origenes_de(item: dict) -> list:
+    """Las fuentes del control de la fila. Si el control se habia retirado (`control_considerado`) y la persona volvio a escribirlo, las
+    fuentes que tenia."""
+    item = item or {}
+    propios = list(item.get("origenes") or [])
+    considerados = (item.get("campos") or {}).get("control_considerado")
+    if propios or not considerados or not control_vigente(item):
+        return propios
+    todos = [o for e in considerados for o in e.get("origenes") or []]
+    return [o for n, o in enumerate(todos) if o not in todos[:n]]
+
+
 def origenes_vivos(item: dict, paquete: dict) -> list:
-    return [o for o in (item or {}).get("origenes") or [] if origen_existe(o, paquete)]
+    return [o for o in origenes_de(item) if origen_existe(o, paquete)]
 
 
 def texto_del_origen(o: dict, paquete: dict) -> str:
