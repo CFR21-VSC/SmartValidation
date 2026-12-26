@@ -358,3 +358,48 @@ def test_la_clausula_sobre_el_riesgo_sin_controles_no_niega_el_control(texto):
                                    "Sin controles es frecuente pero no se detecta luego"])
 def test_negar_el_control_fuera_de_esa_clausula_se_sigue_rechazando(texto):
     assert _contradice(texto) is True
+
+
+# ── la deteccion inicial 2 sin sustento pasa a 3 ───────────────────────────
+
+SE_VE = "El operador se encuentra el hueco y se nota en el momento"
+
+
+@pytest.mark.parametrize("texto", [SE_VE, "Se notaría al abrir la planilla", "La diferencia es evidente para cualquiera",
+                                   "El faltante queda a la vista", "El corte salta a la vista", "Se vería enseguida en la mesada",
+                                   "Sin controles se advierte igual al usarlo"])
+def test_un_inicial_2_con_sustento_se_queda(texto):
+    assert coh.preparar([_fila("f1", fundamento=texto)], _p()) == {}
+
+
+@pytest.mark.parametrize("texto", ["Alguien tendria que comparar contra el original", "El cambio no se nota a simple vista",
+                                   "No es evidente para quien lo usa", "La integridad se ve afectada", ""])
+def test_un_inicial_2_sin_sustento_pasa_a_3_con_aviso(texto):
+    c = coh.preparar([_fila("f1", fundamento=texto)], _p())["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 3) and c["coherencia"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2}]
+    assert mod.campos_ok(c) and coh.preparar([_fila("f1", fundamento=texto, D_propuesta=3)], _p()) == {}
+
+
+def test_la_residual_con_lectura_positiva_queda_en_2_y_lo_decidido_no_se_toca():
+    base = _fila("f1")["campos"]
+    lectura = {"control": ctl.huella_control(CITADO), "detecta": True}
+    fila = _fila("f1", origenes=[{"tipo": "frs", "ref": "FRS-001"}], control=CITADO, lectura=lectura)
+    c = coh.preparar([fila], _p())["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 2) and base["D_propuesta"] == 2
+    assert coh.preparar([_fila("f1", estado="aceptado")], _p()) == {}
+
+
+def test_si_la_lectura_no_reescribe_el_fundamento_del_valor_corregido_queda_avisado():
+    fila = _fila("f1")
+    fila["campos"] = coh.preparar([fila], _p())["f1"]
+    c = _aplicar([fila], _voto())["campos"]["f1"]
+    assert _codigos(c) == ["inicial_d_corregido", "fundamento_desactualizado"]
+
+
+def test_el_trabajo_corrige_antes_de_la_lectura_y_el_lote_lleva_el_valor_nuevo(tmp_path):
+    m = _mundo(tmp_path, [{"filas": [_voto(fundamento=NUEVO)]}])
+    assert _correr(m) == "listo"
+    assert 'D="3"' in m.prov.usuarios[-1]
+    c = next(f for f in alm.filas_de(m.db, m.tid) if f["clase"] == "riesgo")["campos"]
+    assert c["D_propuesta"] == 3 and _codigos(c) == ["inicial_d_corregido", "fundamento_reescrito"]
+    assert coh.entrada(alm.obtener(m.db, "P1", m.tid)["progreso"])["corregidos"] == 1

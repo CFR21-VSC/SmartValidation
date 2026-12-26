@@ -1001,6 +1001,16 @@ class Trabajador:
         entrada = {"tanda": coh.PASO, "resultado": "no_realizada", "lotes": 0, "costo_usd": 0.0, "filas": len(pendientes), "leidas": [],
                    "reescritos": 0, "corregidos": 0, "avisos": {}, "causa": None}
         progreso.append(entrada)
+        paquete = self._paquete_vigente(trabajo)
+        if paquete is not None and pendientes:      # lo que se corrige sin modelo va antes: la lectura ve la fila ya corregida
+            db = self._get_db()
+            corregidas = {fid for fid, campos in coh.preparar(pendientes, paquete).items()
+                          if alm.actualizar_campos(db, tid, fid, campos, self._duenio)}
+            if corregidas:
+                entrada["corregidos"] = len(corregidas)
+                entrada["avisos"]["inicial_d_corregido"] = len(corregidas)
+                ids = {f["id"] for f in pendientes}
+                pendientes = [f for f in alm.filas_de(db, tid) if f["id"] in ids]
 
         def guardar() -> bool:
             return alm.guardar_avance(self._get_db(), tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso,

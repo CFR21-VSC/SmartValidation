@@ -252,6 +252,35 @@ def _corregir_deteccion(fila: dict, campos: dict, paquete: dict):
     return {"c": "inicial_d_corregido", "D": antes, "Dres": residual}
 
 
+# lo que un fundamento dice cuando la falla se nota por si sola (texto normalizado, sin acentos)
+_SE_NOTA = re.compile(r"\bse (?:nota|notaria|notara|veria|vera|advierte|advertiria|advertira)\b|\bse ve\b(?!\s+\w+[ai]d[oa]s?\b)|"
+                      r"\bevidentes?\b|\ba (?:la|simple) vista\b")
+_SOLO_SIN_CONTROLES = re.compile(r"\bsin (?:ningun )?control(?:es)?\b")       # habla del riesgo inicial: no niega que se note
+
+
+def _afirma_que_se_nota(fundamento: str) -> bool:
+    for clausula in re.split(r"[.;,:]|\b(?:pero|aunque)\b", _SOLO_SIN_CONTROLES.sub(" ", af.norm(fundamento))):
+        m = _SE_NOTA.search(clausula)
+        if m and not _NEGACION.search(clausula[:m.start()]):
+            return True
+    return False
+
+
+def preparar(filas: list, paquete: dict) -> dict:
+    """{fila_id: campos nuevos} de los riesgos propuestos con deteccion inicial 2 cuyo fundamento no dice que la falla se note por si sola:
+    sin ese sustento la inicial es 3. Va antes de armar los lotes, asi la misma lectura reescribe el fundamento. La residual sube con ella
+    salvo que la segunda lectura haya visto que el control revela la falla."""
+    out = {}
+    for fila in filas or []:
+        if fila.get("clase") != "riesgo" or fila.get("estado") != "propuesto" or fila["campos"].get("D_propuesta") != 2 \
+                or _afirma_que_se_nota(fila["campos"].get("fundamento") or ""):
+            continue
+        campos = copy.deepcopy(fila["campos"])
+        campos["coherencia"] = (campos.get("coherencia") or []) + [_corregir_deteccion(fila, campos, paquete)]
+        out[fila["id"]] = campos
+    return out
+
+
 def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, filas: list, paquete: dict) -> bool:
     """Sale de la fila solo si ella conserva otro requisito (y otra cita del peligro), el que sale sigue con riesgo o exclusion en otra y la
     fila no pierde ni baja el piso de severidad de su tema."""
@@ -283,7 +312,8 @@ def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list
             continue
         campos = copy.deepcopy(fila["campos"])
         nuevos = []
-        descuenta, corregida = voto["inicial_descuenta"], False
+        antes = {a["c"] for a in campos.get("coherencia") or []}       # lo que el codigo ya corrigio antes de esta lectura
+        descuenta, corregida = voto["inicial_descuenta"], "inicial_d_corregido" in antes
         if descuenta in ("D", "P_y_D") and campos["D_propuesta"] < 3:
             nuevos.append(_corregir_deteccion(fila, campos, paquete))
             corregida = True

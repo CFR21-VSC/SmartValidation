@@ -312,7 +312,7 @@ def test_la_coherencia_corrige_el_inicial_reescribe_el_fundamento_y_llega_al_doc
     pid, tid = hasta_listo(s)
     p = propuesta(s, pid, tid)
     c = p["trabajo"]["coherencia"]
-    assert (c["resultado"], c["reescritos"], c["corregidos"]) == ("leida", 1, 1) and "leidas" not in c
+    assert (c["resultado"], c["reescritos"], c["corregidos"]) == ("leida", 1, 2) and "leidas" not in c     # una por el codigo (inicial 2 sin sustento) y una por la lectura
     assert "COHERENCIA" not in [x["tanda"] for x in p["trabajo"]["progreso"]]
     fila = next(f for f in p["filas"] if f["campos"].get("coherencia"))
     assert fila["campos"]["D_propuesta"] == 3 and fila["campos"]["fundamento"] == FUNDAMENTO_NUEVO and fila["campos"]["fundamento_previo"]
