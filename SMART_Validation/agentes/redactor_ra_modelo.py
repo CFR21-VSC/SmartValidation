@@ -99,7 +99,7 @@ def huella_instrucciones() -> str:
     return versiones.huella_texto(texto_sistema() + res.texto_sistema() + cons.texto_sistema() + coh.texto_sistema())
 
 
-_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_prioridad.py", "redactor_ra_prioridad.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_rehacer.py", "redactor_ra_textos.py",
+_ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_prioridad.py", "redactor_ra_prioridad.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_cobertura.py", "redactor_ra_cobertura.json", "redactor_ra_rehacer.py", "redactor_ra_textos.py",
                     "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_coherencia.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 

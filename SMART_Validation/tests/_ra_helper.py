@@ -13,10 +13,14 @@ from agentes import redactor_frs_urs as fu_urs  # noqa: E402
 
 def urs_doc(**kw):
     """El URS guardado del escenario (URS-001..003, URS-NF-001..002 en alcance; URS-004 fuera). URS-NF-001, que los guiones del RA excluyen,
-    es de criticidad media: uno de criticidad alta sin riesgo se vuelve a pedir."""
+    es de criticidad media (uno de criticidad alta sin riesgo se vuelve a pedir) y no pide un registro de auditoria (uno asi no se excluye):
+    el historial de cambios lo pide URS-001, que siempre tiene riesgos."""
     doc = _urs_doc(**kw)
     nf = next(f for s in doc["secciones"] for f in s.get("filas") or [] if isinstance(f, list) and f[0].get("text") == "URS-NF-001")
     nf[4]["text"] = "MEDIO"
+    nf[2] = nf[2].replace("el registro de auditoría", "los informes emitidos")
+    uno = next(f for s in doc["secciones"] for f in s.get("filas") or [] if isinstance(f, list) and f[0].get("text") == "URS-001")
+    uno[2] += " y su historial de cambios"
     return doc
 
 

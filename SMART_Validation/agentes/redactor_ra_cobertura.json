@@ -1,0 +1,13 @@
+{
+  "_nota": "Pisos de cobertura del RA (decisiones del dueno 2026-12-26), detectados por codigo. Expresiones regulares sobre texto sin acentos ni mayusculas. `auditoria`: el requisito pide un registro de auditoria de los cambios.",
+  "auditoria": [
+    "\\bregistros? de auditoria\\b",
+    "\\baudit[ -]?trail\\b",
+    "\\bpistas? de auditoria\\b",
+    "\\brastros? de auditoria\\b",
+    "\\b(historial|registro|rastro) de (los )?(cambios|modificaciones)\\b",
+    "\\b(registr|guard|conserv|asent|anot|dej)\\w*\\b[^.]{0,80}\\bquien\\b[^.]{0,80}\\b(modific|cambi|borr|elimin|edit|anul|corrig|corrij|correc)\\w*",
+    "\\b(registr|guard|conserv|asent|anot|dej)\\w*\\b[^.]{0,80}\\b(modific|cambi|borr|elimin|edit|anul|corrig|corrij|correc)\\w*[^.]{0,80}\\bquien\\b",
+    "\\bquien\\b[^.]{0,30}\\bcuando\\b[^.]{0,60}\\b(modific|cambi|borr|elimin|anul|corrig|corrij|correc)\\w*"
+  ]
+}

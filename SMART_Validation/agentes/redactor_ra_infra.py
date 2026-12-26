@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from . import redactor_afirmaciones as af, redactor_frs_urs as fu_urs
+from . import redactor_afirmaciones as af, redactor_frs_urs as fu_urs, redactor_ra_cobertura as cob
 
 _RUTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_ra_infra.json")
 MOTIVO_AL_IRA = "Requisito de infraestructura: se evalúa en el IRA del sistema."
@@ -57,6 +57,8 @@ def _cae_el_sistema(t: str, paquete: dict) -> bool:
 def delimita_alcance(requisito: dict) -> bool:
     """El requisito solo delimita el alcance o describe el entorno (no pide una funcion). Primero manda el grupo del URS; dentro de el, el
     texto: en «Alcance», un limite declarado, o un tramo sin una funcion concreta antes de lo que deja afuera. En la duda, False."""
+    if cob.pide_auditoria(requisito.get("texto")):
+        return False
     reglas, t = cargar(), af.norm(requisito.get("texto") or "")
     grupo = af.norm(requisito.get("grupo") or "").strip()
     if reglas["grupo_entorno"].search(grupo):

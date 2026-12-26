@@ -62,6 +62,10 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.textoPrioridad(c), 'Prioridad inicial: Alta · residual: Media');
     assert.strictEqual(L.textoPrioridad(L.calculoDeFila(riesgo({ calculado: { RI: 12, prioridad: 'urgente' } }))), '');
   });
+  caso('RA: la falta de un registro de auditoría se dice entera y se puede guardar igual', () => {
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'sin_registro_de_auditoria', donde: '0' }] });
+    assert.ok(v.salteable && v.hallazgos[0].texto.startsWith('Ningún requisito pide un registro de auditoría'));
+  });
   caso('RA: la pantalla dice que el inicial es sin controles y el residual con los existentes', () => {
     assert.deepStrictEqual(L.paresDeRiesgo({ ri: 12, nivel: 'Medio', rr: 6, nivelResidual: 'Bajo' }),
       [['Riesgo inicial (sin controles)', 12, 'Medio'], ['Riesgo residual (con los controles existentes)', 6, 'Bajo']]);

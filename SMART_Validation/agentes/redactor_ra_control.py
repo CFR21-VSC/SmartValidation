@@ -11,7 +11,7 @@ import json
 import re
 
 from . import redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs, redactor_urs_modelo as um
-from . import redactor_ra_tandas as tr
+from . import redactor_ra_cobertura as cob, redactor_ra_tandas as tr
 
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "frs")
 TIPOS_CITA = TIPOS_ORIGEN + ("urs", "gap")        # las del peligro: ademas el propio requisito y una brecha o punto abierto
@@ -243,10 +243,10 @@ _RE_ROLES = re.compile(r"\broles\b|\bpor rol\b|\bcada rol\b|\bsegun (?:su|el) (?
 
 
 def exclusion_indebida(motivo, requisito, grupo=None) -> bool:
-    """Una exclusion que no se sostiene sobre ese requisito: es de roles o permisos, o dice que se evalua en el IRA sin ser de copia de
-    seguridad ni de infraestructura. (Que el requisito ya tenga un riesgo lo mira quien tiene los riesgos.)"""
+    """Una exclusion que no se sostiene sobre ese requisito: es de roles o permisos, pide un registro de auditoria, o dice que se evalua en el
+    IRA sin ser de copia de seguridad ni de infraestructura. (Que el requisito ya tenga un riesgo lo mira quien tiene los riesgos.)"""
     t = af.norm(f"{requisito or ''} . {grupo or ''}")
-    if _RE_ROLES.search(af.norm(requisito)):
+    if _RE_ROLES.search(af.norm(requisito)) or cob.pide_auditoria(requisito):
         return True
     return bool(_RE_AL_IRA.search(af.norm(motivo))) and not _RE_INFRAESTRUCTURA.search(t)
 

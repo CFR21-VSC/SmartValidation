@@ -156,6 +156,7 @@ def test_ya_tiene_riesgos_sin_ninguna_fila_se_trata_como_funcion_central(tmp_pat
 def test_una_exclusion_de_dos_requisitos_conserva_el_que_no_fue_senalado(tmp_path):
     p = _p()
     p["urs"]["requisitos"][0]["criticidad"] = "MEDIO"        # el que no se senala: uno de criticidad alta sin riesgo se senalaria solo
+    p["urs"]["requisitos"][0]["texto"] = "registrar cada muestra con su codigo"       # y uno que pide registro de cambios no se excluye
     m = _mundo(tmp_path, [_senal(), salida([riesgo(urs=["URS-002"], peligro=NUEVO)])],
                tandas=[salida([], [_excl_de(["URS-001", "URS-002"])])], p=p)
     assert _correr(m) == "listo"

@@ -12,7 +12,8 @@ apoyado en la misma funcion cuya falla describe el peligro (`control_circular`),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
-abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
+abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Un URS sin ningun requisito de registro de auditoria se informa
+(`sin_registro_de_auditoria`). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
 IRA» sin ser de copia de seguridad ni de infraestructura (`exclusion_indebida`, id URS). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
 Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
@@ -27,6 +28,7 @@ from . import redactor_afirmaciones as _af
 from . import redactor_base_almacen as alm
 from . import redactor_base_autoverificar as _ab
 from . import redactor_frs_urs as _fu_urs
+from . import redactor_ra_cobertura as cob
 from . import redactor_ra_control as ctl
 from . import redactor_ra_modelo as mod
 from . import redactor_ra_pisos as pisos
@@ -467,12 +469,21 @@ def _g_exclusion_indebida(ctx) -> list:
     return out
 
 
+def _g_sin_auditoria(ctx) -> list:
+    """Ningun requisito en alcance pide un registro de auditoria: se informa (no se redacta nada solo); la persona lo guarda igual con su
+    decision. En categoria 1 o sin requisitos no corresponde."""
+    requisitos = _urs_guardado(ctx)["requisitos"]
+    if not requisitos or str((ctx["paquete"] or {}).get("gamp")) == "1" or any(cob.pide_auditoria(r.get("texto")) for r in requisitos):
+        return []
+    return [("sin_registro_de_auditoria", "0")]
+
+
 def calculos(ctx) -> list:
     out = []
     for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_residual, _c_mitigacion, _c_rr):
         out += _por_fila(ctx, fn)
     for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso,
-               _g_exclusion_indebida):
+               _g_exclusion_indebida, _g_sin_auditoria):
         out += _global(ctx, fn)
     return out
 

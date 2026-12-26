@@ -421,7 +421,9 @@ def test_comillas_y_menores_en_los_atributos_no_rompen_la_etiqueta(monkeypatch):
 
 def test_exclusiones_repetidas_no_se_descartan():
     motivo = "El requisito describe una regla de la persona sin efecto sobre el paciente"
-    v = ver([], [_exc(urs=["URS-001"], motivo=motivo), _exc(urs=["URS-002"], motivo=motivo)], tanda=T_REG)
+    p = _p()
+    p["urs"]["requisitos"][0]["texto"] = "registrar cada muestra con su codigo"       # sin pedir registro de cambios: eso no se excluye
+    v = ver([], [_exc(urs=["URS-001"], motivo=motivo), _exc(urs=["URS-002"], motivo=motivo)], tanda=T_REG, p=p)
     assert v["descartados"] == {} and [i["campos"]["urs"] for i in v["items"]] == [["URS-001"], ["URS-002"]]
     out, desc = mod.repetidos(v["items"], [motivo], [], previas=[{"clase": "exclusion", "estado": "propuesto", "texto": motivo, "campos": {"urs": ["URS-009"]}}])
     assert len(out) == 2 and desc == {}
