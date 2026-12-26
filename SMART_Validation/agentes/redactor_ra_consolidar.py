@@ -439,6 +439,16 @@ def _criticas_sin_riesgo(cambios, fuera: set, paquete: dict) -> list:
     return out
 
 
+def revisar_criticas(filas: list, paquete: dict) -> dict:
+    """{fila_id: campos nuevos} de las exclusiones que, al terminar la cadena, dejan sin riesgo a un requisito de criticidad alta y todavia no
+    estaban senaladas: quedan avisadas, con su hallazgo al guardar."""
+    cambios = _Cambios(filas)
+    for fid, _u in _criticas_sin_riesgo(cambios, set(), paquete):
+        if not any(a.get("c") == "exclusion_indebida" for a in cambios.campos(fid).get("consolidacion") or []):
+            cambios.avisar(fid, {"c": "exclusion_indebida", "m": "funcion_central"})
+    return {fid: campos for fid, (campos, _o) in cambios.nuevos.items()}
+
+
 def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> dict:
     """Determinista. `respuestas`: [(lote, veredicto)] de las partes leidas; `completa`: se leyeron todas. Devuelve {"campos": {fila_id: (campos,
     origenes|None)}, "descartar": [(fila_id, fila_id_que_la_absorbe)], "informe": {"fusiones", "contradicciones", "exclusiones", "avisos"}}.

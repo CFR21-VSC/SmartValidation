@@ -474,6 +474,9 @@ class Trabajador:
             if info["cancelado"] and not solo_verifica:
                 final = "cancelado"
 
+        if final is None and perfil.consolidacion is not None:
+            self._revisar_criticas(trabajo, perfil)       # despues de todo lo que pudo mover requisitos
+
         if final is None and quiere_verificar:
             # Segunda lectura: despues de la ultima tanda y la repesca y antes de cerrar. Un fallo, el tope o el interruptor apagado dejan
             # los items `sin_verificar` con su causa; no degradan el trabajo (continuar volveria a pagar redaccion).
@@ -989,6 +992,15 @@ class Trabajador:
                 n += 1
         if n:
             self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: {n} control(es) que no se cuentan, quedan a la vista en su fila.")
+
+    def _revisar_criticas(self, trabajo, perfil):
+        """Ningun requisito de criticidad alta queda sin riesgo sin que se vea: la exclusion se senala (sin llamada al modelo)."""
+        tid, paquete = trabajo["id"], self._paquete_vigente(trabajo)
+        if paquete is None:
+            return
+        db = self._get_db()
+        for fila_id, campos in perfil.consolidacion.revisar_criticas(alm.filas_de(db, tid), paquete).items():
+            alm.actualizar_campos(db, tid, fila_id, campos, self._duenio)
 
     # ── coherencia de cada fila con su estado final ───────────────────────
     def _leer_coherencia(self, trabajo, perfil, prov, gastado, techo, n_hechas, progreso, descartados):

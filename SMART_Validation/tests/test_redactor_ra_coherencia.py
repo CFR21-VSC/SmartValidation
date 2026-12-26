@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_coherencia as coh, redactor_ra_control as ctl
-from agentes import redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
+from agentes import redactor_ra_consolidar as cons, redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_consolidar import TEXTO_A, _campos, _excl, _fila, _p
@@ -142,7 +142,7 @@ def test_sin_fundamento_nuevo_tras_corregir_el_valor_queda_el_aviso():
 
 def test_un_requisito_ajeno_se_quita_si_la_fila_conserva_otro_y_el_quitado_sigue_cubierto():
     fila = _fila("f1", urs=("URS-001", "URS-002"), origen_peligro=[{"tipo": "urs", "ref": "URS-001"}, {"tipo": "urs", "ref": "URS-002"}])
-    r = _aplicar([fila, _excl("e1", urs="URS-002")], _voto(requisitos_ajenos=["URS-002"]))
+    r = _aplicar([fila, _excl("e1", urs="URS-002")], _voto(requisitos_ajenos=["URS-002"]), p=_con_criticidad("MEDIO"))      # con uno alto no alcanza (abajo)
     c = r["campos"]["f1"]
     assert c["urs"] == ["URS-001"] and c["origen_peligro"] == [{"tipo": "urs", "ref": "URS-001"}]
     assert {"c": "requisito_quitado", "urs": "URS-002"} in c["coherencia"] and mod.campos_ok(c)
@@ -403,3 +403,39 @@ def test_el_trabajo_corrige_antes_de_la_lectura_y_el_lote_lleva_el_valor_nuevo(t
     c = next(f for f in alm.filas_de(m.db, m.tid) if f["clase"] == "riesgo")["campos"]
     assert c["D_propuesta"] == 3 and _codigos(c) == ["inicial_d_corregido", "fundamento_reescrito"]
     assert coh.entrada(alm.obtener(m.db, "P1", m.tid)["progreso"])["corregidos"] == 1
+
+
+# ── una exclusion no cubre a un requisito de criticidad alta ───────────────
+
+def _con_criticidad(criticidad):
+    p = _p()
+    r = next(r for r in p["urs"]["requisitos"] if r["id"] == "URS-002")
+    r.update(criticidad=criticidad, grupo="Registro", texto="anular un resultado cargado por error")
+    return p
+
+
+def _dos_requisitos():
+    return _fila("f1", urs=("URS-001", "URS-002"), origen_peligro=[{"tipo": "urs", "ref": "URS-001"}, {"tipo": "urs", "ref": "URS-002"}])
+
+
+@pytest.mark.parametrize("criticidad, queda", [("CRITICO", True), ("ALTO", True), ("MEDIO", False)])
+def test_una_exclusion_no_alcanza_para_quitar_un_requisito_de_criticidad_alta(criticidad, queda):
+    p = _con_criticidad(criticidad)
+    c = _aplicar([_dos_requisitos(), _excl("e1", urs="URS-002")], _voto(requisitos_ajenos=["URS-002"]), p=p)["campos"]["f1"]
+    assert (c["urs"] == ["URS-001", "URS-002"]) is queda and _codigos(c) == ["requisito_ajeno" if queda else "requisito_quitado"]
+
+
+def test_otro_riesgo_vivo_si_cubre_al_requisito_de_criticidad_alta():
+    p = _con_criticidad("CRITICO")
+    r = _aplicar([_dos_requisitos(), _fila("f2", urs=("URS-002",))], _voto("r01", requisitos_ajenos=["URS-002"]), _voto("r02"), p=p)
+    assert r["campos"]["f1"]["urs"] == ["URS-001"]
+
+
+def test_al_final_el_requisito_critico_sin_riesgo_queda_con_su_hallazgo():
+    p = _con_criticidad("CRITICO")
+    filas = [_fila("f1"), _excl("e1", urs="URS-002")]
+    campos = cons.revisar_criticas(filas, p)["e1"]
+    assert campos["consolidacion"] == [{"c": "exclusion_indebida", "m": "funcion_central"}] and mod.campos_ok(campos)
+    filas[1]["campos"] = campos
+    assert ("exclusion_indebida", "URS-002") in cons.hallazgos({"progreso": []}, filas)
+    assert cons.revisar_criticas(filas, p) == {} and cons.revisar_criticas([_fila("f1", urs=("URS-002",)), _excl("e1", urs="URS-002")], p) == {}

@@ -17,7 +17,8 @@ import re
 import time
 
 from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirmaciones as af, redactor_base_almacen as alm, redactor_frs_modelo as fm
-from . import redactor_frs_urs as fu_urs, redactor_ra_control as ctl, redactor_ra_pisos as pisos, redactor_ra_tandas as tr, versiones
+from . import redactor_frs_urs as fu_urs, redactor_ra_consolidar as cons, redactor_ra_control as ctl, redactor_ra_infra as infra
+from . import redactor_ra_pisos as pisos, redactor_ra_tandas as tr, versiones
 
 AGENTE = "redactor_ra_coherencia"
 PASO = "COHERENCIA"                  # la entrada del progreso del trabajo
@@ -283,7 +284,8 @@ def preparar(filas: list, paquete: dict) -> dict:
 
 def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, filas: list, paquete: dict) -> bool:
     """Sale de la fila solo si ella conserva otro requisito (y otra cita del peligro), el que sale sigue con riesgo o exclusion en otra y la
-    fila no pierde ni baja el piso de severidad de su tema."""
+    fila no pierde ni baja el piso de severidad de su tema. A un requisito de criticidad alta que pide una funcion solo lo cubre otro riesgo,
+    no una exclusion."""
     fid = fila["id"]
     resto = [u for u in campos["urs"] if u != urs_id]
     antes, despues = pisos.piso_de({**fila, "campos": campos}, paquete), pisos.piso_de({**fila, "campos": {**campos, "urs": resto}}, paquete)
@@ -291,7 +293,10 @@ def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, fil
         return False
     citas = campos.get("origen_peligro") or []
     quedan = [o for o in citas if o != {"tipo": "urs", "ref": urs_id}]
+    requisito = fu_urs.por_id(paquete["urs"]).get(urs_id) or {}
+    pide_riesgo = requisito.get("criticidad") in cons.CRITICIDAD_ALTA and not infra.delimita_alcance(requisito)
     cubierto = any(f["id"] != fid and f.get("estado") != "descartado" and urs_id in (vigentes.get(f["id"], f["campos"]).get("urs") or [])
+                   and (not pide_riesgo or f.get("clase") == "riesgo")
                    for f in filas)
     if not resto or not cubierto or (citas and not quedan):
         return False
