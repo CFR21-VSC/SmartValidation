@@ -54,10 +54,12 @@ const GUION_D = [
 const GUION_E = [...GUION.slice(0, -2), { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] }, { _error: 'limite' }, { _error: 'limite' }];
 const PEL_INFRA = 'La caida del servicio en la nube del proveedor deja sin acceso a las consultas';
 const CITA_FRS = 'registra cada muestra con su código único';
-const GUION_F = [GUION[0], GUION[1], GUION[2], { riesgos: [...GUION[3].riesgos, riesgo(['URS-NF-002'], PEL_INFRA, 3, 2, 2)], exclusiones: [] },
+// En PF una detección inicial 2 se sostiene solo si el fundamento dice cómo se nota; la alarma queda sin decirlo (caso D: el código la sube a 3).
+const conSustento = (t) => ({ ...t, riesgos: t.riesgos.map((r) => ({ ...r, fundamento: FUND + ' y la falla se nota al usarlo' })) });
+const GUION_F = [conSustento(GUION[0]), GUION[1], GUION[2], conSustento({ riesgos: [...GUION[3].riesgos, riesgo(['URS-NF-002'], PEL_INFRA, 3, 2, 2)], exclusiones: [] }),
   { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }],
     controles_omitidos: Array.from({ length: 12 }, (_, i) => ({ fila: 'r02', origen: 'c' + String(i + 1).padStart(2, '0'), cita: CITA_FRS })) },   // solo cuenta la fuente que la trae
-  { riesgos: [riesgo(['URS-NF-001'], 'Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 4, 2, 2)], exclusiones: [] },
+  conSustento({ riesgos: [riesgo(['URS-NF-001'], 'Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 4, 2, 2)], exclusiones: [] }),
   { filas: [{ id: 'r01', efecto: 'detecta', misma_funcion: false, eludible: false, cita: CITA_FRS, impide_esta_falla: 'no_aplica', revela_esta_falla: 'si' }] }, coherencia(5, { 0: { inicial_descuenta: 'D', fundamento: FUND_NUEVO } })];
 const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
   'acceso indebido': { S: 4, P: 2, D: 2, Pres: 2, Dres: 2 }, 'historial': { S: 3, P: 3, D: 2, Pres: 3, Dres: 2 }, 'datos desactualizados': { S: 2, P: 2, D: 3, Pres: 2, Dres: 3 } };
@@ -280,9 +282,12 @@ async function memoriaLibreGb() {
     for (const d of await cobF.locator('summary').all()) await d.click();
     ok(/Pendiente para el IRA \(1\)/.test(await cobF.innerText()) && (await cobF.innerText()).includes(PEL_INFRA) && await art(PEL_INFRA).count() === 0, '11. lo de infraestructura no es una fila: queda pendiente para el IRA');
 
-    ok(/1 fundamento\(s\) reescrito\(s\)/.test(await bloqueF.innerText()) && /1 valor\(es\) inicial\(es\) corregido\(s\)/.test(await bloqueF.innerText()), '12. el bloque dice cuánto corrigió la lectura de coherencia');
+    ok(/1 fundamento\(s\) reescrito\(s\)/.test(await bloqueF.innerText()) && /2 valor\(es\) inicial\(es\) corregido\(s\)/.test(await bloqueF.innerText()), '12. el bloque dice cuánto corrigió la lectura de coherencia');
     const conCoh = p.locator('[data-coherencia="fila"]');
-    ok(await conCoh.count() === 1 && /pasó de 2 a 3/.test(await conCoh.innerText()) && /El fundamento se reescribió/.test(await conCoh.innerText()), '12. la fila corregida explica qué cambió');
+    const porLectura = await art('purga antes del plazo').locator('[data-coherencia="fila"]').innerText();
+    ok(await conCoh.count() === 2 && /pasó de 2 a 3: el valor propuesto descontaba un control/.test(porLectura) && /El fundamento se reescribió/.test(porLectura), '12. la fila corregida explica qué cambió');
+    const porCodigo = await art('alarma de temperatura').locator('[data-coherencia="fila"]').innerText();
+    ok(/pasó de 2 a 3: el fundamento no decía cómo se notaría la falla/.test(porCodigo) && !/descontaba/.test(porCodigo), '12. la detección 2 sin sustento pasa a 3 y la fila dice por qué');
 
     // ── PC. Proyecto cerrado: se ve el motivo y no se ofrece «Guardar igual» ────────────────────────────────────────────
     await aTrabajo(PC);

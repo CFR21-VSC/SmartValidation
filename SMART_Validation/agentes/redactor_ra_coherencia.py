@@ -277,9 +277,15 @@ def preparar(filas: list, paquete: dict) -> dict:
                 or _afirma_que_se_nota(fila["campos"].get("fundamento") or ""):
             continue
         campos = copy.deepcopy(fila["campos"])
-        campos["coherencia"] = (campos.get("coherencia") or []) + [_corregir_deteccion(fila, campos, paquete)]
+        aviso = {**_corregir_deteccion(fila, campos, paquete), "por": "sin_sustento"}      # no descontaba un control: falta el como
+        campos["coherencia"] = (campos.get("coherencia") or []) + [aviso]
         out[fila["id"]] = campos
     return out
+
+
+def con_inicial_corregida(fila: dict) -> bool:
+    """La fila muestra el aviso de deteccion inicial corregida (por esta lectura, por el codigo o por la lectura de residuales)."""
+    return any(a.get("c") == "inicial_d_corregido" for a in (fila.get("campos") or {}).get("coherencia") or [])
 
 
 def _quitar_requisito(campos: dict, urs_id: str, fila: dict, vigentes: dict, filas: list, paquete: dict) -> bool:

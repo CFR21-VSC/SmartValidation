@@ -287,6 +287,13 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.avisoDeAlcance({ clase: 'riesgo', aviso_alcance: '<img>' }), '');
   });
 
+  caso('RA: la corrección de la detección inicial dice su origen', () => {
+    const texto = (extra) => L.avisosDeCoherencia(riesgo({ campos: { ...riesgo().campos, coherencia: [{ c: 'inicial_d_corregido', D: 2, Dres: 2, ...extra }] } }))[0];
+    assert.match(texto({}), /pasó de 2 a 3.*descontaba un control/);
+    assert.match(texto({ por: 'sin_sustento' }), /pasó de 2 a 3.*no decía cómo se notaría la falla/);
+    assert.ok(!texto({ por: 'sin_sustento' }).includes('descontaba'));
+    assert.match(texto({ por: '<img>' }), /descontaba un control/);
+  });
   caso('RA: el control retirado se lee con su motivo, su texto y su fuente', () => {
     const l = L.avisosDeControlConsiderado({ control_considerado: [
       { control: 'Un control de prueba', fuente: 'FRS-001', motivo: 'misma_funcion' },

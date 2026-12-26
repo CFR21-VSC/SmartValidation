@@ -9,6 +9,7 @@ import pytest
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_coherencia as coh, redactor_ra_control as ctl
 from agentes import redactor_ra_consolidar as cons, redactor_ra_modelo as mod, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
+from agentes.redactor_base_rutas import coherencia_de
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_consolidar import TEXTO_A, _campos, _excl, _fila, _p
 from test_redactor_ra_modelo import T_ACC, riesgo, salida, ver
@@ -376,7 +377,8 @@ def test_un_inicial_2_con_sustento_se_queda(texto):
                                    "No es evidente para quien lo usa", "La integridad se ve afectada", ""])
 def test_un_inicial_2_sin_sustento_pasa_a_3_con_aviso(texto):
     c = coh.preparar([_fila("f1", fundamento=texto)], _p())["f1"]
-    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 3) and c["coherencia"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2}]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 3)
+    assert c["coherencia"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2, "por": "sin_sustento"}]      # el origen es un codigo cerrado
     assert mod.campos_ok(c) and coh.preparar([_fila("f1", fundamento=texto, D_propuesta=3)], _p()) == {}
 
 
@@ -439,3 +441,18 @@ def test_al_final_el_requisito_critico_sin_riesgo_queda_con_su_hallazgo():
     filas[1]["campos"] = campos
     assert ("exclusion_indebida", "URS-002") in cons.hallazgos({"progreso": []}, filas)
     assert cons.revisar_criticas(filas, p) == {} and cons.revisar_criticas([_fila("f1", urs=("URS-002",)), _excl("e1", urs="URS-002")], p) == {}
+
+
+def test_un_origen_de_correccion_desconocido_no_es_valido():
+    base = {"c": "inicial_d_corregido", "D": 2, "Dres": 2}
+    assert mod.campos_ok({**_fila("f1")["campos"], "coherencia": [{**base, "por": "sin_sustento"}]})
+    assert not mod.campos_ok({**_fila("f1")["campos"], "coherencia": [{**base, "por": "texto libre"}]})
+
+
+def test_al_reanudar_la_correccion_del_codigo_se_cuenta_una_sola_vez(tmp_path):
+    m = _mundo(tmp_path, [{"_error": "limite"}, {"filas": [_voto()]}])
+    assert _correr(m) == "listo" and coherencia_de(alm.obtener(m.db, "P1", m.tid)["progreso"])["corregidos"] == 1
+    m.db.execute("UPDATE redactor_trabajos SET estado = 'en_cola' WHERE id = ?", (m.tid,))
+    assert _correr(m) == "listo"
+    resumen = coherencia_de(alm.obtener(m.db, "P1", m.tid)["progreso"])
+    assert resumen["corregidos"] == 1 and resumen["resultado"] == "leida" and "corregidas" not in resumen

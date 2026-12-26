@@ -9,6 +9,7 @@ import pytest
 from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_calculo as ca, redactor_ra_modelo as mod, redactor_ra_residual as res
 from agentes import redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_ra_control as ctl, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
+from agentes.redactor_base_rutas import coherencia_de
 from test_redactor_base_trabajo import Mundo
 from test_redactor_ra_modelo import P, riesgo, salida
 
@@ -151,10 +152,10 @@ def test_verificar_lote_valida_la_respuesta_y_reintenta_una_vez_la_forma():
 
 # ── el trabajo ──────────────────────────────────────────────────────────────
 
-def _mundo(tmp_path, guion, riesgos=None, techo=5.0):
+def _mundo(tmp_path, guion, riesgos=None, techo=5.0, con_coherencia=False):
     p = _p()
     plan = [t for t in ta.particionar(p) if t["items"] == ["URS-003"]]
-    perfil = dataclasses.replace(pra.PERFIL, coherencia=None, repesca=None, repesca_informada=None, rondas_repesca=0,
+    perfil = dataclasses.replace(pra.PERFIL, coherencia=coh if con_coherencia else None, repesca=None, repesca_informada=None, rondas_repesca=0,
                                  consolidacion=None)      # aca solo interesa la lectura: sin repesca ni consolidacion
     m = Mundo(str(tmp_path / "ra.db"), [salida(riesgos or [_riesgo_con_control()])] + guion, perfiles_de=lambda t: perfil)
     m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": p}
@@ -382,3 +383,11 @@ def test_el_trabajo_lee_la_fila_que_no_baja_y_guarda_la_lectura(tmp_path):
     c = filas[0]["campos"]
     assert final == "listo" and m.prov.llamadas == 2 and (c["Dres_propuesta"], c["lectura"]["detecta"]) == (2, True)
     assert ca.calcular(filas[0], _p())["indebido"] == {}
+
+
+def test_la_inicial_que_corrigio_la_lectura_de_residuales_tambien_la_cuenta_el_bloque(tmp_path):
+    vacio = {"filas": [{"id": "r01", "inicial_descuenta": "ninguno", "requisitos_ajenos": [], "fundamento": ""}]}
+    m = _mundo(tmp_path, [{"filas": [_voto()]}, vacio], [_riesgo_con_control(control=REVISA, Pres=3, D=2, Dres=2)], con_coherencia=True)
+    final, t, filas = _correr(m)
+    visibles = [f for f in filas if any(a["c"] == "inicial_d_corregido" for a in f["campos"].get("coherencia") or [])]
+    assert final == "listo" and len(visibles) == 1 and coherencia_de(t["progreso"])["corregidos"] == len(visibles)

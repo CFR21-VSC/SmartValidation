@@ -281,7 +281,7 @@ def coherencia_de(progreso: list):
     corridas = [p for p in progreso if p.get("tanda") == "COHERENCIA"]
     if not corridas:
         return None
-    return {**{k: v for k, v in corridas[-1].items() if k != "leidas"},
+    return {**{k: v for k, v in corridas[-1].items() if k not in ("leidas", "corregidas")},
             **{k: sum(p.get(k, 0) for p in corridas) for k in ("reescritos", "corregidos")}}
 
 

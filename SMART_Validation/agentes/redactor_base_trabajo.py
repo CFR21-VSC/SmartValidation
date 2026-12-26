@@ -1016,13 +1016,16 @@ class Trabajador:
         paquete = self._paquete_vigente(trabajo)
         if paquete is not None and pendientes:      # lo que se corrige sin modelo va antes: la lectura ve la fila ya corregida
             db = self._get_db()
-            corregidas = {fid for fid, campos in coh.preparar(pendientes, paquete).items()
-                          if alm.actualizar_campos(db, tid, fid, campos, self._duenio)}
-            if corregidas:
-                entrada["corregidos"] = len(corregidas)
-                entrada["avisos"]["inicial_d_corregido"] = len(corregidas)
-                ids = {f["id"] for f in pendientes}
-                pendientes = [f for f in alm.filas_de(db, tid) if f["id"] in ids]
+            for fid, campos in coh.preparar(pendientes, paquete).items():
+                alm.actualizar_campos(db, tid, fid, campos, self._duenio)
+            ids = {f["id"] for f in pendientes}
+            pendientes = [f for f in alm.filas_de(db, tid) if f["id"] in ids]
+        # el conteo del bloque es el de las filas que muestran el aviso (tambien las que corrigio la lectura de residuales), una sola vez
+        contadas = {i for p in progreso for i in p.get("corregidas") or []}
+        corregidas = [f["id"] for f in pendientes if f["id"] not in contadas and coh.con_inicial_corregida(f)]
+        if corregidas:
+            entrada["corregidas"] = corregidas
+            entrada["corregidos"] = entrada["avisos"]["inicial_d_corregido"] = len(corregidas)
 
         def guardar() -> bool:
             return alm.guardar_avance(self._get_db(), tid, tandas_hechas=n_hechas, gastado_usd=gastado, progreso=progreso,

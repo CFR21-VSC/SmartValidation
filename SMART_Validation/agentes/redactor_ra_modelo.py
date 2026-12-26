@@ -771,7 +771,8 @@ def campos_ok(c) -> bool:
                                                for a in avisos):
         return False
     coherencia = c.get("coherencia", [])
-    if (not isinstance(coherencia, list) or not all(isinstance(a, dict) and a.get("c") in ctl.AVISOS_COHERENCIA and set(a) <= {"c", "D", "Dres", "urs"}
+    if (not isinstance(coherencia, list) or not all(isinstance(a, dict) and a.get("c") in ctl.AVISOS_COHERENCIA and set(a) <= {"c", "D", "Dres", "urs", "por"}
+                                                    and a.get("por", "sin_sustento") == "sin_sustento"
                                                     for a in coherencia)
             or not all(isinstance(c.get(k, ""), str) for k in ("redactado", "fundamento_previo"))):
         return False
