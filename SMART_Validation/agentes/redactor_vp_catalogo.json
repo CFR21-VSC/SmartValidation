@@ -12,7 +12,7 @@
     ["NC — No Conformidad", "Incumplimiento de un criterio de aceptación detectado durante la ejecución."],
     ["CAPA", "Corrective and Preventive Action: acciones correctivas y preventivas."],
     ["Desviación", "Incumplimiento de un procedimiento aprobado."],
-    ["RRM", "Risk Register Matrix: registro de riesgos, controles y cumplimiento normativo."],
+    ["RRM", "Regulatory Requirements Matrix: matriz de requerimientos regulatorios, con el cumplimiento punto por punto de cada norma."],
     ["IRO", "Índice de Riesgo Operativo: calculado en el HLRA con la escala de riesgo única (S × P × D)."],
     ["IRA", "Infrastructure Risk Assessment: análisis de riesgo de los componentes de infraestructura."],
     ["NCR", "Non-Conformance Report: gestión de las no conformidades detectadas en la ejecución."],
@@ -29,10 +29,11 @@
   "etapas": [
     {"etapa": "Planificación", "documentos": ["HLRA", "VP"], "texto": "Aprobación del análisis de criticidad y de este Plan de Validación."},
     {"etapa": "Especificación", "documentos": ["URS", "FRS", "DS"], "texto": "Redacción y aprobación de las especificaciones del sistema."},
-    {"etapa": "Análisis de riesgos", "documentos": ["RA", "IRA", "RRM", "MTR"], "texto": "Análisis de riesgos funcionales y de infraestructura y armado de la trazabilidad."},
+    {"etapa": "Análisis de riesgos", "documentos": ["RA", "IRA"], "texto": "Análisis de riesgos funcionales y de infraestructura."},
     {"etapa": "Calificación IQ", "documentos": ["PIQ", "IIQ", "RIQ"], "texto": "Redacción y aprobación del protocolo IQ, ejecución, informe y reporte de decisión."},
     {"etapa": "Calificación OQ", "documentos": ["POQ", "IOQ", "ROQ"], "texto": "Redacción y aprobación del protocolo OQ, ejecución, informe y reporte de decisión."},
     {"etapa": "Calificación PQ", "documentos": ["PPQ", "IPQ", "RPQ"], "texto": "Redacción y aprobación del protocolo PQ, ejecución, informe y reporte de decisión."},
+    {"etapa": "Matrices", "documentos": ["RRM", "MTR"], "texto": "Armado de la matriz regulatoria y de la matriz de trazabilidad, una vez redactados los protocolos."},
     {"etapa": "Cierre", "documentos": ["NCR", "VSR"], "texto": "Cierre de no conformidades y emisión del informe final de validación."}
   ],
   "responsable_de_documento": {"HLRA": "Project Manager / Validador", "PIQ": "Project Manager / Validador", "IIQ": "Ejecutor de Protocolos", "IOQ": "Ejecutor de Protocolos", "IPQ": "Ejecutor de Protocolos", "IRA": "Administrador del Sistema", "NCR": "QA / Revisor Regulatorio", "RIQ": "QA / Revisor Regulatorio", "ROQ": "QA / Revisor Regulatorio", "RPQ": "QA / Revisor Regulatorio"},
