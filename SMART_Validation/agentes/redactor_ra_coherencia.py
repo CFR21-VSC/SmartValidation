@@ -3,6 +3,7 @@
 al modelo una lectura por lotes. El modelo solo devuelve valores cerrados y un fundamento acotado; que se aplica lo decide este modulo:
 
 - `inicial_descuenta` con D: la deteccion inicial pasa a 3 (sin controles nada lo detecta) y queda registrado; con P: solo un aviso.
+- `deteccion_inicial`: una inicial 2 (o menor) solo se sostiene si la falla es `evidente` por si sola; con cualquier otra respuesta pasa a 3.
 - `requisitos_ajenos`: el requisito sale de la fila solo si ella conserva otro y el que sale sigue con riesgo o exclusion en otra fila.
 - `fundamento`: reemplaza al anterior (que se conserva) solo si pasa las validaciones de un fundamento de tanda y no afirma ni niega controles
   distintos de los de la fila; si no, queda el anterior con aviso.
@@ -23,8 +24,9 @@ from . import redactor_ra_pisos as pisos, redactor_ra_tandas as tr, versiones
 AGENTE = "redactor_ra_coherencia"
 PASO = "COHERENCIA"                  # la entrada del progreso del trabajo
 DESCUENTA = ("ninguno", "P", "D", "P_y_D")
+DETECCION = ("evidente", "por_revision", "no_se_nota", "no_aplica")      # como se notaria la falla sin ningun control
 FUENTE_MAX = 1500
-_CLAVES_FILA = frozenset(("id", "inicial_descuenta", "requisitos_ajenos", "fundamento"))
+_CLAVES_FILA = frozenset(("id", "inicial_descuenta", "deteccion_inicial", "requisitos_ajenos", "fundamento"))
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
 _VALORES = ("S", "P", "D", "Pres", "Dres")
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_ra.coherencia.txt")
@@ -39,6 +41,7 @@ def texto_sistema() -> str:
 def esquema_salida() -> dict:
     fila = {"type": "object",
             "properties": {"id": {"type": "string"}, "inicial_descuenta": {"type": "string", "enum": list(DESCUENTA)},
+                           "deteccion_inicial": {"type": "string", "enum": list(DETECCION)},
                            "requisitos_ajenos": {"type": "array", "items": {"type": "string"}}, "fundamento": {"type": "string"}},
             "required": sorted(_CLAVES_FILA), "additionalProperties": False}
     return {"type": "object", "properties": {"filas": {"type": "array", "items": {"$ref": "#/$defs/fila"}}}, "required": ["filas"],
@@ -120,6 +123,7 @@ def validar(lote: dict, texto):
         return None
     filas = obj["filas"]
     if any(not isinstance(f, dict) or set(f) != _CLAVES_FILA or not isinstance(f["id"], str) or f["inicial_descuenta"] not in DESCUENTA
+           or f["deteccion_inicial"] not in DETECCION
            or not isinstance(f["requisitos_ajenos"], list) or len(f["requisitos_ajenos"]) > 10
            or not all(isinstance(u, str) and len(u) <= 20 for u in f["requisitos_ajenos"])
            or not isinstance(f["fundamento"], str) or len(f["fundamento"]) > 2000 for f in filas):
@@ -327,6 +331,11 @@ def aplicar(filas: list, lote: dict, veredictos: dict, paquete: dict, plan: list
         descuenta, corregida = voto["inicial_descuenta"], "inicial_d_corregido" in antes
         if descuenta in ("D", "P_y_D") and campos["D_propuesta"] < 3:
             nuevos.append(_corregir_deteccion(fila, campos, paquete))
+            corregida = True
+        deteccion = voto["deteccion_inicial"]
+        if campos["D_propuesta"] < 3 and deteccion != "evidente":       # las palabras de `preparar` son la primera barrera; decide la lectura
+            por = "por_revision" if deteccion == "por_revision" else "sin_sustento"
+            nuevos.append({**_corregir_deteccion(fila, campos, paquete), "por": por})
             corregida = True
         if descuenta in ("P", "P_y_D") and campos["P_propuesta"] < 3:
             nuevos.append({"c": "inicial_p_descontado"})

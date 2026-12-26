@@ -34,7 +34,7 @@ const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', o
 const SIN_NADA = { duplicados: [], exclusiones_a_revisar: [], controles_omitidos: [], contradicciones: [], circulares: [] };
 // Una salida por tanda del escenario: T01 (URS-001 y URS-002), T02 (URS-003), T03 (URS-NF-001, exclusión), T04 (URS-NF-002).
 // La última de cada guion es la coherencia fila por fila: sin nada que corregir salvo en PF.
-const coherencia = (n, cambios) => ({ filas: Array.from({ length: n }, (_, i) => ({ id: 'r' + String(i + 1).padStart(2, '0'), inicial_descuenta: 'ninguno', requisitos_ajenos: [], fundamento: '', ...((cambios || {})[i] || {}) })) });
+const coherencia = (n, cambios) => ({ filas: Array.from({ length: n }, (_, i) => ({ id: 'r' + String(i + 1).padStart(2, '0'), inicial_descuenta: 'ninguno', deteccion_inicial: 'evidente', requisitos_ajenos: [], fundamento: '', ...((cambios || {})[i] || {}) })) });
 const FUND_NUEVO = 'Afecta el registro de la muestra y nada lo revela hasta que el dato se vuelve a usar';
 const GUION = [
   { riesgos: [riesgo(['URS-001'], PEL1, 4, 3, 2),                                                                   // normal

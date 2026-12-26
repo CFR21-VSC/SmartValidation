@@ -1089,6 +1089,7 @@ class Trabajador:
         votos = res["veredictos"]
         registro = {"resultado": res["resultado"], "uso": uso, "error": res["error"], "categoria_propuesta": None,
                     "items": [{"id": i["fila_id"], "inicial_descuenta": votos[i["id"]]["inicial_descuenta"],
+                               "deteccion_inicial": votos[i["id"]]["deteccion_inicial"],
                                "requisitos_ajenos": len(votos[i["id"]]["requisitos_ajenos"]), "reescribe": bool(votos[i["id"]]["fundamento"])}
                               for i in lote["items"] if i["id"] in votos]}
         try:

@@ -367,7 +367,7 @@ def test_la_coherencia_no_arrastra_la_deteccion_residual_leida():
     m["D_propuesta"] = 2                                   # la lectura de coherencia todavia tiene que corregir la inicial
     fila = {**_fila(m), "estado": "propuesto"}
     lote = coh.armar_lote([fila], _p())
-    voto = {"id": "r01", "inicial_descuenta": "D", "requisitos_ajenos": [], "fundamento": ""}
+    voto = {"id": "r01", "inicial_descuenta": "D", "deteccion_inicial": "evidente", "requisitos_ajenos": [], "fundamento": ""}
     c = coh.aplicar([fila], lote, {"r01": voto}, _p())["campos"]["f1"]
     assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 2)
 
@@ -386,7 +386,7 @@ def test_el_trabajo_lee_la_fila_que_no_baja_y_guarda_la_lectura(tmp_path):
 
 
 def test_la_inicial_que_corrigio_la_lectura_de_residuales_tambien_la_cuenta_el_bloque(tmp_path):
-    vacio = {"filas": [{"id": "r01", "inicial_descuenta": "ninguno", "requisitos_ajenos": [], "fundamento": ""}]}
+    vacio = {"filas": [{"id": "r01", "inicial_descuenta": "ninguno", "deteccion_inicial": "evidente", "requisitos_ajenos": [], "fundamento": ""}]}
     m = _mundo(tmp_path, [{"filas": [_voto()]}, vacio], [_riesgo_con_control(control=REVISA, Pres=3, D=2, Dres=2)], con_coherencia=True)
     final, t, filas = _correr(m)
     visibles = [f for f in filas if any(a["c"] == "inicial_d_corregido" for a in f["campos"].get("coherencia") or [])]

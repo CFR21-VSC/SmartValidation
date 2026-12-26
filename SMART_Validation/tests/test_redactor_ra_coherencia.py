@@ -21,7 +21,7 @@ CONTROL = "El sistema bloquea la cuenta tras 5 intentos fallidos"
 
 
 def _voto(ident="r01", **kw):
-    return {"id": ident, "inicial_descuenta": "ninguno", "requisitos_ajenos": [], "fundamento": "", **kw}
+    return {"id": ident, "inicial_descuenta": "ninguno", "deteccion_inicial": "evidente", "requisitos_ajenos": [], "fundamento": "", **kw}
 
 
 def _aplicar(filas, *votos, p=None):
@@ -81,6 +81,7 @@ def test_el_esquema_es_estricto_y_la_fila_va_en_defs():
     fila = esq["$defs"]["fila"]
     assert fila["additionalProperties"] is False and set(fila["required"]) == set(fila["properties"]) == set(_voto())
     assert fila["properties"]["inicial_descuenta"]["enum"] == ["ninguno", "P", "D", "P_y_D"]
+    assert fila["properties"]["deteccion_inicial"] == {"type": "string", "enum": ["evidente", "por_revision", "no_se_nota", "no_aplica"]}
     assert "anyOf" not in json.dumps(esq)
 
 
@@ -95,7 +96,9 @@ def test_el_lote_lleva_el_estado_final_de_la_fila_y_las_fuentes_que_cita():
 
 @pytest.mark.parametrize("respuesta", ["no es json", {"filas": []}, {"filas": [_voto("r02")]}, {"filas": [_voto(), _voto()]},
                                        {"filas": [_voto(inicial_descuenta="S")]}, {"filas": [_voto(requisitos_ajenos="URS-001")]},
-                                       {"filas": [_voto(fundamento=1)]}, {"filas": [{**_voto(), "otra": 1}]}])
+                                       {"filas": [_voto(fundamento=1)]}, {"filas": [{**_voto(), "otra": 1}]},
+                                       {"filas": [_voto(deteccion_inicial="tal_vez")]},
+                                       {"filas": [{k: v for k, v in _voto().items() if k != "deteccion_inicial"}]}])
 def test_una_forma_invalida_no_se_acepta(respuesta):
     assert coh.validar(coh.armar_lote([_fila("f1")], _p()), respuesta) is None
 
@@ -137,6 +140,44 @@ def test_si_solo_la_probabilidad_descuenta_un_control_se_avisa_sin_cambiar_el_va
 def test_sin_fundamento_nuevo_tras_corregir_el_valor_queda_el_aviso():
     c = _aplicar([_fila("f1")], _voto(inicial_descuenta="D"))["campos"]["f1"]
     assert _codigos(c) == ["inicial_d_corregido", "fundamento_desactualizado"]
+
+
+# ── el sustento de la deteccion inicial 2 lo decide la lectura ──────────────
+
+@pytest.mark.parametrize("respuesta, por", [("por_revision", "por_revision"), ("no_se_nota", "sin_sustento"), ("no_aplica", "sin_sustento")])
+def test_un_inicial_2_que_no_es_evidente_pasa_a_3_con_su_origen(respuesta, por):
+    r = _aplicar([_fila("f1", fundamento="Se nota cuando se vuelve a usar el dato")], _voto(deteccion_inicial=respuesta))
+    c = r["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 3) and r["informe"]["corregidos"] == 1
+    assert c["coherencia"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2, "por": por}, {"c": "fundamento_desactualizado"}]
+    assert mod.campos_ok(c)
+
+
+@pytest.mark.parametrize("D, respuesta", [(2, "evidente"), (3, "no_se_nota"), (3, "no_aplica")])
+def test_lo_evidente_o_lo_que_ya_es_3_no_se_toca(D, respuesta):
+    assert _aplicar([_fila("f1", D_propuesta=D, Dres_propuesta=D)], _voto(deteccion_inicial=respuesta))["campos"] == {}
+
+
+def test_un_inicial_1_tambien_pasa_a_3():
+    c = _aplicar([_fila("f1", D_propuesta=1, Dres_propuesta=1)], _voto(deteccion_inicial="por_revision", fundamento=NUEVO))["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 3) and c["fundamento"] == NUEVO
+
+
+def test_la_residual_leida_del_control_vigente_queda_en_2():
+    lectura = {"control": ctl.huella_control(CITADO), "detecta": True}
+    fila = _fila("f1", origenes=[{"tipo": "frs", "ref": "FRS-001"}], control=CITADO, lectura=lectura)
+    c = _aplicar([fila], _voto(deteccion_inicial="por_revision"))["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 2)
+
+
+def test_la_correccion_por_descontar_un_control_no_se_repite():
+    c = _aplicar([_fila("f1")], _voto(inicial_descuenta="D", deteccion_inicial="por_revision"))["campos"]["f1"]
+    assert [a for a in c["coherencia"] if a["c"] == "inicial_d_corregido"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2}]
+
+
+def test_las_instrucciones_definen_las_cuatro_respuestas():
+    t = coh.texto_sistema()
+    assert "deteccion_inicial" in t and all(f"«{v}»" in t for v in coh.DETECCION)
 
 
 # ── requisitos ajenos ───────────────────────────────────────────────────────

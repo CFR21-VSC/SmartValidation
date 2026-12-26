@@ -290,8 +290,9 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   caso('RA: la corrección de la detección inicial dice su origen', () => {
     const texto = (extra) => L.avisosDeCoherencia(riesgo({ campos: { ...riesgo().campos, coherencia: [{ c: 'inicial_d_corregido', D: 2, Dres: 2, ...extra }] } }))[0];
     assert.match(texto({}), /pasó de 2 a 3.*descontaba un control/);
-    assert.match(texto({ por: 'sin_sustento' }), /pasó de 2 a 3.*no decía cómo se notaría la falla/);
+    assert.match(texto({ por: 'sin_sustento' }), /pasó de 2 a 3.*no hay sustento de que la falla se note por sí sola/);
     assert.ok(!texto({ por: 'sin_sustento' }).includes('descontaba'));
+    assert.match(texto({ por: 'por_revision' }), /pasó de 2 a 3.*solo se notaría si alguien revisa/);
     assert.match(texto({ por: '<img>' }), /descontaba un control/);
   });
   caso('RA: el control retirado se lee con su motivo, su texto y su fuente', () => {

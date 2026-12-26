@@ -38,7 +38,7 @@ def consolidacion_sin_nada(*filas, **cambios):
 
 def coherencia_sin_nada(filas):
     """La ultima lectura (coherencia fila por fila) sin nada que corregir."""
-    return {"filas": [{"id": f"r{n:02d}", "inicial_descuenta": "ninguno", "requisitos_ajenos": [], "fundamento": ""} for n in range(1, filas + 1)]}
+    return {"filas": [{"id": f"r{n:02d}", "inicial_descuenta": "ninguno", "deteccion_inicial": "evidente", "requisitos_ajenos": [], "fundamento": ""} for n in range(1, filas + 1)]}
 
 
 def guion_ra():

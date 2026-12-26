@@ -594,7 +594,8 @@ export function avisosDeControlConsiderado(fila) {
 // Coherencia: lo que la última lectura cambió o señaló en la fila (códigos cerrados; los ids y el fundamento anterior vienen del servidor).
 const AVISOS_DE_COHERENCIA = Object.freeze({
   inicial_d_corregido: (a) => 'La detección inicial pasó de ' + (esEntero(a.D) ? a.D : '?') + ' a 3: ' + (a.por === 'sin_sustento'
-    ? 'el fundamento no decía cómo se notaría la falla por sí sola.' : 'el valor propuesto descontaba un control, y sin controles nada lo detecta.'),
+    ? 'no hay sustento de que la falla se note por sí sola.' : a.por === 'por_revision' ? 'la falla solo se notaría si alguien revisa, compara o vuelve a usar el dato.'
+      : 'el valor propuesto descontaba un control, y sin controles nada lo detecta.'),
   inicial_p_descontado: () => 'La probabilidad inicial parece descontar un control. El valor no se cambió: revisalo.',
   requisito_quitado: (a) => 'Se quitó el requisito ' + textoCorto(a.urs, 20) + ' porque trata de otra función; sigue cubierto en otra fila.',
   requisito_ajeno: (a) => 'El requisito ' + textoCorto(a.urs, 20) + ' parece tratar de otra función. No se quitó para no dejarlo sin riesgo: revisalo.',
