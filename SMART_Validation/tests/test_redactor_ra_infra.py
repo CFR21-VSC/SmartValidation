@@ -170,3 +170,79 @@ def test_un_requisito_de_alcance_o_de_entorno_solo_delimita(grupo, texto):
     (None, "alojar el sistema en el servidor de la empresa")])
 def test_un_requisito_funcional_o_sin_grupo_de_delimitacion_no_solo_delimita(grupo, texto):
     assert not infra.delimita_alcance({"grupo": grupo, "texto": texto})
+
+
+# ── el riesgo que cuelga solo de requisitos de alcance o de entorno ──
+
+ALCANCE = "controlar las cuentas desde el alta hasta la baja, sin incluir la nomina"
+ENTORNO = "alojar el sistema en una computadora de la sala"
+MANUAL, FRS = {"tipo": "manual", "ref": "d1:i3"}, {"tipo": "frs", "ref": "FRS-003"}
+
+
+def _delimita(grupo, texto):
+    p = _p()
+    next(r for r in p["urs"]["requisitos"] if r["id"] == "URS-003").update(grupo=grupo, texto=texto)
+    return p
+
+
+def _citas(*extra):
+    return [{"tipo": "urs", "ref": "URS-003"}, *extra]
+
+
+@pytest.mark.parametrize("grupo,texto,citas", [("Alcance", ALCANCE, ()), ("Alcance", ALCANCE, (FRS,)),
+                                               ("Disponibilidad y continuidad", ENTORNO, ()),
+                                               ("Disponibilidad y continuidad", ENTORNO, (FRS, MANUAL))])
+def test_el_riesgo_sin_apoyo_sobre_un_requisito_que_solo_delimita_se_descarta_y_el_requisito_queda_excluido(grupo, texto, citas):
+    p = _delimita(grupo, texto)
+    v = mod.verificar(salida([riesgo(origen_peligro=_citas(*citas))]), T_ACC, p)
+    assert v["descartados"] == {"riesgo_sobre_alcance": 1} and v["urs_descartados"] == {}
+    (e,) = v["items"]
+    assert e["clase"] == "exclusion" and e["campos"] == {"urs": ["URS-003"], "marcador": False} and e["texto"] == infra.MOTIVO_SOLO_DELIMITA
+    assert mod.ctl.exclusion_indebida(e["texto"], texto, grupo) is False
+
+
+def test_solo_el_de_entorno_queda_pendiente_para_el_ira():
+    v = mod.verificar(salida([riesgo()]), T_ACC, _delimita("Disponibilidad y continuidad", ENTORNO))
+    assert v["al_ira"] == [{"urs": ["URS-003"], "texto": riesgo()["peligro"]}]
+    v = mod.verificar(salida([riesgo()]), T_ACC, _delimita("Alcance", ALCANCE))
+    assert v["al_ira"] == []
+
+
+def test_el_motivo_del_descarte_esta_registrado():
+    assert "riesgo_sobre_alcance" in mod.MOTIVOS_DESCARTE and "riesgo_sobre_alcance" in mod.EXPLICACION_DE_MOTIVO
+
+
+@pytest.mark.parametrize("grupo,texto,extra", [
+    ("Alcance", ALCANCE, {"origen_peligro": _citas(MANUAL)}),                      # un limite declarado que una fuente describe
+    ("Alcance", ALCANCE, {"gap": "GAP-001"}),
+    ("Disponibilidad y continuidad", ENTORNO, {"gap": "GAP-001"}),
+    ("Alcance", ALCANCE, {"contradiccion": True, "origen_peligro": _citas(MANUAL)}),
+    ("Disponibilidad y continuidad", ENTORNO, {"fc": "FC-01"}),
+    ("Accesos", "bloquear la cuenta tras 5 intentos fallidos", {})])               # un requisito que pide una funcion
+def test_con_apoyo_o_sobre_un_requisito_funcional_el_riesgo_queda(grupo, texto, extra):
+    v = mod.verificar(salida([riesgo(**extra)]), T_ACC, _delimita(grupo, texto))
+    assert [i["clase"] for i in v["items"]] == ["riesgo"] and "riesgo_sobre_alcance" not in v["descartados"]
+
+
+def test_el_paso_del_mapa_sostiene_el_riesgo_de_un_requisito_de_entorno():
+    p = _delimita("Disponibilidad y continuidad", ENTORNO)
+    r = {"urs": ["URS-003"], "gap": "", "fc": "", "contradiccion": False, "origen_peligro": _citas({"tipo": "mapa", "ref": "P1"})}
+    assert infra.sin_funcion(r, p) is None
+    assert infra.sin_funcion({**r, "origen_peligro": _citas(MANUAL)}, p) == "entorno"
+
+
+def test_si_cita_ademas_un_requisito_funcional_queda():
+    p = _delimita("Alcance", ALCANCE)
+    r = {"urs": ["URS-003", "URS-001"], "gap": "", "fc": "", "contradiccion": False, "origen_peligro": _citas()}
+    assert infra.sin_funcion(r, p) is None and not infra.cuelga_solo_de_delimitacion(r["urs"], p)
+
+
+def test_la_repesca_no_deja_marcador_sobre_el_requisito_excluido_por_el_codigo():
+    v = mod.verificar(salida([riesgo()]), {**T_ACC, "id": "R01"}, _delimita("Alcance", ALCANCE))
+    assert [(i["clase"], i["campos"]["marcador"]) for i in v["items"]] == [("exclusion", False)]
+
+
+def test_con_otro_riesgo_valido_sobre_el_mismo_requisito_no_se_agrega_exclusion():
+    bueno = riesgo(peligro="Una cuenta dada de baja sigue apareciendo como activa en el control", origen_peligro=_citas(MANUAL))
+    v = mod.verificar(salida([bueno, riesgo()]), T_ACC, _delimita("Alcance", ALCANCE))
+    assert [i["clase"] for i in v["items"]] == ["riesgo"] and v["descartados"] == {"riesgo_sobre_alcance": 1}

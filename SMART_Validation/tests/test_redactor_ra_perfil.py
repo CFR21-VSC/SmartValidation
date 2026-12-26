@@ -126,3 +126,13 @@ def test_base_de_un_ra_existente_no_se_redacta_otra_vez():
     assert pr.base_de(S(None, None), None, "p", "nuevo") == (None, None)
     assert pr.base_de(S({"id": 1}, None), None, "p", "nuevo") == (None, "ra_existente")
     assert pr.base_de(S(None, "x"), None, "p", "nuevo") == (None, "ra_ambiguo")
+
+
+def test_fila_publica_avisa_cuando_el_riesgo_cuelga_solo_de_alcance_o_entorno():
+    p = copy.deepcopy(PAQUETE)
+    it = riesgo("i1", urs=("URS-001",))
+    assert "aviso_alcance" not in pr.fila_publica(it, p)
+    p["urs"]["requisitos"][0].update(grupo="Alcance", texto="controlar las muestras desde el ingreso hasta el descarte")
+    fila = pr.fila_publica(it, p)
+    assert fila["aviso_alcance"] == "cuelga_solo_de_delimitacion" and "aviso_alcance" not in fila["campos"]
+    assert "aviso_alcance" not in pr.fila_publica(exclusion("i2"), p)

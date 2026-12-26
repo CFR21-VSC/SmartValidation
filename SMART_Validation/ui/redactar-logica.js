@@ -578,6 +578,11 @@ export function avisosDeConsolidacion(fila) {
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
   return out;
 }
+// El riesgo que se conservó aunque cuelga solo de requisitos que delimitan el alcance o el entorno (lo calcula el servidor).
+export function avisoDeAlcance(fila) {
+  return fila && fila.aviso_alcance === 'cuelga_solo_de_delimitacion'
+    ? 'Cuelga solo de requisitos que delimitan el alcance o el entorno y no piden una función. Revisá de qué requisito cuelga.' : '';
+}
 // Coherencia: lo que la última lectura cambió o señaló en la fila (códigos cerrados; los ids y el fundamento anterior vienen del servidor).
 const AVISOS_DE_COHERENCIA = Object.freeze({
   inicial_d_corregido: (a) => 'La detección inicial pasó de ' + (esEntero(a.D) ? a.D : '?') + ' a 3: el valor propuesto descontaba un control, y sin controles nada lo detecta.',
@@ -876,7 +881,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

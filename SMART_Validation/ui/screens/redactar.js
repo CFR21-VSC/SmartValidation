@@ -13,7 +13,7 @@ import {
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
-  valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisosDeConsolidacion, avisosDeCoherencia, bloqueConsolidacion, calculoDeFila, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
+  valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisoDeAlcance, avisosDeConsolidacion, avisosDeCoherencia, bloqueConsolidacion, calculoDeFila, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
 } from '../redactar-logica.js';
 
@@ -839,6 +839,7 @@ export async function renderRedactar(ctx) {
     }
     if (fl.clase === 'riesgo' && textoPiso(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { piso: 'severidad' } }, textoPiso(fl)));
     if (fl.clase === 'riesgo' && !descartado && avisoDeResidual(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { residual: 'ajustado' } }, avisoDeResidual(fl)));
+    if (fl.clase === 'riesgo' && !descartado && avisoDeAlcance(fl)) hijos.push(el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note', dataset: { alcance: 'revisar' } }, avisoDeAlcance(fl)));
     const avisos = avisosDeConsolidacion(fl);       // lo que anotó la lectura del documento entero, también en la fila que se unió a otra
     if (avisos.length) hijos.push(el('ul', { class: 'sv-redactor-lista sv-aviso sv-aviso--atencion', role: 'note', dataset: { consolidacion: 'fila' } }, avisos.map((a) => el('li', null, a))));
     const coh = avisosDeCoherencia(fl);       // lo que la lectura de coherencia cambió o señaló (texto plano)

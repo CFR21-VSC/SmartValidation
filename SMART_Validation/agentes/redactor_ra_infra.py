@@ -8,10 +8,11 @@ import json
 import os
 import re
 
-from . import redactor_afirmaciones as af
+from . import redactor_afirmaciones as af, redactor_frs_urs as fu_urs
 
 _RUTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_ra_infra.json")
 MOTIVO_AL_IRA = "Requisito de infraestructura: se evalúa en el IRA del sistema."
+MOTIVO_SOLO_DELIMITA = "El requisito delimita el alcance o el entorno del sistema y no pide una función."
 
 
 @functools.lru_cache(maxsize=1)
@@ -66,6 +67,27 @@ def delimita_alcance(requisito: dict) -> bool:
         return True
     afirmado = reglas["exclusion_del_tramo"].split(t)[0]
     return bool(reglas["limite_de_tramo"].search(t)) and not reglas["funcion_concreta"].search(afirmado)
+
+
+def cuelga_solo_de_delimitacion(urs, paquete: dict) -> bool:
+    """Todos los requisitos que traza el riesgo solo delimitan el alcance o describen el entorno. En la duda, False."""
+    por_id = fu_urs.por_id(paquete["urs"])
+    return bool(urs) and all(u in por_id and delimita_alcance(por_id[u]) for u in urs)
+
+
+def sin_funcion(riesgo: dict, paquete: dict):
+    """"entorno" | "alcance" si el riesgo se apoya solo en requisitos que no piden una funcion y nada mas lo sostiene; None si se queda.
+    Lo sostienen una brecha, una contradiccion, una funcion critica o un paso del mapa (puede ser un paso manual cuyo dato decide algo).
+    Sobre un limite de alcance tambien cualquier documento o la ficha que lo describa; sobre el alojamiento no: esa fuente habla de otra
+    funcion, que tiene su propio requisito."""
+    if riesgo.get("gap") or riesgo.get("contradiccion") or riesgo.get("fc") or not cuelga_solo_de_delimitacion(riesgo.get("urs"), paquete):
+        return None
+    por_id, grupo = fu_urs.por_id(paquete["urs"]), cargar()["grupo_entorno"]
+    entorno = all(grupo.search(af.norm(por_id[u].get("grupo") or "").strip()) for u in riesgo["urs"])
+    citas = {o.get("tipo") for o in riesgo.get("origen_peligro") or []}
+    if citas & ({"gap", "mapa"} if entorno else {"gap", "mapa", "manual", "ficha"}):
+        return None
+    return "entorno" if entorno else "alcance"
 
 
 def solo_infraestructura(peligro: str, paquete: dict) -> bool:

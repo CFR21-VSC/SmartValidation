@@ -9,7 +9,7 @@ Item canonico: clase riesgo|exclusion; `campos` exactos de un riesgo {"urs", "co
 import dataclasses
 
 from . import redactor_base_almacen as alm, redactor_base_modelo as bm, redactor_frs_urs as fu_urs, redactor_perfil_frs as pfrs
-from . import redactor_ra_autoverificar as autov, redactor_ra_calculo as ca, redactor_ra_documento as doc, redactor_ra_fuentes as fr
+from . import redactor_ra_infra as infra, redactor_ra_autoverificar as autov, redactor_ra_calculo as ca, redactor_ra_documento as doc, redactor_ra_fuentes as fr
 from . import redactor_ra_coherencia as coherencia, redactor_ra_rehacer as rehacer, redactor_ra_consolidar as consolidar, redactor_ra_modelo as mod, redactor_ra_pisos as pisos, redactor_ra_residual as residual, redactor_ra_tandas as tr
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
@@ -93,6 +93,11 @@ def fila_publica(item: dict, paquete) -> dict:
     partes = propias.split(" | ") if propias else []
     fila["fuente"] = " | ".join(partes + [x for x in heredado["piezas"] if x not in partes])
     if item.get("clase") == "riesgo":
+        try:       # se mira al mostrar, con los requisitos que la fila traza ahora: una union o la coherencia pueden cambiarlos
+            if infra.cuelga_solo_de_delimitacion(campos.get("urs"), paquete):
+                fila["aviso_alcance"] = "cuelga_solo_de_delimitacion"
+        except Exception:   # noqa: BLE001
+            pass
         try:
             fila["calculado"] = ca.calcular(item, paquete)
         except Exception:   # noqa: BLE001
