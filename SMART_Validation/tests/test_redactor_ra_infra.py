@@ -201,11 +201,17 @@ def test_el_riesgo_sin_apoyo_sobre_un_requisito_que_solo_delimita_se_descarta_y_
     assert mod.ctl.exclusion_indebida(e["texto"], texto, grupo) is False
 
 
-def test_solo_el_de_entorno_queda_pendiente_para_el_ira():
-    v = mod.verificar(salida([riesgo()]), T_ACC, _delimita("Disponibilidad y continuidad", ENTORNO))
-    assert v["al_ira"] == [{"urs": ["URS-003"], "texto": riesgo()["peligro"]}]
-    v = mod.verificar(salida([riesgo()]), T_ACC, _delimita("Alcance", ALCANCE))
-    assert v["al_ira"] == []
+@pytest.mark.parametrize("grupo,texto", [("Disponibilidad y continuidad", ENTORNO), ("Alcance", ALCANCE)])
+def test_lo_descartado_por_delimitacion_no_queda_pendiente_para_el_ira(grupo, texto):
+    v = mod.verificar(salida([riesgo()]), T_ACC, _delimita(grupo, texto))      # habla de cuentas, no de infraestructura
+    assert v["al_ira"] == [] and v["descartados"] == {"riesgo_sobre_alcance": 1}
+
+
+def test_si_ademas_hubo_un_riesgo_de_infraestructura_la_exclusion_es_la_del_ira():
+    p = _delimita("Disponibilidad y continuidad", "alojar el sistema en el servidor de la empresa")
+    v = mod.verificar(salida([riesgo(peligro=SOLO[1]), riesgo()]), T_ACC, p)
+    assert [(i["clase"], i["texto"]) for i in v["items"]] == [("exclusion", infra.MOTIVO_AL_IRA)]
+    assert v["al_ira"] == [{"urs": ["URS-003"], "texto": SOLO[1]}] and v["urs_descartados"] == {}
 
 
 def test_el_motivo_del_descarte_esta_registrado():

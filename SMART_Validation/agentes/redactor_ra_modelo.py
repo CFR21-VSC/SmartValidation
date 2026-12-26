@@ -542,12 +542,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 descartados["infraestructura_al_ira"] = descartados.get("infraestructura_al_ira", 0) + 1
                 al_ira.append({"urs": list(x["urs"]), "texto": _plano(x["peligro"])})
                 continue
-            donde = infra.sin_funcion(x, paquete) if clase == "riesgo" else None
-            if donde:
+            if clase == "riesgo" and infra.sin_funcion(x, paquete):
                 descartados["riesgo_sobre_alcance"] = descartados.get("riesgo_sobre_alcance", 0) + 1
-                delimitados += x["urs"]
-                if donde == "entorno":
-                    al_ira.append({"urs": list(x["urs"]), "texto": _plano(x["peligro"])})
+                delimitados += x["urs"]          # no va al IRA: habla de otra funcion, no de infraestructura
                 continue
             if clase == "riesgo":
                 con_control = bool(_plano(x["control"]))
@@ -570,8 +567,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     for u in tanda.get("cubiertos") or []:          # se volvio a pedir el riesgo perdido y no llego: sigue pendiente
         if u not in con_riesgo and u not in urs_descartados:
             urs_descartados[u] = list((tanda.get("motivos") or {}).get(u) or [])
-    _excluir_delimitados(delimitados, tanda, con_riesgo, items, urs_descartados)       # antes que la infraestructura: ya quedan excluidos
     _huerfanos_de_infra(al_ira, tanda, paquete, con_riesgo, items, urs_descartados)
+    _excluir_delimitados(delimitados, tanda, con_riesgo, items, urs_descartados)       # solo si la infraestructura no lo excluyo ya
     if str(tanda.get("id", "")).startswith("R") and not tanda.get("sin_marcadores"):
         cubiertos = tr.cubiertos([{"clase": i["clase"], "estado": "propuesto", "texto": i["texto"], "campos": i["campos"]} for i in items])
         items += [_marcador(tanda["id"], tanda["grupo"], u) for u in tanda.get("items") or [] if u not in cubiertos]
