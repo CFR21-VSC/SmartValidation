@@ -240,13 +240,14 @@ def _corregir_deteccion(fila: dict, campos: dict, paquete: dict):
     """La deteccion inicial ya descontaba un control: pasa a 3. El residual que no bajaba la sigue; el que bajaba por un control leido se
     conserva, sin pasar de lo que ese control permite."""
     antes, residual = campos["D_propuesta"], campos["Dres_propuesta"]
+    leida = ctl.deteccion_leida(campos, campos.get("control") or "")
     campos["D_propuesta"] = 3
     if residual >= antes:
-        campos["Dres_propuesta"] = 3
+        campos["Dres_propuesta"] = 2 if leida else 3
     nueva = {**fila, "campos": campos, "confirmado": {}}
     if ctl.control_citado(nueva, paquete):
         valores = {"P": campos["P_propuesta"], "D": 3, "Pres": campos["Pres_propuesta"], "Dres": campos["Dres_propuesta"]}
-        for clave, valor in ctl.residual_indebido(campos["control"], valores, True, False).items():
+        for clave, valor in ctl.residual_indebido(campos["control"], valores, True, False, leida).items():
             campos[clave + "_propuesta"] = valor
     return {"c": "inicial_d_corregido", "D": antes, "Dres": residual}
 

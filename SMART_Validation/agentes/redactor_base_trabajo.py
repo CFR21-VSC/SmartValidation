@@ -582,9 +582,9 @@ class Trabajador:
                 causa = cod
                 break              # no se sigue pagando contra un servicio caido o una respuesta que no se entiende
             for fila, it in zip(pedazo, lote["items"]):
-                campos = lectura.aplicar(fila["campos"], res["veredictos"].get(it["id"]), it["fuente"])
+                campos = lectura.aplicar(fila["campos"], res["veredictos"].get(it["id"]), it["fuente"], it["control"], it["apto"])
                 if alm.actualizar_campos(db, tid, fila["id"], campos, self._duenio):
-                    bajan += 0 if lectura.pendiente(campos) or str((campos.get("recorte") or {}).get("motivo", "")).startswith("lectura_") else 1
+                    bajan += any(campos[r + "_propuesta"] < campos[r[0] + "_propuesta"] for r in ("Pres", "Dres"))
             leidas += len(pedazo)
         if info["perdido"] or not pendientes:
             return gastado, info

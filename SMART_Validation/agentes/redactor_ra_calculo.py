@@ -69,7 +69,8 @@ def calcular(item: dict, paquete: dict) -> dict:
     if respaldo != "ninguno":       # lo elegido no se cambia: se informa lo que el control no permite (al guardar sale el hallazgo, con salida)
         indebido = ctl.recorte((item or {}).get("texto"), _vigente(item, "control"), {"P": v["P"], "D": v["D"], "Pres": Pres, "Dres": Dres},
                                respaldo == "control", mitigacion_aceptada(item),
-                               ctl.textos_de_urs(((item or {}).get("campos") or {}).get("urs"), paquete))[0]
+                               ctl.textos_de_urs(((item or {}).get("campos") or {}).get("urs"), paquete),
+                               ctl.deteccion_leida((item or {}).get("campos"), _vigente(item, "control")))[0]
     return {"indebido": indebido, "RI": inicial["indice"], "nivel": inicial["nivel"], "RR": residual["indice"], "nivel_residual": residual["nivel"],
             "Pres": Pres, "Dres": Dres, "respaldo": respaldo}
 

@@ -185,7 +185,7 @@ def test_el_control_ignorado_se_escribe_y_baja_la_probabilidad(tmp_path):
     (f,) = _filas(m, "riesgo")
     c = f["campos"]
     assert c["control"] == CITA and f["origenes"] == [{"tipo": "frs", "ref": "FRS-001"}] and c["respaldo_residual"] == "control"
-    assert (c["P_propuesta"], c["Pres_propuesta"], c["D_propuesta"], c["Dres_propuesta"]) == (2, 1, 2, 2)
+    assert (c["P_propuesta"], c["Pres_propuesta"], c["D_propuesta"], c["Dres_propuesta"]) == (2, 1, 3, 2)      # la lectura vio que lo revela: el inicial no tenia control
     assert [a["c"] for a in c["consolidacion"]] == ["control_sumado"] and c["consolidacion"][0]["fuente"] == "FRS-001"
     assert mod.campos_ok(c) and "recorte" not in c
     e = _entrada(m)

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_modelo as mod, redactor_ra_residual as res
+from agentes import config, redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_calculo as ca, redactor_ra_modelo as mod, redactor_ra_residual as res
 from agentes import redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_ra_control as ctl, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from agentes.proveedor import ProveedorSimulado
 from test_redactor_base_trabajo import Mundo
@@ -56,7 +56,7 @@ def test_marcar_deja_el_residual_en_el_inicial_hasta_que_se_lea():
     sin_control = _campos(control="", origenes=[], mitigacion="Agregar un aviso al administrador", respaldo_residual="mitigacion")
     assert res.marcar(sin_control) == sin_control                      # solo lo que baja por un control citado
     plano = _campos(Pres=3)
-    assert res.marcar(plano) == plano
+    assert res.marcar(plano)["recorte"] == {"motivo": "sin_segunda_lectura"}      # no baja nada y se lee igual
 
 
 def test_marcar_despues_de_una_fusion_que_sube_el_inicial_no_pierde_lo_propuesto():
@@ -80,7 +80,7 @@ def test_lo_sostenido_vuelve_al_valor_propuesto_y_conserva_el_recorte_anterior()
     assert m["Pres_propuesta"] == 1 and "recorte" not in m
     previo = _campos(Dres=1)                       # las reglas de verbos ya habian recortado Dres
     assert previo["recorte"] == {"motivo": "tipo_de_control", "Dres": 1}
-    m = res.aplicar(res.marcar(previo), _voto(), FUENTE)
+    m = res.aplicar(res.marcar(previo), _voto(revela="no"), FUENTE)
     assert m["Pres_propuesta"] == 1 and m["recorte"] == previo["recorte"]
     m = res.aplicar(res.marcar(previo), _voto(misma=True), FUENTE)
     assert m["recorte"] == {"motivo": "lectura_misma_funcion", "Pres": 1, "previo": previo["recorte"]}
@@ -133,7 +133,8 @@ def test_el_lote_lleva_peligro_control_fuente_y_valores_saneados():
     m = lote["mensaje"]
     assert m.count("<riesgo ") == 1 and m.count("</riesgo>") == 1 and m.count("<fuente>") == 1
     assert "La cuenta se bloquea" in m and FUENTE in m and 'P="3"' in m and 'Pres="1"' in m
-    assert lote["items"] == [{"id": "r01", "fila_id": "f1", "fuente": lote["items"][0]["fuente"]}] and FUENTE in lote["items"][0]["fuente"]
+    assert lote["items"] == [{"id": "r01", "fila_id": "f1", "fuente": lote["items"][0]["fuente"],
+                              "control": "La cuenta se bloquea tras 5 intentos fallidos", "apto": True}] and FUENTE in lote["items"][0]["fuente"]
 
 
 def test_verificar_lote_valida_la_respuesta_y_reintenta_una_vez_la_forma():
@@ -296,3 +297,88 @@ def test_un_bloqueo_que_la_fuente_dice_que_se_elude_queda_citado_y_no_baja_la_pr
     assert (leido["Pres_propuesta"], leido["control"]) == (3, "El sistema impide cargar un pedido repetido")
     assert leido["recorte"]["motivo"] == "lectura_eludible"
     assert res.aplicar(campos, {**voto, "eludible": False}, fuente)["Pres_propuesta"] == 1
+
+
+# ── todo control citado se lee, y la lectura manda sobre los verbos ────────
+
+REVISA = "La cuenta se bloquea tras 5 intentos fallidos"           # solo verbos preventivos: por verbos no baja la deteccion
+
+
+def _marcada(**kw):
+    return res.marcar(_campos(control=REVISA, **kw))
+
+
+def test_una_fila_con_control_citado_se_lee_aunque_no_baje_nada():
+    m = res.marcar(_campos(Pres=3))
+    assert res.pendiente(m) and m["recorte"] == {"motivo": "sin_segunda_lectura"} and mod.campos_ok(m) and res.marcar(m) == m
+    previo = _campos(Pres=3, Dres=1)                       # las reglas de verbos ya habian recortado: igual se lee
+    assert previo["recorte"]["motivo"] == "tipo_de_control"
+    assert res.marcar(previo)["recorte"] == {"motivo": "sin_segunda_lectura", "previo": previo["recorte"]}
+
+
+def test_el_control_circular_ya_resuelto_por_el_codigo_no_se_lee():
+    c = {**_campos(Pres=3), "recorte": {"motivo": "control_circular", "Pres": 1}}
+    assert res.marcar(c) == c
+
+
+def test_una_fila_ya_leida_no_vuelve_a_quedar_pendiente_por_no_bajar_nada():
+    m = res.aplicar(res.marcar(_campos(Pres=3)), _voto(revela="no"), FUENTE)
+    assert "recorte" not in m and res.marcar(m) == m and mod.campos_ok(m)
+
+
+def test_la_lectura_positiva_baja_la_deteccion_aunque_el_verbo_no_este_en_la_lista():
+    m = res.aplicar(_marcada(Pres=3), _voto(revela="si"), FUENTE)
+    assert (m["D_propuesta"], m["Dres_propuesta"], m["Pres_propuesta"]) == (3, 2, 3) and "recorte" not in m and mod.campos_ok(m)
+    assert ctl.deteccion_leida(m, REVISA) and not ctl.deteccion_leida(m, REVISA + " siempre")
+    assert ctl.residual_indebido(REVISA, {"P": 3, "D": 3, "Pres": 3, "Dres": 2}, True, False, True) == {}
+    assert ctl.residual_indebido(REVISA, {"P": 3, "D": 3, "Pres": 3, "Dres": 1}, True, False, True) == {"Dres": 2}
+    m = res.aplicar(_marcada(Pres=3, Dres=1), _voto(efecto="impide", revela="si"), FUENTE)      # recorte previo por verbos
+    assert m["Dres_propuesta"] == 2 and "recorte" not in m
+
+
+@pytest.mark.parametrize("voto", [_voto(revela="no"), _voto(misma=True), _voto(eludible=True), _voto(cita="la cuenta nunca se usa")])
+def test_sin_lectura_positiva_la_deteccion_no_baja(voto):
+    m = res.aplicar(_marcada(Pres=3), voto, FUENTE)
+    assert (m["D_propuesta"], m["Dres_propuesta"]) == (3, 3) and not ctl.deteccion_leida(m, REVISA)
+
+
+def test_lo_que_el_codigo_no_da_por_apto_no_baja_por_la_lectura():
+    m = res.aplicar(_marcada(Pres=3), _voto(), FUENTE, apto=False)
+    assert m["Dres_propuesta"] == 3 and not ctl.deteccion_leida(m, REVISA)
+
+
+def test_la_probabilidad_sigue_pidiendo_verbo_preventivo():
+    control = "La cuenta queda a la vista tras 5 intentos fallidos"
+    c = res.marcar(_campos(control=control))
+    assert c["Pres_propuesta"] == 3
+    m = res.aplicar(c, _voto(), FUENTE)
+    assert (m["Pres_propuesta"], m["Dres_propuesta"]) == (3, 2)
+
+
+def test_con_deteccion_inicial_2_la_lectura_positiva_sube_la_inicial():
+    m = res.aplicar(_marcada(Pres=3, D=2, Dres=2), _voto(), FUENTE)
+    assert (m["D_propuesta"], m["Dres_propuesta"]) == (3, 2) and mod.campos_ok(m)
+    assert m["coherencia"] == [{"c": "inicial_d_corregido", "D": 2, "Dres": 2}]
+
+
+def test_la_coherencia_no_arrastra_la_deteccion_residual_leida():
+    m = res.aplicar(_marcada(Pres=3, D=2, Dres=2), _voto(), FUENTE)
+    m["D_propuesta"] = 2                                   # la lectura de coherencia todavia tiene que corregir la inicial
+    fila = {**_fila(m), "estado": "propuesto"}
+    lote = coh.armar_lote([fila], _p())
+    voto = {"id": "r01", "inicial_descuenta": "D", "requisitos_ajenos": [], "fundamento": ""}
+    c = coh.aplicar([fila], lote, {"r01": voto}, _p())["campos"]["f1"]
+    assert (c["D_propuesta"], c["Dres_propuesta"]) == (3, 2)
+
+
+def test_un_aviso_de_control_circular_anula_la_lectura_positiva():
+    m = res.aplicar(_marcada(Pres=3), _voto(), FUENTE)
+    assert not ctl.deteccion_leida({**m, "consolidacion": [{"c": "circular"}]}, REVISA)
+
+
+def test_el_trabajo_lee_la_fila_que_no_baja_y_guarda_la_lectura(tmp_path):
+    m = _mundo(tmp_path, [{"filas": [_voto()]}], [_riesgo_con_control(control=REVISA, Pres=3)])
+    final, _t, filas = _correr(m)
+    c = filas[0]["campos"]
+    assert final == "listo" and m.prov.llamadas == 2 and (c["Dres_propuesta"], c["lectura"]["detecta"]) == (2, True)
+    assert ca.calcular(filas[0], _p())["indebido"] == {}

@@ -38,7 +38,7 @@ from . import redactor_urs_fuentes as _fu
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
 CAMPOS_TEXTO = frozenset(("peligro", "control", "mitigacion", "fundamento", "motivo"))
 CAMPOS_NO_TEXTO = frozenset(("origen_peligro", "contradiccion", "urs", "S", "P", "D", "Pres", "Dres", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
-                             "respaldo_residual", "gap", "fc", "marcador", "recorte", "redactado", "coherencia", "fundamento_previo"))
+                             "respaldo_residual", "gap", "fc", "marcador", "recorte", "redactado", "coherencia", "fundamento_previo", "lectura"))
 CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", "ref"))
 
 URS_MAX = 3
@@ -109,7 +109,8 @@ def _correcto(item: dict, clave: str, paquete: dict):
         if residual > inicial:
             return inicial                                              # nunca mayor que el inicial
         requisitos = ctl.textos_de_urs(alm.campos_vigentes_de(item).get("urs"), paquete)
-        return ctl.recorte(item.get("texto"), _vig(item, "control"), v, citado, mitigacion, requisitos)[0].get(clave, _NADA)
+        leida = ctl.deteccion_leida(item.get("campos"), _vig(item, "control"))
+        return ctl.recorte(item.get("texto"), _vig(item, "control"), v, citado, mitigacion, requisitos, leida)[0].get(clave, _NADA)
     if clave == "control":
         return "" if _vig(item, "control") and not _citado(item, paquete) else _NADA
     if clave == "mitigacion":
@@ -314,7 +315,8 @@ def _indebido(ctx, item, f: dict, v: dict) -> tuple:
             elegidos = _valores(item)
             vistos.update({k: min(v[k], elegidos[k]) for k in ("Pres", "Dres") if _int(elegidos[k])})
     peligro = item.get("texto") if item is not None else _txt(f.get("peligro"))
-    indebido, motivo = ctl.recorte(peligro, escrito, vistos, citado, con_mitigacion, ctl.textos_de_urs(_urs_de_fila(f), _paquete(ctx)))
+    indebido, motivo = ctl.recorte(peligro, escrito, vistos, citado, con_mitigacion, ctl.textos_de_urs(_urs_de_fila(f), _paquete(ctx)),
+                                   item is not None and ctl.deteccion_leida(item.get("campos"), escrito))
     if motivo == "control_circular":
         return motivo, indebido
     return "residual_no_corresponde_al_control" if citado or con_mitigacion else "residual_sin_control", indebido

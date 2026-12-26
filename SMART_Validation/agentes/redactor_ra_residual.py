@@ -4,6 +4,10 @@ Falla cerrada por construccion: al guardar la propuesta, todo residual que baja 
 (`recorte.motivo = "sin_segunda_lectura"`, con el valor propuesto). Solo una lectura que lo sostenga (el control, segun su fuente, impide o
 detecta ESTE modo de falla, no es la funcion que falla, la fuente no dice que se pueda eludir, y trae una cita textual que esta en la fuente)
 vuelve a bajarlo. Ademas cada dimension pide su «si» propio: impide ESTA falla (probabilidad) y la revela (deteccion). Un corte, el tope o una respuesta invalida dejan la marca. Lo que la persona elige despues en pantalla no pasa por aca.
+
+Se lee toda fila con control citado, baje o no (salvo la que el codigo ya dio por circular). La respuesta queda en `campos["lectura"]`, atada
+al texto del control. Si dice que el control revela la falla (con cita verificada, sin ser la misma funcion ni eludible), la deteccion residual
+es 2 aunque el verbo del control no este en la lista, y una inicial de 2 pasa a 3.
 Funciones puras salvo `verificar_lote` (una llamada, un reintento por forma invalida). Nada de este modulo registra ni copia texto en un error.
 """
 import json
@@ -50,8 +54,14 @@ def pendiente(campos: dict) -> bool:
     return isinstance(r, dict) and r.get("motivo") == PENDIENTE
 
 
+def _circular(recorte) -> bool:
+    r = recorte if isinstance(recorte, dict) else {}
+    return "control_circular" in (r.get("motivo"), (r.get("previo") or {}).get("motivo"))
+
+
 def marcar(campos: dict) -> dict:
-    """Los `campos` de un riesgo con todo residual que baja por su control vuelto al inicial y lo propuesto anotado. Idempotente; si una
+    """Los `campos` de un riesgo con todo residual que baja por su control vuelto al inicial y lo propuesto anotado. Toda fila con control
+    queda pendiente de lectura aunque no baje nada, salvo la circular o la que ya se leyo con ese control. Idempotente; si una
     fusion trajo un inicial mas alto, lo que queda por debajo vuelve a anotarse (nunca se pierde el valor mas alto propuesto)."""
     if not (campos.get("control") or pendiente(campos)):
         return campos
@@ -66,10 +76,52 @@ def marcar(campos: dict) -> dict:
             marca[residual] = max(candidatos)
             nuevos[residual + "_propuesta"] = tope
     if not any(r in marca for r, _i, _e in _DIMENSIONES):
-        return campos
+        if not campos.get("control") or _circular(anterior) or (campos.get("lectura") or {}).get("control") == ctl.huella_control(campos["control"]):
+            return campos
     if not pendiente(campos) and isinstance(anterior, dict):
         marca["previo"] = anterior            # lo que ya habian recortado las reglas: se conserva
     nuevos["recorte"] = {**marca, "motivo": PENDIENTE}
+    return nuevos
+
+
+def _cita_verificada(voto: dict, fuente: str) -> bool:
+    cita = af.norm(voto.get("cita"))
+    return len(cita) >= CITA_MIN and cita in af.norm(fuente)
+
+
+def anotar_lectura(campos: dict, voto, fuente: str, control: str, apto: bool = True) -> dict:
+    """Los `campos` con la respuesta de la lectura de ese control (valores cerrados, sin texto) y, si sostiene que lo revela, la deteccion
+    residual en 2. `apto`: el control esta citado y el codigo no lo da por circular."""
+    if not isinstance(voto, dict) or not control:
+        return campos
+    opera = (apto and _cita_verificada(voto, fuente) and voto.get("misma_funcion") is False and voto.get("eludible") is False)
+    nuevos = {**campos, "lectura": {"control": ctl.huella_control(control), "impide_esta_falla": str(voto.get("impide_esta_falla")),
+                                    "revela_esta_falla": str(voto.get("revela_esta_falla")), "misma_funcion": voto.get("misma_funcion") is True,
+                                    "impide": opera and voto.get("impide_esta_falla") == "si",
+                                    "detecta": opera and voto.get("revela_esta_falla") == "si"}}
+    return _bajar_por_lectura(nuevos) if nuevos["lectura"]["detecta"] else nuevos
+
+
+def _bajar_por_lectura(campos: dict) -> dict:
+    inicial, residual = campos["D_propuesta"], campos["Dres_propuesta"]
+    if inicial < 2 or (inicial == 2 and residual < 2):      # ya baja por deteccion automatica
+        return campos
+    nuevos = dict(campos)
+    if residual >= 2:
+        nuevos["Dres_propuesta"] = 2
+    if inicial == 2:        # el inicial no descontaba nada que la lectura no vea ahora como control: sin el, no se detecta
+        nuevos["D_propuesta"] = 3
+        nuevos["coherencia"] = (nuevos.get("coherencia") or []) + [{"c": "inicial_d_corregido", "D": inicial, "Dres": residual}]
+    recorte = nuevos.pop("recorte", None)
+    if recorte:             # la deteccion ya no esta recortada
+        previo = {k: v for k, v in (recorte.get("previo") or {}).items() if k != "Dres"}
+        resto = {k: v for k, v in recorte.items() if k not in ("Dres", "previo")}
+        if not any(r in previo for r, _i, _e in _DIMENSIONES):
+            previo = None
+        if any(r in resto for r, _i, _e in _DIMENSIONES):
+            nuevos["recorte"] = {**resto, **({"previo": previo} if previo else {})}
+        elif previo:
+            nuevos["recorte"] = previo
     return nuevos
 
 
@@ -77,8 +129,7 @@ def _motivo(voto, efecto: str, fuente: str):
     """None si la lectura sostiene la baja de esa dimension; si no, el motivo en codigo."""
     if not isinstance(voto, dict):
         return PENDIENTE
-    cita = af.norm(voto.get("cita"))
-    if len(cita) < CITA_MIN or cita not in af.norm(fuente):
+    if not _cita_verificada(voto, fuente):
         return "lectura_sin_cita"
     if voto.get("misma_funcion") is not False:
         return "lectura_misma_funcion"
@@ -87,7 +138,7 @@ def _motivo(voto, efecto: str, fuente: str):
     return None if voto.get("efecto") in (efecto, "impide_y_detecta") else "lectura_no_cubre"
 
 
-def aplicar(campos: dict, voto, fuente: str) -> dict:
+def aplicar(campos: dict, voto, fuente: str, control: str | None = None, apto: bool = True) -> dict:
     """Los `campos` pendientes despues de la lectura: lo sostenido vuelve a lo propuesto; lo demas queda en el inicial con su motivo."""
     if not pendiente(campos):
         return campos
@@ -109,7 +160,7 @@ def aplicar(campos: dict, voto, fuente: str) -> dict:
         nuevos["recorte"] = {"motivo": motivo, **caidas, **({"previo": previo} if previo else {})}
     elif previo:
         nuevos["recorte"] = previo
-    return nuevos
+    return anotar_lectura(nuevos, voto, fuente, campos.get("control") if control is None else control, apto)
 
 
 # ── el lote ──────────────────────────────────────────────────────────────
@@ -124,13 +175,14 @@ def fuente_de(fila: dict, paquete: dict) -> str:
 
 
 def armar_lote(filas: list, paquete: dict) -> dict:
-    """{"items": [{"id", "fila_id", "fuente"}], "mensaje"}. `filas`: riesgos pendientes de lectura."""
+    """{"items": [{"id", "fila_id", "fuente", "control", "apto"}], "mensaje"}. `filas`: riesgos pendientes de lectura."""
     items, partes = [], ["<lote>"]
     for n, f in enumerate(filas, 1):
         ident, c, fuente = f"r{n:02d}", f["campos"], fuente_de(f, paquete)
-        items.append({"id": ident, "fila_id": f["id"], "fuente": fuente})
         propuesto = {r: c["recorte"].get(r, c[r + "_propuesta"]) for r, _i, _e in _DIMENSIONES}
         control = ((f.get("confirmado") or {}).get("campos") or {}).get("control") or c["control"]
+        apto = ctl.control_citado(f, paquete) and not ctl.es_circular(f["texto"], control, ctl.textos_de_urs(c.get("urs"), paquete))
+        items.append({"id": ident, "fila_id": f["id"], "fuente": fuente, "control": control, "apto": apto})
         partes.append(f'<riesgo id="{ident}">\n<peligro>{_san(f["texto"])}</peligro>\n<control>{_san(control)}</control>\n'
                       f'<fuente>{fuente}</fuente>\n<valores P="{int(c["P_propuesta"])}" D="{int(c["D_propuesta"])}" '
                       f'Pres="{int(propuesto["Pres"])}" Dres="{int(propuesto["Dres"])}"/>\n</riesgo>')

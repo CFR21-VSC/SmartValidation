@@ -46,7 +46,7 @@ _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _FUSIONADO = {"clase": "_fusionado"}      # marca que deja `vincular` para que `repetidos` cuente lo unido a la fila de otra tanda
 _CLAVES_CAMPOS_RIESGO = frozenset(("urs", "control", "mitigacion", "S_propuesta", "P_propuesta", "D_propuesta", "Pres_propuesta", "Dres_propuesta",
                                    "respaldo_residual", "fundamento", "gap", "fc"))
-_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion", "redactado", "coherencia", "fundamento_previo"))        # un RA guardado antes no las trae
+_CLAVES_OPCIONALES = frozenset(("recorte", "origen_peligro", "contradiccion", "consolidacion", "redactado", "coherencia", "fundamento_previo", "lectura"))        # un RA guardado antes no las trae
 _CLAVES_CAMPOS_EXCLUSION = frozenset(("urs", "marcador"))
 _RE_ID_HLRA = re.compile(r"\b(?:FC|GAP)-\d{1,4}\b|\bPA-\d{3}\b", re.IGNORECASE)   # ids de funciones, brechas y puntos abiertos en un texto
 # Explicacion generica (nunca el texto descartado) de por que se descarto lo anterior: viaja en el mensaje de una repesca.
@@ -772,6 +772,8 @@ def campos_ok(c) -> bool:
     if (not isinstance(coherencia, list) or not all(isinstance(a, dict) and a.get("c") in ctl.AVISOS_COHERENCIA and set(a) <= {"c", "D", "Dres", "urs"}
                                                     for a in coherencia)
             or not all(isinstance(c.get(k, ""), str) for k in ("redactado", "fundamento_previo"))):
+        return False
+    if not isinstance(c.get("lectura", {}), dict) or not all(isinstance(v, (str, bool)) for v in c.get("lectura", {}).values()):
         return False
     if set(c) - {"consolidacion"} == _CLAVES_CAMPOS_EXCLUSION:
         return isinstance(c["marcador"], bool)

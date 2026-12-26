@@ -103,10 +103,23 @@ def tipos_de_control(texto) -> tuple:
             bool(_RE_AUTOMATICO.search(_RE_LO_HACE_UNA_PERSONA.sub(" ", t))))
 
 
-def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: bool) -> dict:
+def huella_control(control) -> str:
+    return hashlib.sha256(af.norm(control).encode("utf-8")).hexdigest()[:16]
+
+
+def deteccion_leida(campos, control) -> bool:
+    """La segunda lectura sostuvo que ESTE control (el mismo texto) revela la falla: alcanza para que la deteccion residual baje a 2 aunque
+    su verbo no este en la lista. Si despues la consolidacion lo senalo como circular, ya no vale."""
+    lectura = (campos or {}).get("lectura")
+    return (isinstance(lectura, dict) and lectura.get("detecta") is True and lectura.get("control") == huella_control(control)
+            and not any(a.get("c") == "circular" for a in campos.get("consolidacion") or []))
+
+
+def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: bool, leida: bool = False) -> dict:
     """{"Pres"|"Dres": valor al que tiene que volver} de las bajas que nada permite. `valores`: P, D, Pres y Dres. Sin control citado ni
     mitigacion aceptada no baja nada; con mitigacion aceptada pueden bajar las dos; con solo el control, P pide un verbo preventivo y D uno
-    detectivo. D residual 1 (bajando) pide ademas un control citado con deteccion automatica."""
+    detectivo o una segunda lectura positiva (`leida`, ver `deteccion_leida`). D residual 1 (bajando) pide ademas un control citado con
+    deteccion automatica."""
     entero = {k: v for k, v in valores.items() if isinstance(v, int) and not isinstance(v, bool)}
     baja = {r: entero[i] for i, r in (("P", "Pres"), ("D", "Dres")) if i in entero and r in entero and entero[r] < entero[i]}
     if not citado and not mitigacion:
@@ -119,7 +132,7 @@ def residual_indebido(control: str, valores: dict, citado: bool, mitigacion: boo
         elif _alcance_preventivo(_RE_NEGADO.sub(" ", af.norm(control))) == 1 and entero["P"] - entero["Pres"] > 1:
             out["Pres"] = entero["P"] - 1
     if "Dres" in baja:
-        if not (detectivo or mitigacion or automatico):
+        if not (detectivo or mitigacion or automatico or (leida and citado)):
             out["Dres"] = baja["Dres"]
         elif entero["Dres"] == 1 and not automatico:
             out["Dres"] = 2
@@ -206,14 +219,14 @@ def textos_de_urs(ids, paquete: dict) -> list:
     return [str(por_id[i].get("texto") or "") for i in ids or [] if isinstance(i, str) and i in por_id]
 
 
-def recorte(peligro, control: str, valores: dict, citado: bool, mitigacion: bool, requisitos=()) -> tuple:
+def recorte(peligro, control: str, valores: dict, citado: bool, mitigacion: bool, requisitos=(), leida: bool = False) -> tuple:
     """({"Pres"|"Dres": valor al que tiene que volver}, motivo): «sin_control», «control_circular», «tipo_de_control» o "" si no hay nada."""
     todas = residual_indebido("", valores, False, False)          # todas las bajas
     if not citado and not mitigacion:
         return todas, "sin_control" if todas else ""
     if todas and not mitigacion and es_circular(peligro, control, requisitos):
         return todas, "control_circular"
-    out = residual_indebido(control, valores, citado, mitigacion)
+    out = residual_indebido(control, valores, citado, mitigacion, leida)
     return out, "tipo_de_control" if out else ""
 
 

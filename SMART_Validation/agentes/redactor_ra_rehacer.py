@@ -120,5 +120,6 @@ def aplicar_control(fila: dict, aviso: dict, voto, fuente: str, paquete: dict) -
             nuevos["recorte"] = recorte
         else:
             nuevos.pop("recorte")
+    nuevos = res.anotar_lectura(nuevos, voto, fuente, texto)       # si lo revela, la deteccion baja aunque su verbo no este en la lista
     nuevo = {"c": "control_sumado", "fuente": aviso["fuente"], "cita": cita}
     return _reemplazar_aviso(nuevos, aviso, nuevo), origenes, "sumado"
