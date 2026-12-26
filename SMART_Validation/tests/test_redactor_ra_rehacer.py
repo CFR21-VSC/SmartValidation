@@ -10,7 +10,7 @@ import pytest
 from agentes import redactor_base_almacen as alm, redactor_perfil_ra as pra, redactor_ra_consolidar as cons, redactor_ra_modelo as mod
 from agentes import redactor_ra_control as ctl, redactor_ra_rehacer as rh, redactor_ra_residual as res, redactor_ra_tandas as ta, redactor_urs_fuentes as fu
 from test_redactor_base_trabajo import Mundo
-from test_redactor_ra_consolidar import TEXTO_A, _completar_solo, _fila, _p, _por_fila, _resp
+from test_redactor_ra_consolidar import TEXTO_A, _fila, _p, _resp
 from test_redactor_ra_modelo import riesgo, salida
 
 MOTIVO = "No tiene un modo de falla funcional propio"
@@ -26,8 +26,8 @@ def _senal(urs="URS-002", motivo="funcion_central"):
     return _resp(exclusiones_a_revisar=[{"urs": urs, "motivo": motivo}])
 
 
-def _omitido(*citas):
-    return _resp(controles_por_fila=[_por_fila("r01", *[("@FRS-001", c) for c in citas or (CITA,)])])
+def _omitido(cita=CITA):
+    return _resp(controles_omitidos=[{"fila": "r01", "origen": "@FRS-001", "cita": cita}])
 
 
 def _voto(efecto="impide", eludible=False, cita=CITA, misma=False, impide="si", revela="si"):
@@ -47,14 +47,13 @@ def _mundo(tmp_path, guion, *, tandas=None, p=None, techo=20.0, antes=None):
         if antes is not None and m.prov.llamadas == len(tandas):
             antes(m)
         for x in m.prov._guion if m.prov.llamadas else []:
-            if isinstance(x, dict) and x.get("controles_por_fila"):
+            if isinstance(x, dict) and x.get("controles_omitidos"):
                 (lote,) = cons.partes(alm.filas_de(m.db, m.tid), p)
-                for o in [c for f in x["controles_por_fila"] for c in f["candidatos"]]:
+                for o in x["controles_omitidos"]:
                     if o["origen"].startswith("@"):
                         o["origen"] = next(c for c, f in lote["fuentes"].items() if f["ref"] == o["origen"][1:])
         return pedir(**kw)
     m.prov.pedir = resolver
-    _completar_solo(m.prov)
     m.crear(tipo="RA", plan=ta.particionar(p)[:len(tandas)], techo=techo)
     m.db.execute("UPDATE redactor_trabajos SET huella_fuentes = ? WHERE id = ?", (fu.huella_paquete(p), m.tid))
     return m
@@ -195,39 +194,6 @@ def test_el_control_ignorado_se_escribe_y_baja_la_probabilidad(tmp_path):
     assert "K1" in claves
     _reencolar(m)
     assert _correr(m) == "listo" and m.prov.llamadas == 3
-
-
-def test_dos_candidatos_de_la_misma_fila_se_leen_en_el_mismo_lote_y_se_juzga_cada_uno(tmp_path):
-    dos = {"filas": [_voto()["filas"][0], {**_voto("ninguno")["filas"][0], "id": "r02"}]}
-    m = _mundo(tmp_path, [_omitido(CITA, "anulacion de un resultado exige"), dos], tandas=[salida([riesgo(urs=["URS-001"])])])
-    assert _correr(m) == "listo" and m.prov.llamadas == 3
-    (f,) = _filas(m, "riesgo")
-    assert f["campos"]["control"] == CITA and [a["c"] for a in f["campos"]["consolidacion"]] == ["control_sumado"]
-    assert [c["control"] for c in f["campos"]["control_considerado"]] == ["anulacion de un resultado exige"]
-    assert [x["r"] for x in _entrada(m)["controles"]] == ["sumado", "sin_efecto"] and mod.campos_ok(f["campos"])
-
-
-def test_los_candidatos_que_no_entran_en_el_maximo_quedan_avisados(tmp_path, monkeypatch):
-    from agentes import config, lector_lecturas
-    monkeypatch.setattr(config, "RA_RESIDUAL_LOTE", 1)
-    original = lector_lecturas.techo_usd
-    llamadas = []
-
-    def techo(agente, *a):
-        if agente != res.AGENTE:
-            return original(agente, *a)
-        llamadas.append(agente)
-        return original(agente, *a) if len(llamadas) <= 2 else 99.0       # la reserva y el control del primer lote
-    monkeypatch.setattr(lector_lecturas, "techo_usd", techo)
-    m = _mundo(tmp_path, [_omitido(CITA, "anulacion de un resultado exige"), _voto()], tandas=[salida([riesgo(urs=["URS-001"])])])
-    assert _correr(m) == "listo" and m.prov.llamadas == 3
-    (f,) = _filas(m, "riesgo")
-    assert [a["c"] for a in f["campos"]["consolidacion"]] == ["control_sumado", "control_no_aprovechado"]
-
-
-def test_hay_lugar_para_tres_lotes_de_controles_propuestos():
-    from agentes import config
-    assert config.RA_REHACER_LOTES == 3 and config.MAX_TOKENS_SALIDA[cons.AGENTE] >= 16000
 
 
 def test_si_la_lectura_dice_ninguno_la_fila_no_cambia_y_el_aviso_se_retira(tmp_path):

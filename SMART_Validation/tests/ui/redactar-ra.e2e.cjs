@@ -31,9 +31,7 @@ const MOTIVO = 'La conservacion del registro no tiene un modo de falla funcional
 const FUND = 'Afecta la confiabilidad del registro de la muestra en el laboratorio';
 const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', origenes: [], mitigacion: '', S, P, D, Pres: P, Dres: D, respaldo_residual: 'ninguno', fundamento: FUND, gap: '', fc: '', origen_peligro: [{ tipo: 'urs', ref: urs[0] }], contradiccion: false, ...(extra || {}) });
 // La última respuesta de cada guion es la lectura del documento entero (consolidación).
-// Contesta por cada fila sin control (en estos escenarios, todas); `propuestos`: {fila: candidatos}.
-const sinNada = (n, propuestos) => ({ duplicados: [], exclusiones_a_revisar: [], contradicciones: [], circulares: [],
-  controles_por_fila: Array.from({ length: n }, (_, i) => { const fila = 'r' + String(i + 1).padStart(2, '0'); return { fila, candidatos: (propuestos || {})[fila] || [] }; }) });
+const SIN_NADA = { duplicados: [], exclusiones_a_revisar: [], controles_omitidos: [], contradicciones: [], circulares: [] };
 // Una salida por tanda del escenario: T01 (URS-001 y URS-002), T02 (URS-003), T03 (URS-NF-001, exclusión), T04 (URS-NF-002).
 // La última de cada guion es la coherencia fila por fila: sin nada que corregir salvo en PF.
 const coherencia = (n, cambios) => ({ filas: Array.from({ length: n }, (_, i) => ({ id: 'r' + String(i + 1).padStart(2, '0'), inicial_descuenta: 'ninguno', deteccion_inicial: 'evidente', requisitos_ajenos: [], fundamento: '', ...((cambios || {})[i] || {}) })) });
@@ -44,23 +42,23 @@ const GUION = [
   { riesgos: [riesgo(['URS-003'], PEL3, 2, 2, 2)], exclusiones: [] },                                                // alarmas de temperatura: piso 4, el modelo propone 2
   { riesgos: [], exclusiones: [{ urs: ['URS-NF-001'], motivo: MOTIVO }] },                                            // exclusión con motivo
   { riesgos: [riesgo(['URS-NF-002'], PEL4, 3, 2, 2, { control: CONTROL_SIN_FUENTE })], exclusiones: [] },           // control que ninguna fuente describe
-  sinNada(4), coherencia(4)];
+  SIN_NADA, coherencia(4)];
 // PD: cinco riesgos de nivel medio, sin exclusión ni mitigación: la matriz queda plana (hallazgo sin corrección propuesta).
 const GUION_D = [
   { riesgos: [riesgo(['URS-001'], PEL1, 3, 2, 2), riesgo(['URS-002'], PEL2, 2, 3, 3)], exclusiones: [] },
   { riesgos: [riesgo(['URS-003'], 'Una cuenta queda sin bloquear tras varios intentos fallidos y permite el acceso indebido', 4, 2, 2)], exclusiones: [] },
   { riesgos: [riesgo(['URS-NF-001'], 'El registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 3, 3, 2)], exclusiones: [] },
   { riesgos: [riesgo(['URS-NF-002'], 'Una consulta tarda demasiado y el analista trabaja con datos desactualizados', 2, 2, 3)], exclusiones: [] },
-  sinNada(5), coherencia(5)];
+  SIN_NADA, coherencia(5)];
 // PE: el pedido dirigido y la lectura de coherencia fallan (dos avisos al guardar, cada uno con su salida).
-const GUION_E = [...GUION.slice(0, -2), { ...sinNada(4), exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] }, { _error: 'limite' }, { _error: 'limite' }];
+const GUION_E = [...GUION.slice(0, -2), { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] }, { _error: 'limite' }, { _error: 'limite' }];
 const PEL_INFRA = 'La caida del servicio en la nube del proveedor deja sin acceso a las consultas';
 const CITA_FRS = 'registra cada muestra con su código único';
 // En PF una detección inicial 2 se sostiene solo si el fundamento dice cómo se nota; la alarma queda sin decirlo (caso D: el código la sube a 3).
 const conSustento = (t) => ({ ...t, riesgos: t.riesgos.map((r) => ({ ...r, fundamento: FUND + ' y la falla se nota al usarlo' })) });
 const GUION_F = [conSustento(GUION[0]), GUION[1], GUION[2], conSustento({ riesgos: [...GUION[3].riesgos, riesgo(['URS-NF-002'], PEL_INFRA, 3, 2, 2)], exclusiones: [] }),
-  { ...sinNada(4, { r02: ['c01', 'c05'].map((origen) => ({ origen, cita: CITA_FRS })) }),   // solo cuenta la fuente que la trae
-    exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }] },
+  { ...SIN_NADA, exclusiones_a_revisar: [{ urs: 'URS-NF-001', motivo: 'funcion_central' }],
+    controles_omitidos: Array.from({ length: 12 }, (_, i) => ({ fila: 'r02', origen: 'c' + String(i + 1).padStart(2, '0'), cita: CITA_FRS })) },   // solo cuenta la fuente que la trae
   conSustento({ riesgos: [riesgo(['URS-NF-001'], 'Un registro de auditoria se purga antes del plazo y no se puede reconstruir el historial', 4, 2, 2)], exclusiones: [] }),
   { filas: [{ id: 'r01', efecto: 'detecta', misma_funcion: false, eludible: false, cita: CITA_FRS, impide_esta_falla: 'no_aplica', revela_esta_falla: 'si' }] }, coherencia(5, { 0: { inicial_descuenta: 'D', fundamento: FUND_NUEVO } })];
 const CONF_D = { 'codigo repetido': { S: 3, P: 2, D: 2, Pres: 2, Dres: 2 }, 'sin motivo y nadie avisa': { S: 2, P: 3, D: 3, Pres: 3, Dres: 3 },
