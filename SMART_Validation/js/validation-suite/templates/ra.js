@@ -446,6 +446,10 @@
             const lineaResidual = (entero(f.Pres) && entero(f.Dres))
                 ? { text: 'P res. ' + parseInt(f.Pres, 10) + ' \u00b7 D res. ' + parseInt(f.Dres, 10), fontSize: T.tamano.micro, alignment: 'center', color: C.text }
                 : null;
+            // Prioridad GAMP 5 (RA nuevos, la calcula el servidor): renglon micro bajo RI y bajo RR; sin ella, la celda es la de siempre.
+            const lineaPrioridad = (v) => (v === 'alta' || v === 'media' || v === 'baja')
+                ? { text: 'Prio.\n' + v.charAt(0).toUpperCase() + v.slice(1), fontSize: T.tamano.micro, alignment: 'center', color: C.text }
+                : null;
             const mitigacion = (typeof f.mitigacion === 'string') ? f.mitigacion.trim() : '';
             const celdaControl = tb.vsTd(f.control || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 });
             const celdaControlFinal = !mitigacion ? celdaControl : {
@@ -479,7 +483,8 @@
                 {
                     stack: [
                         { text: RI != null ? String(RI) : '—', bold: true, fontSize: T.tamano.sub, alignment: 'center' },
-                        nRI ? { text: nRI.nivel, fontSize: T.tamano.micro, bold: true, color: nRI.color, alignment: 'center' } : null
+                        nRI ? { text: nRI.nivel, fontSize: T.tamano.micro, bold: true, color: nRI.color, alignment: 'center' } : null,
+                        lineaPrioridad(f.prioridad)
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [2, 4, 2, 4]
@@ -489,7 +494,8 @@
                     stack: [
                         { text: RR != null ? String(RR) : '—', bold: true, fontSize: T.tamano.sub, alignment: 'center' },
                         nRR ? { text: nRR.nivel, fontSize: T.tamano.micro, bold: true, color: nRR.color, alignment: 'center' } : null,
-                        lineaResidual
+                        lineaResidual,
+                        lineaPrioridad(f.prioridadResidual)
                     ].filter(Boolean),
                     fillColor: bg,
                     margin: [2, 4, 2, 4]

@@ -1,7 +1,7 @@
 """Redactor del RA, T7: lo calculable lo calcula el codigo. Nivel inicial y residual con la unica funcion de escala del motor
 (`riesgo.clasificar_riesgo`, escala v2); el residual solo baja con un control existente citado o con una mitigacion que la persona acepto
 (una mitigacion propuesta y no aceptada no baja nada). Funciones puras; ninguna lanza ni copia texto."""
-from . import redactor_base_autoverificar as ab, redactor_frs_urs as fu_urs, redactor_ra_control as ctl, redactor_ra_pisos as pisos
+from . import redactor_base_autoverificar as ab, redactor_frs_urs as fu_urs, redactor_ra_control as ctl, redactor_ra_pisos as pisos, redactor_ra_prioridad as prio
 
 _CLAVES = ("S", "P", "D", "Pres", "Dres")
 _S_POR_CRITICIDAD = {"CRITICO": 4, "ALTO": 3, "MEDIO": 2}
@@ -58,7 +58,7 @@ def residual_efectivo(item: dict, paquete: dict) -> tuple:
 
 
 def calcular(item: dict, paquete: dict) -> dict:
-    """{"RI","nivel","RR","nivel_residual","Pres","Dres","respaldo"}. RI = S x P x D y RR = S x Pres x Dres; ambos niveles salen de
+    """{"RI","nivel","RR","nivel_residual","Pres","Dres","respaldo","prioridad","prioridad_residual"} (la prioridad GAMP 5, aparte del RR). RI = S x P x D y RR = S x Pres x Dres; ambos niveles salen de
     `clasificar_riesgo(..., "v2")`. Con un valor ilegible los niveles y los indices quedan en None."""
     v = valores(item)
     respaldo = _respaldo(item, paquete)
@@ -72,7 +72,8 @@ def calcular(item: dict, paquete: dict) -> dict:
                                ctl.textos_de_urs(((item or {}).get("campos") or {}).get("urs"), paquete),
                                ctl.deteccion_leida((item or {}).get("campos"), _vigente(item, "control")))[0]
     return {"indebido": indebido, "RI": inicial["indice"], "nivel": inicial["nivel"], "RR": residual["indice"], "nivel_residual": residual["nivel"],
-            "Pres": Pres, "Dres": Dres, "respaldo": respaldo}
+            "Pres": Pres, "Dres": Dres, "respaldo": respaldo,
+            "prioridad": prio.prioridad(v["S"], v["P"], v["D"]), "prioridad_residual": prio.prioridad(v["S"], Pres, Dres)}
 
 
 def S_sugerida(item: dict, paquete: dict):

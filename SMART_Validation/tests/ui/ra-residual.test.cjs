@@ -60,6 +60,14 @@ t('el origen del peligro se muestra bajo el peligro; sin él la celda es la de s
   assert.ok(!sin.includes('Origen:'));
 });
 
+t('la prioridad GAMP sale bajo RI y RR; sin ella las celdas son las de siempre', () => {
+  const sin = JSON.stringify(cuerpo(doc([base()])));
+  assert.ok(!sin.includes('Prio.'));
+  assert.strictEqual(JSON.stringify(cuerpo(doc([Object.assign(base(), { prioridad: 'rara' })]))), sin);
+  const s = JSON.stringify(cuerpo(doc([Object.assign(base(), { prioridad: 'alta', prioridadResidual: 'media' })])));
+  assert.ok(s.includes('Prio.\\nAlta') && s.includes('Prio.\\nMedia'), s);
+});
+
 t('validador avisa RR distinto de S×Pres×Dres', () => {
   const v = VS.validators.RA(doc([Object.assign(base(), { Pres: 1, Dres: 2, RR: 12 })]));
   assert.strictEqual(v.valid, true);

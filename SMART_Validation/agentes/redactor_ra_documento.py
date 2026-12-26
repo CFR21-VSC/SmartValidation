@@ -145,6 +145,9 @@ def _fila(item: dict, ident: str, paquete: dict, urs: dict) -> dict:
     v, c = ca.valores(item), ca.calcular(item, paquete)
     fila = {"id": ident, "urs": SEPARADOR_URS.join(fdoc._ordenar_urs(item["campos"]["urs"], urs)), "peligro": item["texto"].strip(),
             "S": v["S"], "P": v["P"], "D": v["D"], "control": _control(item, paquete), "RR": c["RR"], "Pres": c["Pres"], "Dres": c["Dres"]}
+    for clave, valor in (("prioridad", c["prioridad"]), ("prioridadResidual", c["prioridad_residual"])):
+        if valor:
+            fila[clave] = valor
     if ca.mitigacion_aceptada(item):
         fila["mitigacion"] = ca._vigente(item, "mitigacion")
     origen = columna_origen(item["campos"].get("origen_peligro"), paquete)

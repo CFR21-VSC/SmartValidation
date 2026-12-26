@@ -642,14 +642,24 @@ export function bloqueConsolidacion(c, filas, coherencia) {
   return { titulo: 'Consolidación', resumen, coherencia: linea, atencion: !hecha || mal, listas };
 }
 const NIVELES = Object.freeze({ BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto' });
-// Lo que calculó el servidor (la pantalla no calcula nada): {ri, nivel, rr, nivelResidual, Pres, Dres, respaldo}, o null si no hay.
+const PRIORIDADES = Object.freeze({ alta: 'Alta', media: 'Media', baja: 'Baja' });
+// Lo que calculó el servidor (la pantalla no calcula nada): {ri, nivel, rr, nivelResidual, Pres, Dres, respaldo, prioridad…}, o null si no hay.
 export function calculoDeFila(fila) {
   const c = fila && fila.calculado && typeof fila.calculado === 'object' ? fila.calculado : null;
   if (!c) return null;
   const n = (v) => (esEntero(v) ? v : null);
   const nivel = (v) => (typeof v === 'string' && Object.hasOwn(NIVELES, v) ? NIVELES[v] : null);
-  return { ri: n(c.RI), nivel: nivel(c.nivel), rr: n(c.RR), nivelResidual: nivel(c.nivel_residual), Pres: n(c.Pres), Dres: n(c.Dres), piso: pisoDeFila(fila),
+  const prio = (v) => (typeof v === 'string' && Object.hasOwn(PRIORIDADES, v) ? PRIORIDADES[v] : null);
+  return { prioridad: prio(c.prioridad), prioridadResidual: prio(c.prioridad_residual), ri: n(c.RI), nivel: nivel(c.nivel), rr: n(c.RR), nivelResidual: nivel(c.nivel_residual), Pres: n(c.Pres), Dres: n(c.Dres), piso: pisoDeFila(fila),
     respaldo: typeof c.respaldo === 'string' && /^[a-z_]{1,30}$/.test(c.respaldo) ? c.respaldo : null };
+}
+
+// «Prioridad inicial: Alta · residual: Media» (GAMP 5, calculada por el servidor); vacío si no hay ninguna.
+export function textoPrioridad(calc) {
+  const p = [];
+  if (calc && calc.prioridad) p.push('inicial: ' + calc.prioridad);
+  if (calc && calc.prioridadResidual) p.push('residual: ' + calc.prioridadResidual);
+  return p.length ? 'Prioridad ' + p.join(' · ') : '';
 }
 
 // [[rótulo, índice, nivel]] de lo que se muestra: el inicial no cuenta controles y el residual con los que ya existen.

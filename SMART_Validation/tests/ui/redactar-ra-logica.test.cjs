@@ -57,6 +57,11 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(c.ri, 12); assert.strictEqual(c.nivel, 'Medio'); assert.strictEqual(c.rr, 6); assert.strictEqual(c.nivelResidual, 'Bajo');
     assert.strictEqual(L.calculoDeFila(riesgo({ calculado: { RI: null, nivel: null, RR: null, nivel_residual: null } })).ri, null);
   });
+  caso('RA: la prioridad llega calculada y se muestra inicial y residual', () => {
+    const c = L.calculoDeFila(riesgo({ calculado: { RI: 12, prioridad: 'alta', prioridad_residual: 'media' } }));
+    assert.strictEqual(L.textoPrioridad(c), 'Prioridad inicial: Alta · residual: Media');
+    assert.strictEqual(L.textoPrioridad(L.calculoDeFila(riesgo({ calculado: { RI: 12, prioridad: 'urgente' } }))), '');
+  });
   caso('RA: la pantalla dice que el inicial es sin controles y el residual con los existentes', () => {
     assert.deepStrictEqual(L.paresDeRiesgo({ ri: 12, nivel: 'Medio', rr: 6, nivelResidual: 'Bajo' }),
       [['Riesgo inicial (sin controles)', 12, 'Medio'], ['Riesgo residual (con los controles existentes)', 6, 'Bajo']]);
