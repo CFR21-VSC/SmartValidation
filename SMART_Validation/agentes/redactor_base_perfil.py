@@ -122,7 +122,7 @@ class Derivado:
 
 
 _TODAS = {"3": "si", "4": "si", "5": "si"}
-MATRIZ_APLICA = {"URS": dict(_TODAS), "HLRA": dict(_TODAS), "RA": dict(_TODAS), "IRA": dict(_TODAS),
+MATRIZ_APLICA = {"URS": dict(_TODAS), "HLRA": dict(_TODAS), "RA": dict(_TODAS), "IRA": dict(_TODAS), "VP": dict(_TODAS),
                  "FRS": {"3": "no", "4": "si", "5": "si"}, "DS": {"3": "no", "4": "opcional", "5": "si"}}
 
 

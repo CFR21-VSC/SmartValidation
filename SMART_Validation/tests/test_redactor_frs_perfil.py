@@ -23,14 +23,14 @@ def sin(items, trozo):
 def test_el_perfil_se_registra_y_el_registro_queda_ordenado():
     rp.cargar_por_defecto()
     rp.cargar_por_defecto()
-    assert rp.registrados() == ("HLRA", "URS", "FRS", "RA")
+    assert rp.registrados() == ("HLRA", "VP", "URS", "FRS", "RA")
     assert rp.perfil_de("FRS").agente == "redactor_frs" and rp.perfil_de("FRS") is pf.PERFIL
     with pytest.raises(KeyError):
         rp.perfil_de("DS")
 
 
 def test_el_orden_de_trabajo_es_el_del_dueno():
-    assert config.TIPOS_REDACTOR == ("HLRA", "URS", "FRS", "DS", "RA", "IRA") == bp.TIPOS
+    assert config.TIPOS_REDACTOR == ("HLRA", "VP", "URS", "FRS", "DS", "RA", "IRA") == bp.TIPOS
 
 
 def test_aplica_por_categoria():

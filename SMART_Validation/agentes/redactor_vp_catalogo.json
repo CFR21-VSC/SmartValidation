@@ -1,0 +1,121 @@
+{
+  "_nota": "Catalogos fijos del redactor del Plan de Validacion (VP): los decide el codigo, nunca el modelo. Formato segun el skill vp-generator.md.",
+  "tipos_validacion": ["Prospectiva", "Retrospectiva", "Concurrente"],
+  "definiciones": [
+    ["Validación", "Proceso documentado que aporta evidencia objetiva de que un sistema cumple de manera consistente con su uso previsto."],
+    ["IQ — Installation Qualification", "Calificación de instalación: verifica que el sistema esté instalado o provisto como se especificó."],
+    ["OQ — Operational Qualification", "Calificación operacional: verifica que las funciones del sistema operen como se especificó."],
+    ["PQ — Performance Qualification", "Calificación de desempeño: verifica el comportamiento del sistema en las condiciones de uso del proceso."],
+    ["URS", "User Requirements Specification: requerimientos de usuario del sistema."],
+    ["TC — Test Case", "Caso de prueba con pasos, criterio de aceptación y evidencia."],
+    ["GAMP 5", "Good Automated Manufacturing Practice: guía de validación de sistemas computarizados basada en riesgo."],
+    ["NC — No Conformidad", "Incumplimiento de un criterio de aceptación detectado durante la ejecución."],
+    ["CAPA", "Corrective and Preventive Action: acciones correctivas y preventivas."],
+    ["Desviación", "Incumplimiento de un procedimiento aprobado."],
+    ["RRM", "Risk Register Matrix: registro de riesgos, controles y cumplimiento normativo."],
+    ["IRO", "Índice de Riesgo Operativo: calculado en el HLRA con la escala de riesgo única (S × P × D)."],
+    ["IRA", "Infrastructure Risk Assessment: análisis de riesgo de los componentes de infraestructura."],
+    ["NCR", "Non-Conformance Report: gestión de las no conformidades detectadas en la ejecución."],
+    ["RIQ/ROQ", "Reporte de Decisión IQ/OQ: dictamen de cierre de cada fase de calificación."],
+    ["VSR", "Validation Summary Report: informe final de dictamen y cierre del ciclo de validación."]
+  ],
+  "responsabilidades": [
+    {"rol": "Project Manager / Validador", "texto": "Conducir el proyecto de validación, redactar los documentos del paquete y dar seguimiento al cronograma."},
+    {"rol": "Process Owner", "texto": "Revisar y aprobar los requerimientos, los riesgos y el resultado de la validación desde el proceso."},
+    {"rol": "Administrador del Sistema", "texto": "Proveer el acceso, la configuración y la información técnica necesaria para las pruebas."},
+    {"rol": "QA / Revisor Regulatorio", "texto": "Revisar y aprobar los documentos y verificar el cumplimiento del marco normativo."},
+    {"rol": "Ejecutor de Protocolos", "texto": "Ejecutar los casos de prueba y registrar la evidencia de cada resultado."}
+  ],
+  "etapas": [
+    {"etapa": "Planificación", "documentos": ["HLRA", "VP"], "texto": "Aprobación del análisis de criticidad y de este Plan de Validación."},
+    {"etapa": "Especificación", "documentos": ["URS", "FRS", "DS"], "texto": "Redacción y aprobación de las especificaciones del sistema."},
+    {"etapa": "Análisis de riesgos", "documentos": ["RA", "IRA", "RRM", "MTR"], "texto": "Análisis de riesgos funcionales y de infraestructura y armado de la trazabilidad."},
+    {"etapa": "Calificación IQ", "documentos": ["PIQ", "IIQ", "RIQ"], "texto": "Redacción y aprobación del protocolo IQ, ejecución, informe y reporte de decisión."},
+    {"etapa": "Calificación OQ", "documentos": ["POQ", "IOQ", "ROQ"], "texto": "Redacción y aprobación del protocolo OQ, ejecución, informe y reporte de decisión."},
+    {"etapa": "Calificación PQ", "documentos": ["PPQ", "IPQ", "RPQ"], "texto": "Redacción y aprobación del protocolo PQ, ejecución, informe y reporte de decisión."},
+    {"etapa": "Cierre", "documentos": ["NCR", "VSR"], "texto": "Cierre de no conformidades y emisión del informe final de validación."}
+  ],
+  "responsable_de_documento": {"HLRA": "Project Manager / Validador", "PIQ": "Project Manager / Validador", "IIQ": "Ejecutor de Protocolos", "IOQ": "Ejecutor de Protocolos", "IPQ": "Ejecutor de Protocolos", "IRA": "Administrador del Sistema", "NCR": "QA / Revisor Regulatorio", "RIQ": "QA / Revisor Regulatorio", "ROQ": "QA / Revisor Regulatorio", "RPQ": "QA / Revisor Regulatorio"},
+  "responsable_por_defecto": "Project Manager / Validador",
+  "iq": {
+    "3": [
+      ["Accesibilidad", "Acceso al sistema desde los puestos de trabajo previstos", "El sistema abre y permite iniciar sesión"],
+      ["Versión instalada", "Versión del producto en uso", "Coincide con la versión declarada"],
+      ["Cuentas y roles", "Alta de cuentas y asignación de roles estándar", "Cada cuenta tiene el rol previsto"],
+      ["Respaldo", "Respaldo y restauración provistos", "Existe evidencia del respaldo vigente"],
+      ["Documentación", "Manuales y documentación del proveedor", "Disponibles y vigentes"]
+    ],
+    "4": [
+      ["Accesibilidad", "Acceso al sistema desde los puestos de trabajo previstos", "El sistema abre y permite iniciar sesión"],
+      ["Versión instalada", "Versión del producto en uso", "Coincide con la versión declarada"],
+      ["Configuración base", "Parámetros configurados respecto de lo especificado", "La configuración coincide con la especificada"],
+      ["Autenticación y sesión", "Inicio, cierre y bloqueo de sesión", "Se comportan según lo especificado"],
+      ["Cuentas y roles", "Alta de cuentas y asignación de roles", "Cada cuenta tiene el rol previsto"],
+      ["Respaldo", "Respaldo y restauración", "Existe evidencia del respaldo vigente"],
+      ["Documentación", "Manuales, especificaciones y documentación del proveedor", "Disponibles y vigentes"]
+    ],
+    "5": [
+      ["Ambientes", "Ambientes de desarrollo, prueba y producción", "Identificados y separados"],
+      ["Despliegue", "Instalación de la versión construida", "La versión desplegada coincide con la liberada"],
+      ["Control de versiones", "Código y componentes bajo control de versiones", "La versión es trazable a su origen"],
+      ["Base de datos y componentes", "Componentes de infraestructura requeridos", "Instalados según el diseño"],
+      ["Autenticación y sesión", "Inicio, cierre y bloqueo de sesión", "Se comportan según lo especificado"],
+      ["Cuentas y roles", "Alta de cuentas y asignación de roles", "Cada cuenta tiene el rol previsto"],
+      ["Respaldo", "Respaldo y restauración", "Existe evidencia del respaldo vigente"],
+      ["Documentación", "Diseño, especificaciones y documentación técnica", "Disponibles y vigentes"]
+    ]
+  },
+  "oq": {
+    "3": [
+      ["Funciones estándar críticas", "Funciones del producto que sostienen el proceso GxP", "Crítica"],
+      ["Control de acceso", "Acceso por usuario y por rol", "Crítica"],
+      ["Registros y reportes", "Generación, consulta y exportación de registros", "Alta"]
+    ],
+    "4": [
+      ["Configuración GxP", "Flujos, campos y reglas configurados por el cliente", "Crítica"],
+      ["Control de acceso", "Acceso por usuario y por rol", "Crítica"],
+      ["Integridad de datos y registro de auditoría", "Creación, modificación y trazabilidad de los datos", "Crítica"],
+      ["Registros y reportes", "Generación, consulta y exportación de registros", "Alta"],
+      ["Interfaces", "Intercambio de datos con otros sistemas", "Alta"]
+    ],
+    "5": [
+      ["Funciones desarrolladas", "Todas las funciones construidas a medida", "Crítica"],
+      ["Control de acceso", "Acceso por usuario y por rol", "Crítica"],
+      ["Integridad de datos y registro de auditoría", "Creación, modificación y trazabilidad de los datos", "Crítica"],
+      ["Manejo de errores", "Respuesta ante datos inválidos y fallas", "Alta"],
+      ["Registros y reportes", "Generación, consulta y exportación de registros", "Alta"],
+      ["Interfaces", "Intercambio de datos con otros sistemas", "Alta"]
+    ]
+  },
+  "pq": {
+    "3": [["Desempeño en el proceso", "Uso del sistema en los flujos habituales con datos representativos", "El proceso se completa con resultados correctos"]],
+    "4": [["Flujos de punta a punta", "Procesos completos con los usuarios finales y datos representativos", "Cada flujo se completa con resultados correctos"],
+          ["Carga habitual", "Uso concurrente propio de la operación", "No se observan demoras que afecten el proceso"]],
+    "5": [["Flujos de punta a punta", "Procesos completos con los usuarios finales y datos representativos", "Cada flujo se completa con resultados correctos"],
+          ["Carga habitual", "Uso concurrente propio de la operación", "No se observan demoras que afecten el proceso"],
+          ["Recuperación", "Continuidad ante una interrupción y restauración", "No se pierden datos GxP"]]
+  },
+  "criterio_iq": "100% de casos de prueba con resultado PASA o PASA CON OBSERVACIONES. Cualquier NO PASA detiene la ejecución y abre una NC.",
+  "criterio_oq": "Al menos 95% de casos de prueba con resultado PASA o PASA CON OBSERVACIONES, sin NCs críticas abiertas y con las NCs mayores cerradas con CAPA.",
+  "criterio_pq": "Todos los flujos definidos con resultado PASA o PASA CON OBSERVACIONES, sin NCs críticas abiertas.",
+  "severidades_nc": [
+    ["CRÍTICA", "#C0392B", "Afecta la integridad de los datos GxP, la autenticación o la seguridad del paciente. Bloqueante.", "Detener la ejecución, investigar la causa raíz, CAPA y re-testing antes de liberar."],
+    ["MAYOR", "#E67E22", "Afecta una función importante que no es crítica.", "CAPA con plazo definido y re-testing del caso afectado."],
+    ["MENOR", "#2980B9", "Baja criticidad o desviación de procedimiento sin impacto en los datos.", "Corregir y documentar en el informe de la fase."],
+    ["OBSERVACIÓN", "#27AE60", "Hallazgo sin incumplimiento del criterio de aceptación.", "Registrar en el informe; no bloquea."]
+  ],
+  "campos_nc": [["NC-ID", "Identificador de la no conformidad"], ["TC referenciado", "Caso de prueba donde se detectó"], ["Descripción del fallo", "Qué se observó y qué se esperaba"], ["Severidad", "CRÍTICA, MAYOR, MENOR u OBSERVACIÓN"], ["Causa raíz", "Resultado de la investigación"], ["CAPA", "Acciones correctivas y preventivas, responsable y plazo"], ["Resultado re-test", "Resultado de la nueva ejecución"], ["Estado / Cierre", "Abierta o cerrada, con fecha de cierre"]],
+  "cambios_durante": ["Todo cambio al sistema durante la validación se registra y se evalúa su impacto antes de aplicarlo.", "Un cambio que afecte un caso de prueba ejecutado obliga a repetirlo.", "Un cambio de alcance de este Plan se formaliza con una nueva versión o una adenda."],
+  "cambios_despues": [["Cambio menor sin impacto GxP", "Registro y evaluación de impacto"], ["Cambio con impacto en funciones GxP", "Control de cambios, análisis de riesgo y pruebas de regresión"], ["Cambio de versión mayor o de infraestructura", "Control de cambios y evaluación de revalidación"]],
+  "criterios_aceptacion": [
+    ["IQ: 100% de casos de prueba con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IIQ-{c} / Reporte RIQ-{c}", ""],
+    ["OQ: al menos 95% de casos de prueba con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IOQ-{c} / Reporte ROQ-{c}", ""],
+    ["PQ: flujos definidos con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IPQ-{c} / Reporte RPQ-{c}", "pq"],
+    ["Sin NCs críticas abiertas al momento del cierre", "Registro de NCs en los reportes de decisión", ""],
+    ["Todas las NCs mayores cerradas con CAPA aprobada", "Sección de NCs del VSR", ""],
+    ["Cada requerimiento de usuario trazado a un caso de prueba con resultado PASA", "Matriz de trazabilidad en el VSR", ""],
+    ["Las brechas documentadas en el HLRA tienen un control compensatorio aceptado", "RRM-{c}", "brechas"],
+    ["VSR firmado por el Process Owner y el Gerente de QA", "VSR-{c}", ""]
+  ],
+  "referencias": [["ANMAT 4159/2023 Anexo 6", "Guía de Buenas Prácticas de Sistemas Informatizados"], ["GAMP 5 — 2da Ed. 2022", "Risk-Based Approach to Compliant GxP Computerized Systems (ISPE)"], ["ICH Q9 R1 (2023)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures (FDA)"], ["EU Annex 11", "Computerised Systems (EMA, revisión 2011)"]]
+}

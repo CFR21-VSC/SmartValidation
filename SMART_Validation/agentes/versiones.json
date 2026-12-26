@@ -211,5 +211,11 @@
   },
   "redactor_ra.verificacion": {
     "R-RA-VER-0.1": "fb6a8ecefaea"
+  },
+  "redactor_vp.instrucciones": {
+    "R-VP-INS-0.1": "e05afa9aeddc"
+  },
+  "redactor_vp.verificacion": {
+    "R-VP-VER-0.1": "82d0e200b554"
   }
 }

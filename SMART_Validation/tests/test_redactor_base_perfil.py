@@ -52,11 +52,11 @@ def test_registrar_rechaza_tipo_agente_y_campos_invalidos():
 def test_registro_cerrado_y_ordenado():
     rp.cargar_por_defecto()
     rp.cargar_por_defecto()
-    assert rp.registrados() == ("HLRA", "URS", "FRS", "RA")
+    assert rp.registrados() == ("HLRA", "VP", "URS", "FRS", "RA")
     with pytest.raises(KeyError):
         rp.perfil_de("DS")
     assert rp.perfil_de("URS") is pu.PERFIL
-    assert config.TIPOS_REDACTOR == ("HLRA", "URS", "FRS", "DS", "RA", "IRA")
+    assert config.TIPOS_REDACTOR == ("HLRA", "VP", "URS", "FRS", "DS", "RA", "IRA")
 
 
 def test_aplica_por_categoria():

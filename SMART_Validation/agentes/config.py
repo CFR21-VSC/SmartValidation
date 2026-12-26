@@ -15,20 +15,22 @@ MODELO_POR_AGENTE = {"clasificador_gamp": "claude-sonnet-5-5", "lector_descripci
                      "lector_levantamiento": "claude-sonnet-5-5",
                      "lector_depuracion": "claude-sonnet-5-5", "mapeador": "claude-sonnet-5-5",
                      "redactor_urs": "claude-sonnet-5-5", "redactor_hlra": "claude-sonnet-5-5",
+                     "redactor_vp": "claude-sonnet-5-5",
                      "redactor_frs": "claude-sonnet-5-5", "redactor_ra": "claude-sonnet-5-5", "redactor_ra_residual": "claude-sonnet-5-5",
                      "redactor_ra_consolidar": "claude-sonnet-5-5", "redactor_ra_coherencia": "claude-sonnet-5-5",
                      "verificador": "claude-sonnet-5-5"}
 ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", "lector_levantamiento": "medium",
                        "lector_depuracion": "medium", "mapeador": "low", "redactor_urs": "medium", "redactor_hlra": "medium",
+                       "redactor_vp": "medium",
                        "redactor_frs": "medium", "redactor_ra": "medium", "redactor_ra_residual": "low",
                        "redactor_ra_consolidar": "medium", "redactor_ra_coherencia": "medium",
                        "verificador": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000,
-                     "mapeador": 5000, "redactor_urs": 16000, "redactor_hlra": 12000, "redactor_frs": 16000, "redactor_ra": 16000,
+                     "mapeador": 5000, "redactor_urs": 16000, "redactor_hlra": 12000, "redactor_vp": 8000, "redactor_frs": 16000, "redactor_ra": 16000,
                      "redactor_ra_residual": 4000, "redactor_ra_consolidar": 8000, "redactor_ra_coherencia": 8000,
                      "verificador": 6000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300,
-                       "mapeador": 120, "redactor_urs": 300, "redactor_hlra": 300, "redactor_frs": 300, "redactor_ra": 300,
+                       "mapeador": 120, "redactor_urs": 300, "redactor_hlra": 300, "redactor_vp": 300, "redactor_frs": 300, "redactor_ra": 300,
                        "redactor_ra_residual": 180, "redactor_ra_consolidar": 300, "redactor_ra_coherencia": 300,
                        "verificador": 120}   # segundos de espera por llamada
 # Reserva del tope de gasto del lector: el estimado es para mostrar; el techo (conservador) es lo que se reserva.
@@ -41,7 +43,7 @@ TOKENS_SISTEMA_ESTIMADO, TOKENS_SISTEMA_TECHO = 1500, 3000
 CAR_POR_TOKEN_ESTIMADO_POR_AGENTE = {"redactor_hlra": 2.25}
 TOKENS_SISTEMA_ESTIMADO_POR_AGENTE = {"redactor_hlra": 5000, "verificador": 1200}
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
-                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_frs": 6000, "redactor_ra": 6000,
+                         "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_vp": 2500, "redactor_frs": 6000, "redactor_ra": 6000,
                          "redactor_ra_residual": 1200, "redactor_ra_consolidar": 2000, "redactor_ra_coherencia": 3000, "verificador": 1500}   # verificador: por lote de hasta 15 items
 # Segunda lectura de los residuales del RA: filas por llamada, y los supuestos del estimado (filas que bajan por tanda y largo de un lote).
 RA_RESIDUAL_LOTE = 8
@@ -62,7 +64,9 @@ LECTOR_PLAZO_REINTENTO_S = 300
 DESCRIPCION_MIN, DESCRIPCION_MAX = 200, 8000   # caracteres
 # Documentos que puede redactar un redactor (lista cerrada: la usan el interruptor, las rutas y el registro de perfiles).
 # El orden es el orden real de trabajo y el unico lugar donde se define: el selector de la pantalla respeta el que devuelve el servidor.
-TIPOS_REDACTOR = ("HLRA", "URS", "FRS", "DS", "RA", "IRA")
+TIPOS_REDACTOR = ("HLRA", "VP", "URS", "FRS", "DS", "RA", "IRA")
+# Redactores que arrancan apagados tambien fuera de produccion: solo se prenden nombrandolos en REDACTORES_HABILITADOS.
+REDACTORES_APAGADOS_SIN_LISTA = ("VP",)
 FUNDAMENTO_MAX, CITA_MAX = 300, 200
 CITA_MIN, CITA_MIN_PALABRAS = 15, 3             # una cita con menos que esto no sostiene una respuesta
 MAX_CAMPOS_FALLIDOS = 60
@@ -153,6 +157,8 @@ def redactor_habilitado(es_produccion: bool, tipo: str) -> bool:
         return False
     valor = os.environ.get("REDACTORES_HABILITADOS", "").strip()
     if not valor:
+        if tipo in REDACTORES_APAGADOS_SIN_LISTA:
+            return False
         return redactor_urs_habilitado(es_produccion) if tipo == "URS" else not es_produccion
     nombres = [x.strip().upper() for x in valor.split(",")]
     if nombres == ["NINGUNO"]:

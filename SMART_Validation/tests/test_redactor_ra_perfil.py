@@ -12,7 +12,7 @@ from agentes.redactor_base_perfil import ErrorPerfil
 def test_registro_incluye_ra():
     rp.cargar_por_defecto()
     rp.cargar_por_defecto()
-    assert rp.registrados() == ("HLRA", "URS", "FRS", "RA")
+    assert rp.registrados() == ("HLRA", "VP", "URS", "FRS", "RA")
     assert rp.perfil_de("RA") is pr.PERFIL and pr.PERFIL.agente == "redactor_ra" == mod.AGENTE and pr.PERFIL.documento == "RA"
     assert pr.PERFIL.documentos_arriba == ("URS", "FRS", "HLRA") and pr.PERFIL.frenan_al_guardar == ("URS", "FRS", "HLRA")
     assert pr.PERFIL.campos_editables == ("control", "mitigacion")

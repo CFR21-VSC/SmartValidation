@@ -27,7 +27,7 @@ from .redactor_base_trabajo import Trabajador
 from . import verificador_items as vi
 
 _ID = r"([^/]+)"
-_TIPO = r"(URS|FRS|DS|RA|HLRA|IRA)"
+_TIPO = r"(URS|FRS|DS|RA|HLRA|IRA|VP)"
 _P = r"^/api/projects/" + _ID + r"/redactor/"
 _PT = _P + _TIPO + r"/"
 RE_ESTADO = re.compile(_P + r"estado$")
@@ -111,6 +111,8 @@ MENSAJES_BASE = {
     "urs_ambiguo": "El proyecto tiene más de un URS: no se puede elegir cuál usar.",
     "hlra_existente": "El proyecto ya tiene un HLRA: en esta versión no se vuelve a redactar.",
     "hlra_ambiguo": "El proyecto tiene más de un HLRA: no se puede elegir cuál usar.",
+    "vp_existente": "El proyecto ya tiene un VP: en esta versión no se vuelve a redactar.",
+    "vp_ambiguo": "El proyecto tiene más de un VP: no se puede elegir cuál usar.",
 }
 _MENSAJE_BASE_GENERICO = "El proyecto no está en condiciones de redactar este documento."
 _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
