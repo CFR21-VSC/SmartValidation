@@ -73,3 +73,59 @@ def test_las_instrucciones_dicen_los_modos_de_falla_de_la_auditoria():
     t = mod.texto_sistema()
     assert "registro de auditoría" in t and "desactivar" in t and "revise" in t
     assert {"redactor_ra_cobertura.py", "redactor_ra_cobertura.json"} <= set(mod._ARCHIVOS_DEL_RA)
+
+
+# ── el bloqueo que un requisito critico exige ────────────────────────────
+
+TEXTO_BLOQ = "impedir que se cierre una pesada sin la firma del supervisor"
+
+
+def _req(texto=TEXTO_BLOQ, crit="CRITICO", ident="URS-001"):
+    return {"id": ident, "texto": texto, "criticidad": crit, "grupo": "Pesadas"}
+
+
+@pytest.mark.parametrize("texto", [TEXTO_BLOQ, "bloquear el equipo vencido", "rechazar un peso fuera de tolerancia",
+                                   "no permitir borrar una receta en uso", "limitar el acceso a las recetas"])
+def test_pide_bloqueo_solo_en_criticos(texto):
+    assert cob.pide_bloqueo(_req(texto)) and not cob.pide_bloqueo(_req(texto, "ALTO"))
+
+
+def test_registrar_o_mostrar_un_limite_no_pide_bloqueo():
+    assert not cob.pide_bloqueo(_req("registrar cada pesada con el limite de tolerancia usado"))
+
+
+@pytest.mark.parametrize("peligro", ["La pesada se cierra sin que el sistema impida la falta de firma del supervisor",
+                                     "El sistema permite cerrar una pesada sin firma", "El bloqueo por firma faltante no actúa al cerrar la pesada",
+                                     "El cierre sin firma del supervisor se acepta y la pesada queda liberada",
+                                     "Se puede cerrar la pesada sin la firma del supervisor"])
+def test_reconoce_el_riesgo_de_que_el_bloqueo_no_actua(peligro):
+    assert cob.trata_el_bloqueo(peligro, TEXTO_BLOQ)
+
+
+@pytest.mark.parametrize("peligro", ["La firma del supervisor queda registrada con otra fecha en la pesada",
+                                     "El sistema no permite cerrar una pesada que tiene la firma y frena la producción",
+                                     "El sistema permite exportar etiquetas viejas"])
+def test_otra_falla_no_cubre(peligro):
+    assert not cob.trata_el_bloqueo(peligro, TEXTO_BLOQ)
+
+
+def test_las_palabras_comunes_no_alcanzan_como_objeto():
+    assert not cob.trata_el_bloqueo("El equipo permite operar sin clave", "impedir que se pese sin tara")
+
+
+def test_sin_riesgos_solo_cuenta_si_quedo_excluido():
+    p = {"urs": {"requisitos": [_req()]}}
+    assert cob.bloqueos_sin_riesgo([], p) == [] and cob.bloqueos_sin_riesgo([], p, {"URS-001"}) == ["URS-001"]
+    assert cob.bloqueos_sin_riesgo([(["URS-001"], ["El sistema permite cerrar la pesada sin firma"])], p) == []
+
+
+URS_BLOQ = _fila_urs("URS-005", "MAN §1 (pág. 1)", TEXTO_BLOQ, "M", "CRÍTICO")
+
+
+def test_al_guardar_el_bloqueo_sin_riesgo_es_un_hallazgo_y_con_el_riesgo_no():
+    items = ta.items_base()
+    items[0]["campos"]["urs"] = items[0]["campos"]["urs"] + ["URS-005"]
+    d = ta.docs(extra=[URS_BLOQ])
+    assert ("bloqueo_sin_riesgo", "URS-005") in ta.claves(ta.ver(items, d=d)[0])
+    items[0]["texto"] = "El sistema permite cerrar la pesada sin la firma del supervisor"
+    assert "bloqueo_sin_riesgo" not in ta.codigos(ta.ver(items, d=d)[0])

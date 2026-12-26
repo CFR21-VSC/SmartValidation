@@ -350,3 +350,46 @@ def test_el_trabajo_retira_el_control_que_la_lectura_no_sostiene(tmp_path):
     assert _correr(m) == "listo"
     (f,) = _filas(m, "riesgo")
     assert f["campos"]["control"] == "" and f["origenes"] == [] and f["campos"]["control_considerado"][0]["motivo"] == "no_alcanza"
+
+
+# ── el bloqueo exigido sin su riesgo ─────────────────────────────────────
+
+BLOQUEO = "El sistema permite registrar una muestra sin su codigo"
+
+
+def _p_bloqueo():
+    p = _p()
+    p["urs"]["requisitos"][0].update(texto="impedir que se registre una muestra sin codigo", criticidad="CRITICO")
+    p["urs"]["requisitos"][1]["criticidad"] = "MEDIO"        # asi su exclusion no se rehace y la unica repesca es la del bloqueo
+    return p
+
+
+def _mundo_bloqueo(tmp_path, respuesta):
+    return _mundo(tmp_path, [_resp(), respuesta], p=_p_bloqueo())
+
+
+def test_el_riesgo_del_bloqueo_que_falta_se_pide_una_vez_con_su_motivo(tmp_path):
+    m = _mundo_bloqueo(tmp_path, salida([riesgo(urs=["URS-001"], peligro=BLOQUEO)]))
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+    pedido = m.prov.usuarios[-1]
+    assert '<repesca urs="URS-001" ya_tiene_otro_riesgo="si">' in pedido and "deje pasar lo que el requisito manda impedir" in pedido
+    nueva = next(f for f in _filas(m, "riesgo") if f["texto"] == BLOQUEO)
+    assert {"c": "redactado_por_bloqueo"} in nueva["campos"]["consolidacion"] and mod.campos_ok(nueva["campos"])
+    assert _entrada(m)["bloqueos"] == [{"urs": "URS-001", "r": "riesgo_redactado"}]
+    _reencolar(m)
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+
+
+def test_si_la_repesca_no_lo_trae_queda_anotado_y_no_se_insiste(tmp_path):
+    m = _mundo_bloqueo(tmp_path, salida())
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+    assert _entrada(m)["bloqueos"] == [{"urs": "URS-001", "r": "sin_riesgo_valido"}] and len(_filas(m, "riesgo")) == 1
+    _reencolar(m)
+    assert _correr(m) == "listo" and m.prov.llamadas == 3
+
+
+def test_sin_cupo_no_se_llama(tmp_path, monkeypatch):
+    from agentes import config
+    monkeypatch.setattr(config, "RA_REHACER_TANDAS", 0)
+    m = _mundo_bloqueo(tmp_path, salida())
+    assert _correr(m) == "listo" and m.prov.llamadas == 2 and "bloqueos" not in _entrada(m)

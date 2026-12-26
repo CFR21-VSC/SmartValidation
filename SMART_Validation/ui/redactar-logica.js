@@ -70,6 +70,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
   control_circular: 'un riesgo residual que baja apoyado en un control que es la misma función cuya falla describe el riesgo, o la que pide el requisito que traza',
   exclusion_indebida: 'una exclusión que no se sostiene: el requisito tiene riesgos, es de roles y permisos, pide un registro de auditoría o va al IRA sin ser de respaldo ni de infraestructura',
+  bloqueo_sin_riesgo: 'un requisito crítico que manda impedir algo sin un riesgo de que ese bloqueo no actúe',
   sin_registro_de_auditoria: 'Ningún requisito pide un registro de auditoría de los cambios. Si el sistema guarda o modifica datos que sostienen una decisión, corresponde tratarlo.',
   rr_calculo: 'un riesgo residual mal calculado', aplanamiento: 'riesgos con los mismos valores en todo el documento, como si no se hubieran evaluado uno por uno',
   fuente_ausente: 'un riesgo o una exclusión sin fuente', total_riesgos: 'una cantidad de riesgos que no coincide con lo aceptado',
@@ -568,6 +569,7 @@ const AVISOS_CONSOLIDACION = Object.freeze({
   severidad_dispar: () => 'Otra fila del mismo requisito y la misma fuente tiene una severidad distinta. Revisá las dos.',
   circular: () => 'El control citado es la misma función cuya falla describe el riesgo.',
   redactado_por_exclusion: () => 'Este riesgo se redactó porque la lectura del documento entero señaló la exclusión del requisito.',
+  redactado_por_bloqueo: () => 'Este riesgo se redactó porque el requisito es crítico, manda impedir algo y faltaba el caso en que ese bloqueo no actúa.',
   control_sumado: (a) => 'El control se sumó después de redactar el peligro, desde ' + textoCorto(a.fuente, 80) + ': «' + textoCorto(a.cita, 200) + '». Si el peligro dice que nada lo impide o revela, editalo.',
   exclusion_indebida: (a) => 'Esta exclusión quedó señalada: el requisito ' + (Object.hasOwn(MOTIVOS_DE_EXCLUSION, a.m) ? MOTIVOS_DE_EXCLUSION[a.m] : 'necesitaría un riesgo') + '.'
 });

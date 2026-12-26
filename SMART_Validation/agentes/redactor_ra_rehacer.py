@@ -5,9 +5,10 @@ Funciones puras (las llamadas, la reserva y la base son del trabajador). Ninguna
 """
 import copy
 
-from . import redactor_base_almacen as alm, redactor_frs_tandas as frs_ta, redactor_ra_control as ctl, redactor_ra_residual as res
+from . import config, redactor_base_almacen as alm, redactor_frs_tandas as frs_ta, redactor_ra_cobertura as cob, redactor_ra_control as ctl, redactor_ra_residual as res
 
 MOTIVO_DIRIGIDA = "lectura_exclusion"
+MOTIVO_BLOQUEO = "bloqueo_sin_riesgo"
 _DIMENSIONES = (("Pres", "P", "impide"), ("Dres", "D", "detecta"))
 
 
@@ -30,10 +31,10 @@ def filas_con_riesgo(filas: list, urs_id: str) -> set:
     return {f["id"] for f in filas or [] if f.get("clase") == "riesgo" and f.get("estado") != "descartado" and urs_id in _urs(f)}
 
 
-def tanda_dirigida(urs_id: str, paquete: dict, plan: list, ya_cubierto: bool) -> dict:
+def tanda_dirigida(urs_id: str, paquete: dict, plan: list, ya_cubierto: bool, motivo: str = MOTIVO_DIRIGIDA) -> dict:
     """Una tanda de repesca para ese requisito solo, marcada: la corre la consolidacion, no el bucle de tandas."""
     (tanda,) = frs_ta.repesca([{"id": urs_id}], paquete, plan)
-    return {**tanda, "ronda": 1, "sin_marcadores": True, "dirigida": True, "motivos": {urs_id: [MOTIVO_DIRIGIDA]},
+    return {**tanda, "ronda": 1, "sin_marcadores": True, "dirigida": True, "motivos": {urs_id: [motivo]},
             "cubiertos": [urs_id] if ya_cubierto else []}
 
 
@@ -47,6 +48,18 @@ def campos_sin_la_exclusion(fila: dict, urs_id: str, quedan_senalados: set):
     if not quedan_senalados & set(resto):
         campos["consolidacion"] = [a for a in campos.get("consolidacion") or [] if a.get("c") != "exclusion_indebida"]
     return campos
+
+
+# ── el requisito critico que manda impedir algo y no tiene el riesgo de que no actue ──────
+
+def bloqueos_a_pedir(filas: list, paquete: dict, entrada: dict) -> list:
+    """Los que faltan y todavia no se pidieron, hasta lo que queda del cupo de repescas dirigidas (el mismo que ya deja lugar el maximo
+    confirmado: lo que no entra queda como hallazgo al guardar)."""
+    riesgos = [(_urs(f), [f.get("texto"), f.get("texto_original")]) for f in filas or []
+               if f.get("clase") == "riesgo" and f.get("estado") != "descartado"]
+    pedidos = {b["urs"] for b in entrada.get("bloqueos") or []}
+    usados = len(pedidos) + sum(1 for x in entrada.get("exclusiones") or [] if x.get("r") in ("riesgo_redactado", "sin_riesgo_valido"))
+    return [u for u in cob.bloqueos_sin_riesgo(riesgos, paquete) if u not in pedidos][:max(0, config.RA_REHACER_TANDAS - usados)]
 
 
 # ── B: el control que la fila ignora ─────────────────────────────────────

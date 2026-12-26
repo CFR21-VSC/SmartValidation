@@ -1,5 +1,5 @@
 {
-  "_nota": "Pisos de cobertura del RA (decisiones del dueno 2026-12-26), detectados por codigo. Expresiones regulares sobre texto sin acentos ni mayusculas. `auditoria`: el requisito pide un registro de auditoria de los cambios.",
+  "_nota": "Pisos de cobertura del RA (decisiones del dueno 2026-12-26), detectados por codigo. Expresiones regulares sobre texto sin acentos ni mayusculas. `auditoria`: el requisito pide un registro de auditoria de los cambios. `bloqueo_requisito`: el requisito (solo los de criticidad CRITICO) pide que el sistema bloquee, impida, rechace, no permita o limite algo. `falla_de_bloqueo`: el peligro dice que esa restriccion no actua; `no_es_falla` se quita antes de buscarlo. `comunes`: palabras que no dicen de que objeto se trata. En la duda, cubierto.",
   "auditoria": [
     "\\bregistros? de auditoria\\b",
     "\\baudit[ -]?trail\\b",
@@ -9,5 +9,54 @@
     "\\b(registr|guard|conserv|asent|anot|dej)\\w*\\b[^.]{0,80}\\bquien\\b[^.]{0,80}\\b(modific|cambi|borr|elimin|edit|anul|corrig|corrij|correc)\\w*",
     "\\b(registr|guard|conserv|asent|anot|dej)\\w*\\b[^.]{0,80}\\b(modific|cambi|borr|elimin|edit|anul|corrig|corrij|correc)\\w*[^.]{0,80}\\bquien\\b",
     "\\bquien\\b[^.]{0,30}\\bcuando\\b[^.]{0,60}\\b(modific|cambi|borr|elimin|anul|corrig|corrij|correc)\\w*"
+  ],
+  "bloqueo_requisito": [
+    "\\bbloque(a|an|ar|ara|aran|e|en)\\b",
+    "\\bimpid\\w*",
+    "\\bimpedi(r|ra|ran)\\b",
+    "\\brechaz(a|an|ar|ara|aran)\\b",
+    "\\brechac(e|en)\\b",
+    "\\bno (se )?(debe(ra|n|ran)? )?permit(a|e|an|en|ir|ira|iran|irse)\\b",
+    "\\blimitar(a|an|se)?\\b",
+    "\\b(que|se|sistema) limit(a|e|an|en)\\b"
+  ],
+  "falla_de_bloqueo": [
+    "\\bno (se )?(bloque|impid|impide|rechaz|rechac|limit|restring|restrinj|fren|deten|detien|valid)\\w*",
+    "\\b(permit|acept|admit)\\w*",
+    "\\bdeja\\w* (pasar|\\w+r)\\b",
+    "\\bsin (bloque|impedi|rechaz|restric|restring|limit|valid)\\w*",
+    "\\b(elud|sorte|saltea|evad)\\w*",
+    "\\b(bloqueo|restriccion|validacion|limite)\\b[^.]{0,60}\\b(falla|no (actua|funciona|opera|se (aplica|activa|dispara|cumple)))",
+    "\\bfalla\\w*\\b[^.]{0,30}\\b(bloqueo|restriccion|validacion)\\b",
+    "\\bse (puede|pueden|logra|logran) \\w+r(se)?\\b",
+    "\\b(puede|pueden) \\w+(ar|er|ir)se\\b",
+    "\\bsin que\\b[^.]{0,40}\\b(impid|bloque|rechac|rechaz)\\w*"
+  ],
+  "no_es_falla": [
+    "\\bno (se )?(permit|acept|admit|deja)\\w*",
+    "\\bno se (puede|pueden|logra|logran)\\b"
+  ],
+  "comunes": [
+    "sistema",
+    "usuario",
+    "debe",
+    "debera",
+    "bloquear",
+    "bloqueo",
+    "impedir",
+    "impide",
+    "rechazar",
+    "rechaza",
+    "permitir",
+    "permite",
+    "limitar",
+    "limita",
+    "cuando",
+    "antes",
+    "despues",
+    "cada",
+    "sin",
+    "con",
+    "todo"
   ]
 }

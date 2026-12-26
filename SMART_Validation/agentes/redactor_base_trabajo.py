@@ -454,6 +454,9 @@ class Trabajador:
         if final is None and perfil.rehacer is not None and perfil.consolidacion is not None:
             # Lo que la lectura del documento entero senalo se rehace, una sola vez: no se vuelve a consolidar.
             gastado, info, nuevas = self._rehacer_exclusiones(trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados)
+            if not info["perdido"] and not info["cancelado"]:
+                gastado, info, de_bloqueo = self._pedir_bloqueos(trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados)
+                nuevas |= de_bloqueo
             if not info["perdido"] and not info["cancelado"] and nuevas and perfil.residual is not None:
                 gastado, info = self._leer_residuales(trabajo, perfil, prov, gastado, techo, len(hechas), progreso, descartados, solo=nuevas)
             if not info["perdido"] and not info["cancelado"]:
@@ -881,7 +884,53 @@ class Trabajador:
                       f"Trabajo {tid}: {hechos} exclusion(es) senalada(s) revisada(s), {len(nuevas)} riesgo(s) nuevo(s).")
         return gastado, info, nuevas
 
-    def _guardar_dirigida(self, trabajo, perfil, paquete, tanda, urs_id, res, costo, hechas, progreso, descartados) -> bool:
+    def _pedir_bloqueos(self, trabajo, perfil, prov, gastado, techo, hechas, progreso, descartados):
+        """El riesgo de que un bloqueo exigido no actue y que falta: una repesca dirigida por requisito, con el cupo que dice el perfil. Lo que
+        no entra o no llega queda como hallazgo del guardado. Devuelve (gastado, info, ids de las filas nuevas)."""
+        tid, modelo = trabajo["id"], trabajo["modelo"]
+        info, nuevas, rh = {"perdido": False, "cancelado": False}, set(), perfil.rehacer
+        entrada = perfil.consolidacion.entrada(progreso)
+        paquete = self._paquete_vigente(trabajo) if entrada is not None else None
+        if paquete is None:
+            return gastado, info, nuevas
+        for urs_id in rh.bloqueos_a_pedir(alm.filas_de(self._get_db(), tid), paquete, entrada):
+            paquete = self._paquete_vigente(trabajo)
+            if paquete is None:
+                break
+            antes = rh.filas_con_riesgo(alm.filas_de(self._get_db(), tid), urs_id)
+            tanda = rh.tanda_dirigida(urs_id, paquete, trabajo["plan"], True, rh.MOTIVO_BLOQUEO)
+            mensaje = perfil.mensaje_usuario(tanda, paquete)
+            reserva = lector_lecturas.techo_usd(perfil.agente, modelo, len(mensaje))
+            causa, res, costo = self._llamada_reservada(
+                trabajo, perfil, gastado, techo, tanda["id"], reserva,
+                lambda envolver: perfil.redactar_tanda(tanda, paquete, envolver(prov), modelo=modelo, tope_usd=reserva),
+                lambda db, r, c: self._registrar_corrida(db, perfil, trabajo, tanda, mensaje, r, c))
+            if causa is not None:
+                info.update(perdido=causa == "perdido", cancelado=causa == "cancelado")
+                break
+            gastado = round(gastado + costo, 6)
+            if res["resultado"] != "redactado":
+                if not alm.guardar_avance(self._get_db(), tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso,
+                                          descartados=descartados, duenio=self._duenio):
+                    info["perdido"] = True
+                break
+            if not self._guardar_dirigida(trabajo, perfil, paquete, tanda, urs_id, res, costo, hechas, progreso, descartados,
+                                          aviso="redactado_por_bloqueo"):
+                info["perdido"] = True
+                break
+            agregadas = rh.filas_con_riesgo(alm.filas_de(self._get_db(), tid), urs_id) - antes
+            nuevas |= agregadas
+            entrada.setdefault("bloqueos", []).append({"urs": urs_id, "r": "riesgo_redactado" if agregadas else "sin_riesgo_valido"})
+            if not alm.guardar_avance(self._get_db(), tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso,
+                                      descartados=descartados, duenio=self._duenio):
+                info["perdido"] = True
+                break
+        if nuevas:
+            self._aud(trabajo, perfil, "consolidacion", f"Trabajo {tid}: {len(nuevas)} riesgo(s) de bloqueo nuevo(s).")
+        return gastado, info, nuevas
+
+    def _guardar_dirigida(self, trabajo, perfil, paquete, tanda, urs_id, res, costo, hechas, progreso, descartados,
+                          aviso: str = "redactado_por_exclusion") -> bool:
         """Guarda de una tanda dirigida solo los riesgos de ese requisito (una exclusion no se admite). La tanda entra al plan si dejo
         algo. False = el trabajo ya no es mio."""
         tid, pid = trabajo["id"], trabajo["project_id"]
@@ -914,7 +963,7 @@ class Trabajador:
         for it in perfil.enriquecer(items, paquete):
             campos = perfil.campos_de_item(it)
             campos = perfil.residual.marcar(campos) if perfil.residual else campos
-            guardar.append({**it, "campos": {**campos, "consolidacion": [{"c": "redactado_por_exclusion"}]}})
+            guardar.append({**it, "campos": {**campos, "consolidacion": [{"c": aviso}]}})
         if not alm.agregar_tandas(db, tid, [tanda], self._duenio):
             return False
         trabajo["plan"] = list(trabajo["plan"]) + [tanda]

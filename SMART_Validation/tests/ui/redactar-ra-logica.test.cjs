@@ -66,6 +66,12 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'sin_registro_de_auditoria', donde: '0' }] });
     assert.ok(v.salteable && v.hallazgos[0].texto.startsWith('Ningún requisito pide un registro de auditoría'));
   });
+  caso('RA: el bloqueo sin riesgo se dice con su requisito y el riesgo redactado por eso lo avisa', () => {
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'bloqueo_sin_riesgo', donde: 'URS-002' }] });
+    assert.ok(v.salteable && v.hallazgos[0].texto.includes('bloqueo') && v.hallazgos[0].texto.includes('(URS-002)'));
+    const a = L.avisosDeConsolidacion(riesgo({ campos: { ...riesgo().campos, consolidacion: [{ c: 'redactado_por_bloqueo' }] } }));
+    assert.ok(a.length === 1 && a[0].includes('bloqueo'), a.join());
+  });
   caso('RA: la pantalla dice que el inicial es sin controles y el residual con los existentes', () => {
     assert.deepStrictEqual(L.paresDeRiesgo({ ri: 12, nivel: 'Medio', rr: 6, nivelResidual: 'Bajo' }),
       [['Riesgo inicial (sin controles)', 12, 'Medio'], ['Riesgo residual (con los controles existentes)', 6, 'Bajo']]);

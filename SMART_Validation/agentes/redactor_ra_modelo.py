@@ -81,6 +81,8 @@ EXPLICACION_DE_MOTIVO = {
 # La repesca dirigida no viene de un descarte: la pide la lectura del documento entero.
 TEXTO_DIRIGIDA = ("La lectura del documento entero señaló que este requisito es una función del sistema con fallas propias: necesita un riesgo "
                   "propio y no admite exclusión.")
+TEXTO_BLOQUEO = ("El requisito es crítico y manda que el sistema impida o limite algo, y ningún riesgo trata el caso en que esa restricción no "
+                 "actúa: proponé el riesgo de que el sistema deje pasar lo que el requisito manda impedir, y su efecto.")
 _ESCALAS = {"S": (1, 5), "P": (1, 3), "D": (1, 3), "Pres": (1, 3), "Dres": (1, 3)}
 
 
@@ -233,7 +235,8 @@ def _bloques_de_repesca(tanda: dict) -> list:
         cods = [c for c in motivos.get(u) or [] if c in EXPLICACION_DE_MOTIVO]
         texto = (" ".join(f"Se descartó ({c}): {EXPLICACION_DE_MOTIVO[c]}." for c in cods)
                  or "El pedido anterior no dejó ni riesgo ni exclusión para este requisito.")
-        texto = TEXTO_DIRIGIDA if tanda.get("dirigida") else texto
+        if tanda.get("dirigida"):
+            texto = TEXTO_BLOQUEO if "bloqueo_sin_riesgo" in (motivos.get(u) or []) else TEXTO_DIRIGIDA
         partes_si = "si" if u in cubiertos else "no"
         out.append(f'<repesca urs="{_attr(u)}" ya_tiene_otro_riesgo="{partes_si}">{texto}</repesca>')
     return out

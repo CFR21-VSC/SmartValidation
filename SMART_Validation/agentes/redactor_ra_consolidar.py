@@ -26,7 +26,8 @@ AGENTE = "redactor_ra_consolidar"
 PASO = "CONSOLIDA"                   # la entrada del progreso del trabajo
 MOTIVOS_EXCLUSION = ("funcion_central", "ya_tiene_riesgos")
 AVISOS = ("fusionada", "duplicado_sin_fusionar", "control_no_aprovechado", "contradiccion", "contradiccion_no_confirmada", "severidad_dispar",
-          "circular", "exclusion_indebida", "redactado_por_exclusion", "control_sumado")
+          "circular", "exclusion_indebida", "redactado_por_exclusion", "control_sumado",
+          "redactado_por_bloqueo")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 1500
 URS_MAX, _NIVELES = 3, ("S", "P", "D")
 CRITICIDAD_ALTA = ("CRITICO", "ALTO")      # las del URS; las funciones del HLRA no sirven de señal (hoy todas salen criticas)
