@@ -1,7 +1,7 @@
 // Rutas del marco por hash. Funciones puras: sin DOM.
 export const SECCIONES_PROYECTO = ['ficha', 'mapa', 'redactar', 'resumen', 'documentos', 'ejecucion', 'reporte', 'trazabilidad', 'libro', 'accesos', 'auditoria'];
 // Documentos que se pueden redactar (los mismos tipos del servidor): lo que va en `?doc=` de la sección «redactar».
-export const TIPOS_REDACTAR = ['URS', 'FRS', 'DS', 'RA', 'HLRA', 'IRA'];
+export const TIPOS_REDACTAR = ['URS', 'FRS', 'DS', 'RA', 'HLRA', 'IRA', 'VP'];
 export const SECCIONES_ADMIN = ['usuarios', 'auditoria', 'auditoria-local', 'configuracion'];
 
 // Codigo de un proceso del mapa (PR1, PR2...): el hash lleva siempre el codigo, nunca el nombre.

@@ -80,6 +80,9 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   consolidacion_no_realizada: 'no se pudo hacer la lectura del documento entero que busca riesgos repetidos, controles omitidos y contradicciones',
   contradiccion_sin_riesgo: 'una contradicción entre fuentes que ningún riesgo trata',
   coherencia_no_realizada: 'no se pudo hacer la lectura que revisa la coherencia de cada riesgo con sus valores, su control y su fundamento',
+  documentos_distintos_del_hlra: 'una lista de documentos distinta de la del HLRA guardado', iro_distinto: 'un índice de riesgo operativo distinto del que calculó el HLRA',
+  alcance_pq_distinto: 'un alcance de calificación PQ distinto del que dice el HLRA', hlra_ppq_no_obligatorio: 'El HLRA no marca el PPQ como obligatorio y para GAMP 4 y 5 lo es por defecto: revisalo antes de guardar',
+  cita_inexistente: 'una afirmación sin una fuente que exista', texto_con_juicio: 'un texto que afirma viabilidad o aptitud o recomienda algo',
   hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 export function textoHallazgoAutoverificacion(h) {
@@ -210,12 +213,13 @@ export function resumenTanda(p) {
   return nombre + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
 }
 
-export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA' };
+export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA', VP: 'VP' };
 export const NOMBRE_DOC = {
   URS: 'Especificación de requerimientos de usuario', FRS: 'Especificación de requerimientos funcionales', DS: 'Especificación de diseño',
-  RA: 'Análisis de riesgos', HLRA: 'Análisis de riesgos de alto nivel', IRA: 'Análisis de riesgos de infraestructura'
+  RA: 'Análisis de riesgos', HLRA: 'Análisis de riesgos de alto nivel', IRA: 'Análisis de riesgos de infraestructura',
+  VP: 'Plan de validación'
 };
-const COLOR = { URS: 'requi', FRS: 'requi', DS: 'requi', RA: 'riski', HLRA: 'riski', IRA: 'riski' };   // quién lo redacta (para el dibujo)
+const COLOR = { URS: 'requi', FRS: 'requi', DS: 'requi', RA: 'riski', HLRA: 'riski', IRA: 'riski', VP: 'riski' };   // quién lo redacta (para el dibujo)
 export const personajeDe = (tipo) => (Object.hasOwn(COLOR, tipo) ? COLOR[tipo] : null);
 
 // Lo propio de cada documento: cómo se llama cada elemento, dónde está lo que propuso el agente, qué mostrar de cada clase y qué pide
@@ -304,12 +308,34 @@ DOCUMENTOS.RA = {
     ficha_vacia: 'La ficha del sistema está casi vacía: los riesgos van a tener menos detalle.'
   }
 };
+// El VP: el agente escribe propósito, alcance y estrategia; los nombres y las fechas los completa la persona al editar cada fila.
+DOCUMENTOS.VP = {
+  confirmacion: 'Falta confirmar el tipo de validación.',
+  detalle: {
+    responsable: [['Rol', 'rol'], ['Nombre', 'nombre', null, 'Pendiente de definir']],
+    cronograma: [['Etapa', 'etapa'], ['Documentos', 'documentos'], ['Fecha', 'fecha', null, 'Pendiente de definir']]
+  },
+  editables: { responsable: [['nombre', 'Nombre']], cronograma: [['fecha', 'Fecha']] },
+  requisitos: [
+    ['hlra', 'HLRA guardado del proyecto', ['hlra_faltante', 'hlra_ambiguo', 'hlra_sin_categoria', 'hlra_sin_tabla_documentos'], 'documentos'],
+    ['gamp', 'Categoría GAMP decidida, igual a la del HLRA', ['categoria_sin_decidir', 'categoria_fuera_de_matriz', 'gamp_distinto_del_hlra'], 'ficha'],
+    ['sin_vp', 'El proyecto todavía no tiene VP', ['vp_existente'], 'documentos']
+  ],
+  avisos: {
+    urs_faltante: 'No hay URS: el plan se redacta igual, sin ese contexto.',
+    frs_faltante: 'No hay FRS: el plan se redacta igual, sin ese contexto.',
+    ra_faltante: 'No hay análisis de riesgos (RA): la estrategia se justifica solo con el HLRA.',
+    mapa_faltante: 'No hay un mapa del proceso cerrado: el plan se redacta sin ese contexto.',
+    ficha_vacia: 'La ficha del sistema está casi vacía: el plan va a tener menos detalle.',
+    descripcion_faltante: 'No hay descripción del sistema: el plan se redacta sin ella.'
+  }
+};
 export const descriptorDe = (tipo) => ({ ...DEFECTO, ...(Object.hasOwn(DOCUMENTOS, tipo) ? DOCUMENTOS[tipo] : {}) });
 export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
   funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha', riesgo: 'Riesgo', exclusion: 'Requisito sin riesgo',
-  alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
+  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
 
@@ -402,7 +428,12 @@ const FALTANTES = {
   frs_faltante_gamp: 'Falta el FRS del proyecto: para GAMP 4 y 5 el RA parte de los requisitos funcionales. Se carga en «Documentos» o se redacta primero.',
   frs_sin_requisitos: 'El FRS del proyecto no tiene ningún requisito que se pueda leer.',
   frs_ambiguo: 'El proyecto tiene más de un FRS: no se puede elegir cuál usar.',
-  ra_existente: 'El proyecto ya tiene un RA: en esta versión no se vuelve a redactar.'
+  ra_existente: 'El proyecto ya tiene un RA: en esta versión no se vuelve a redactar.',
+  hlra_ambiguo: 'El proyecto tiene más de un HLRA: no se puede elegir cuál usar.',
+  hlra_sin_categoria: 'El HLRA guardado no declara una categoría GAMP que se pueda leer.',
+  hlra_sin_tabla_documentos: 'El HLRA guardado no tiene la tabla de documentos aplicables.',
+  gamp_distinto_del_hlra: 'El HLRA guardado declara otra categoría GAMP que la del proyecto. Actualizá el HLRA o la categoría.',
+  vp_existente: 'El proyecto ya tiene un VP: en esta versión no se vuelve a redactar.'
 };
 const RE_ID_URS = /^URS(?:-NF)?-\d{3,4}$/;
 // Los ids de requisitos que el servidor nombra en `detalle` (solo ids con forma de URS: nunca texto libre), de a lo sumo 20.
@@ -839,6 +870,12 @@ export function sinConfirmarPorCampo(pendientes, camposItem) {
 // [{titulo, items: [texto]}] más una línea resumen; null si no hay cobertura.
 export function filasCobertura(c) {
   if (!c || typeof c !== 'object') return null;
+  if (Array.isArray(c.documentos_vp)) {       // VP: documentos que lleva el plan según el HLRA y filas sin nombre o sin fecha
+    const lleva = c.documentos_vp.map(String), fuera = (Array.isArray(c.no_aplican) ? c.no_aplican : []).map(String);
+    const n = (x) => (Number.isInteger(x) ? x : 0);
+    return { resumen: 'El plan lleva ' + lleva.length + ' documento(s) según el HLRA. Sin nombre: ' + n(c.sin_nombre) + ' responsable(s). Sin fecha: ' + n(c.sin_fecha) + ' etapa(s).',
+      listas: [{ titulo: 'Documentos del plan (' + lleva.length + ')', items: lleva }, { titulo: 'No aplican (' + fuera.length + ')', items: fuera }] };
+  }
   if (Array.isArray(c.urs_sin_riesgo)) {      // RA: requisitos sin riesgo ni exclusión y fuentes que ninguna tanda pudo mostrar
     const sin = c.urs_sin_riesgo.filter((u) => u && typeof u.id === 'string').map((u) => u.id);
     const perdidas = (Array.isArray(c.fuentes_sin_tanda) ? c.fuentes_sin_tanda : []).map(String);
@@ -941,6 +978,8 @@ const ERRORES = (doc, u) => ({
   frs_ambiguo: 'El proyecto tiene más de un FRS: no se puede elegir cuál usar.',
   ra_existente: 'El proyecto ya tiene un RA: en esta versión no se vuelve a redactar.',
   ra_ambiguo: 'El proyecto tiene más de un RA: no se puede elegir cuál usar.',
+  vp_existente: 'El proyecto ya tiene un VP: en esta versión no se vuelve a redactar.',
+  vp_ambiguo: 'El proyecto tiene más de un VP: no se puede elegir cuál usar.',
   modelo_mal_configurado: 'El modelo del redactor está mal configurado en el servidor. Avisale a quien administra el servidor.',
   tope_mal_configurado: 'El tope de gasto está mal configurado. Avisale a quien administra el servidor.',
   particion_invalida: 'No se pudo repartir el trabajo en tandas. Avisale a quien administra el servidor.',

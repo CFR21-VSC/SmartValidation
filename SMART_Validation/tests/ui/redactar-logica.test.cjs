@@ -471,6 +471,15 @@ const UI = path.join(RAIZ, 'ui');
     assert.match(L.mensajeDeError('verif_pendiente', null, 'HLRA'), /segunda lectura/);
     assert.match(L.mensajeDeError('ya_decidido', null, 'HLRA'), /ya se decidió/);
   });
+  caso('VP: descriptor, faltantes con texto, cobertura y hallazgos propios', () => {
+    assert.strictEqual(L.ROTULO_DOC.VP, 'VP');
+    assert.deepStrictEqual(L.descriptorDe('VP').editables, { responsable: [['nombre', 'Nombre']], cronograma: [['fecha', 'Fecha']] });
+    for (const c of ['documentos_distintos_del_hlra', 'iro_distinto', 'alcance_pq_distinto', 'hlra_ppq_no_obligatorio', 'cita_inexistente', 'texto_con_juicio']) {
+      assert.notStrictEqual(L.textoHallazgoAutoverificacion({ codigo: c, donde: 'PQ' }), 'una inconsistencia (PQ)');
+    }
+    const c = L.filasCobertura({ documentos_vp: ['HLRA', 'VP'], no_aplican: ['DS'], sin_nombre: 5, sin_fecha: 2 });
+    assert.match(c.resumen, /2 documento\(s\).*Sin nombre: 5.*Sin fecha: 2/);
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();
