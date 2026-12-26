@@ -4,6 +4,7 @@ Prueba), proveedor simulado."""
 import copy
 import dataclasses
 import json
+import re
 
 import pytest
 
@@ -44,9 +45,33 @@ def _excl(ident, urs="URS-003", motivo="No tiene un modo de falla funcional prop
 
 
 def _resp(**kw):
-    base = {"duplicados": [], "exclusiones_a_revisar": [], "controles_omitidos": [], "contradicciones": [], "circulares": []}
+    base = {"duplicados": [], "exclusiones_a_revisar": [], "controles_por_fila": [], "contradicciones": [], "circulares": []}
     base.update(kw)
     return base
+
+
+def _por_fila(rid, *candidatos):
+    return {"fila": rid, "candidatos": [{"origen": o, "cita": c} for o, c in candidatos]}
+
+
+def _completa(respuesta, rids):
+    """La respuesta con una entrada vacia por cada fila sin control que no traiga la suya."""
+    if not isinstance(respuesta, dict) or "controles_por_fila" not in respuesta:
+        return respuesta
+    ya = {x["fila"] for x in respuesta["controles_por_fila"]}
+    return {**respuesta, "controles_por_fila": list(respuesta["controles_por_fila"]) + [_por_fila(r) for r in rids if r not in ya]}
+
+
+def _completar_solo(proveedor):
+    """El simulado contesta la pregunta fila por fila con lo que cada pedido exige: las pruebas solo escriben los candidatos."""
+    pedir = proveedor.pedir
+
+    def resolver(**kw):
+        rids = re.findall(r'<riesgo id="(r\d+)"[^>]*pide_control="si"', kw["usuario"])
+        if proveedor._guion:
+            proveedor._guion[0] = _completa(proveedor._guion[0], rids)
+        return pedir(**kw)
+    proveedor.pedir = resolver
 
 
 def _lote(filas, p=None):
@@ -65,7 +90,7 @@ def _rid(lote, fila_id):
 def _aplicar(filas, fabrica, p=None):
     p = p or _p()
     lote = _lote(filas, p)
-    veredicto = cons.validar(lote, fabrica(lote))
+    veredicto = cons.validar(lote, _completa(fabrica(lote), lote["sin_control"]))
     assert veredicto is not None
     return cons.aplicar(filas, [(lote, veredicto)], p, completa=True)
 
@@ -77,7 +102,7 @@ def test_el_esquema_es_estricto_y_los_objetos_repetidos_van_en_defs():
     assert set(esq["required"]) == set(esq["properties"]) == set(_resp()) and esq["additionalProperties"] is False
     for nombre, d in esq["$defs"].items():
         assert d["additionalProperties"] is False and set(d["required"]) == set(d["properties"]), nombre
-    for k in ("duplicados", "exclusiones_a_revisar", "controles_omitidos", "contradicciones"):
+    for k in ("duplicados", "exclusiones_a_revisar", "controles_por_fila", "contradicciones"):
         assert set(esq["properties"][k]["items"]) == {"$ref"}, k
     assert "anyOf" not in json.dumps(esq)
 
@@ -115,15 +140,45 @@ def test_una_forma_invalida_no_se_acepta(respuesta):
 
 def test_verificar_reintenta_una_vez_la_forma_y_falla_cerrado():
     lote = _lote([_fila("f1")])
-    prov = ProveedorSimulado([{"duplicados": []}, _resp()])
+    bien = _completa(_resp(), lote["sin_control"])
+    prov = ProveedorSimulado([{"duplicados": []}, bien])
     r = cons.verificar_lote(lote, prov, modelo=MODELO)
     assert r["resultado"] == "verificado" and r["uso"]["intentos"] == 2
     r = cons.verificar_lote(lote, ProveedorSimulado([{"x": 1}, {"x": 1}]), modelo=MODELO)
     assert r["resultado"] == "error_contrato" and r["veredicto"] is None
     r = cons.verificar_lote(lote, ProveedorSimulado([{"_error": "limite"}]), modelo=MODELO)
     assert r["resultado"] == "error_proveedor" and r["error"]["codigo"] == "limite"
-    r = cons.verificar_lote(lote, ProveedorSimulado([_resp()]), modelo=MODELO, tope_usd=0.0)
+    r = cons.verificar_lote(lote, ProveedorSimulado([bien]), modelo=MODELO, tope_usd=0.0)
     assert r["resultado"] == "tope" and r["uso"]["intentos"] == 0
+
+
+# ── la pregunta por el control, fila por fila ────────────────────────────
+
+def test_el_pedido_marca_las_filas_sin_control_y_la_respuesta_debe_traerlas_todas():
+    con = _fila("f2", control="El sistema avisa cuando un pedido queda repetido", origenes=[{"tipo": "frs", "ref": "FRS-001"}])
+    lote = _lote([_fila("f1"), con, _fila("f3"), _fila("f4", estado="descartado"), _excl("e1")])
+    assert lote["sin_control"] == [_rid(lote, "f1"), _rid(lote, "f3")]
+    assert lote["mensaje"].count('pide_control="si"') == 2
+    bien = [_por_fila("r01"), _por_fila(_rid(lote, "f3"), ("c01", "x" * 20), ("c02", "y" * 20))]
+    assert cons.validar(lote, _resp(controles_por_fila=bien)) is not None
+    for mala in (bien[:1], bien + [_por_fila("r01")], bien + [_por_fila("r02")], bien + [_por_fila("r99")],
+                 [bien[0], _por_fila("r03", ("c01", "a"), ("c02", "b"), ("c03", "c"))], [bien[0], {"fila": "r03"}]):
+        assert cons.validar(lote, _resp(controles_por_fila=mala)) is None, mala
+
+
+def test_los_dos_candidatos_de_una_fila_quedan_avisados_cada_uno_con_su_fuente():
+    r = _aplicar([_fila("f1")], lambda l: _resp(controles_por_fila=[_por_fila(
+        "r01", (_cid(l, "FRS-001"), "exige escribir el motivo"), (_cid(l, "FRS-003"), "sin escribir ningun motivo"))]))
+    avisos = r["campos"]["f1"][0]["consolidacion"]
+    assert [(a["c"], a["origen"]["ref"]) for a in avisos] == [("control_no_aprovechado", "FRS-001"), ("control_no_aprovechado", "FRS-003")]
+    assert mod.campos_ok(r["campos"]["f1"][0])
+
+
+def test_las_instrucciones_piden_el_control_de_cada_fila_y_no_desalientan_proponerlo():
+    t = cons.texto_sistema()
+    assert "controles_por_fila" in t and "controles_omitidos" not in t and 'pide_control="si"' in t
+    cierre = t.strip().splitlines()[-1]
+    assert "salvo" in cierre and "controles_por_fila" in cierre
 
 
 # ── lo que hace el servidor ─────────────────────────────────────────────────
@@ -186,7 +241,7 @@ def test_el_control_circular_vuelve_al_inicial_con_motivo_en_codigo():
 
 def test_el_control_omitido_solo_avisa_si_la_cita_esta_en_la_fuente():
     def fabrica(cita):
-        return lambda l: _resp(controles_omitidos=[{"fila": "r01", "origen": _cid(l, "FRS-001"), "cita": cita}])
+        return lambda l: _resp(controles_por_fila=[_por_fila("r01", (_cid(l, "FRS-001"), cita))])
     r = _aplicar([_fila("f1")], fabrica("exige escribir el motivo"))
     campos = r["campos"]["f1"][0]
     (aviso,) = campos["consolidacion"]
@@ -271,6 +326,7 @@ def _mundo(tmp_path, guion, techo=5.0):
     r1, r2 = riesgo(urs=["URS-001"]), riesgo(peligro="El mismo resultado queda anulado sin rastro y nadie puede saber cual era", urs=["URS-001"])
     m = Mundo(str(tmp_path / "ra.db"), [salida([r1, r2])] + guion, perfiles_de=lambda t: perfil)
     m.t._leer_fuentes = lambda db, pid, tipo: {"ok": True, "faltantes": [], "avisos": [], "paquete": _p()}
+    _completar_solo(m.prov)
     m.crear(tipo="RA", plan=plan, techo=techo)
     m.db.execute("UPDATE redactor_trabajos SET huella_fuentes = ? WHERE id = ?", (fu.huella_paquete(_p()), m.tid))
     return m
@@ -326,7 +382,7 @@ def test_un_trabajo_ya_consolidado_no_vuelve_a_llamar(tmp_path):
 
 
 def test_ni_la_auditoria_ni_la_bitacora_ni_la_consola_llevan_texto(tmp_path, capsys):
-    m = _mundo(tmp_path, [_resp(controles_omitidos=[{"fila": "r01", "origen": "c01", "cita": MARCA}])])
+    m = _mundo(tmp_path, [_resp(controles_por_fila=[_por_fila("r01", ("c01", MARCA))])])
     _correr(m)
     registrado = json.dumps([dict(r) for r in m.con.execute("SELECT * FROM agent_runs").fetchall()], default=str)
     assert MARCA not in registrado and TEXTO_A not in registrado and TEXTO_A not in json.dumps(m.eventos)

@@ -28,7 +28,12 @@ def _riesgo(urs, peligro, S=3, P=2, D=2, fundamento="Afecta la confiabilidad del
             "origen_peligro": [{"tipo": "urs", "ref": list(urs)[0]}], "contradiccion": False}
 
 
-CONSOLIDACION_SIN_NADA = {"duplicados": [], "exclusiones_a_revisar": [], "controles_omitidos": [], "contradicciones": [], "circulares": []}
+CONSOLIDACION_SIN_NADA = {"duplicados": [], "exclusiones_a_revisar": [], "controles_por_fila": [], "contradicciones": [], "circulares": []}
+
+
+def consolidacion_sin_nada(*filas, **cambios):
+    """La lectura del documento entero sin nada que senalar, con su respuesta (vacia) por cada fila sin control (`filas`: sus numeros)."""
+    return {**CONSOLIDACION_SIN_NADA, "controles_por_fila": [{"fila": f"r{n:02d}", "candidatos": []} for n in filas], **cambios}
 
 
 def coherencia_sin_nada(filas):
@@ -45,7 +50,7 @@ def guion_ra():
          "exclusiones": []},
         {"riesgos": [], "exclusiones": [{"urs": ["URS-NF-001"], "motivo": "La conservacion del registro no tiene un modo de falla funcional propio"}]},
         {"riesgos": [_riesgo(["URS-NF-002"], "Una consulta tarda demasiado y el analista trabaja con datos desactualizados")], "exclusiones": []},
-        CONSOLIDACION_SIN_NADA, coherencia_sin_nada(4)]
+        consolidacion_sin_nada(1, 2, 3, 4), coherencia_sin_nada(4)]
 
 
 @pytest.fixture(scope="module")

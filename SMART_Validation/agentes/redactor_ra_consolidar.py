@@ -6,7 +6,8 @@ todo lo que cambia lo decide este modulo de forma determinista y queda anotado e
 - exclusiones a revisar: no se cambian; quedan senaladas y son el hallazgo `exclusion_indebida` al guardar. El codigo senala ademas, sin
   depender de la lectura, la de un requisito de criticidad alta que ningun riesgo traza (salvo la derivada al IRA y la de un requisito que
   solo delimita el alcance o el entorno).
-- controles omitidos: aviso `control_no_aprovechado` en la fila, solo si la cita esta en la fuente. La persona decide; no cambia puntajes.
+- control por fila: cada riesgo vivo sin control recibe su respuesta (hasta dos candidatos, o ninguno). El candidato cuya cita esta en la
+  fuente queda como aviso `control_no_aprovechado`; despues otra lectura lo juzga (ver `redactor_ra_rehacer`). Aca no cambia puntajes.
 - contradicciones: con las dos citas verificadas, marca la fila que la trata o, si ninguna, es el hallazgo `contradiccion_sin_riesgo`.
 - circulares: el residual vuelve al inicial.
 
@@ -29,6 +30,7 @@ AVISOS = ("fusionada", "duplicado_sin_fusionar", "control_no_aprovechado", "cont
           "circular", "exclusion_indebida", "redactado_por_exclusion", "control_sumado")
 CITA_MIN, CITA_MAX, FUENTE_MAX = 10, 200, 1500
 URS_MAX, _NIVELES = 3, ("S", "P", "D")
+CANDIDATOS_MAX = 2                   # controles que la lectura puede proponer para una fila
 CRITICIDAD_ALTA = ("CRITICO", "ALTO")      # las del URS; las funciones del HLRA no sirven de señal (hoy todas salen criticas)
 _RESIDUALES = (("Pres", "P"), ("Dres", "D"))
 _CAMPOS_USO = ("tokens_entrada", "tokens_salida", "tokens_cache_escritura", "tokens_cache_lectura")
@@ -52,11 +54,12 @@ def esquema_salida() -> dict:
     def lista(nombre):
         return {"type": "array", "items": {"$ref": "#/$defs/" + nombre}}
     lado = {"$ref": "#/$defs/lado"}
-    return {**_obj({"duplicados": lista("grupo"), "exclusiones_a_revisar": lista("exclusion"), "controles_omitidos": lista("omitido"),
+    return {**_obj({"duplicados": lista("grupo"), "exclusiones_a_revisar": lista("exclusion"), "controles_por_fila": lista("por_fila"),
                     "contradicciones": lista("contradiccion"), "circulares": textos}),
             "$defs": {"grupo": _obj({"filas": textos}),
                       "exclusion": _obj({"urs": texto, "motivo": {"type": "string", "enum": list(MOTIVOS_EXCLUSION)}}),
-                      "omitido": _obj({"fila": texto, "origen": texto, "cita": texto}),
+                      "por_fila": _obj({"fila": texto, "candidatos": lista("candidato")}),
+                      "candidato": _obj({"origen": texto, "cita": texto}),
                       "lado": _obj({"origen": texto, "cita": texto}),
                       "contradiccion": _obj({"a": lado, "b": lado, "fila": texto})}}
 
@@ -114,8 +117,9 @@ def _bloque_riesgo(rid, fila, por_urs, cids) -> str:
     reqs = "\n".join(f'<requisito urs="{_attr(u)}">{_san(por_urs.get(u, ""))}</requisito>' for u in _urs(fila))
     citas = " ".join(cids[(o.get("tipo"), o.get("ref"))] for o in fila.get("origenes") or [] if (o.get("tipo"), o.get("ref")) in cids)
     nums = " ".join(f'{k}="{int(c[k + "_propuesta"])}"' for k in ("S", "P", "D", "Pres", "Dres"))
+    pide = "" if c.get("control") else ' pide_control="si"'
     return (f'<riesgo id="{rid}" urs="{_attr(" ".join(_urs(fila)))}" brecha="{_attr(c.get("gap") or "")}" '
-            f'contradiccion="{"si" if c.get("contradiccion") else "no"}">\n{reqs}\n<peligro>{_san(fila["texto"])}</peligro>\n'
+            f'contradiccion="{"si" if c.get("contradiccion") else "no"}"{pide}>\n{reqs}\n<peligro>{_san(fila["texto"])}</peligro>\n'
             f'<valores {nums}/>\n<control fuentes="{citas}">{_san(c.get("control") or "")}</control>\n</riesgo>')
 
 
@@ -145,7 +149,8 @@ def _relacionadas(filas: list) -> list:
 
 def partes(filas: list, paquete: dict) -> list:
     """Los lotes de la lectura: uno solo si entra en `RA_CONSOLIDAR_MAX_CAR`; si no, por grupos de requisitos relacionados, con cada fuente en la
-    parte cuyas filas mas se le parecen. Nada queda fuera. Cada lote: {"mensaje", "filas": {rid: fila_id}, "fuentes": {cid: fuente}}."""
+    parte cuyas filas mas se le parecen. Nada queda fuera. Cada lote: {"mensaje", "filas": {rid: fila_id}, "fuentes": {cid: fuente},
+    "sin_control": [rid] de las filas por las que la respuesta tiene que contestar}."""
     riesgos, exclusiones = _vivas(filas, "riesgo"), _vivas(filas, "exclusion")
     if not riesgos and not exclusiones:
         return []
@@ -192,6 +197,7 @@ def partes(filas: list, paquete: dict) -> list:
     de_cid = {cid: f for (cid, f) in zip(bloque_fuente, fuentes)}
     return [{"mensaje": "\n".join(["<ra>"] + [bloque[f["id"]] for f in l["filas"]] + contexto + [bloque_fuente[c] for c in l["fuentes"]] + ["</ra>"]),
              "filas": {rids[f["id"]]: f["id"] for f in l["filas"] if f["id"] in rids},
+             "sin_control": [rids[f["id"]] for f in l["filas"] if f["id"] in rids and not _campos(f).get("control")],
              "fuentes": {c: de_cid[c] for c in l["fuentes"]}} for l in lotes]
 
 
@@ -206,7 +212,8 @@ def _es(x, claves: dict) -> bool:
 
 
 def validar(lote: dict, texto):
-    """La respuesta como dict, o None si no tiene la forma exacta. Una referencia desconocida no es un error de forma: se ignora al aplicar."""
+    """La respuesta como dict, o None si no tiene la forma exacta. Una referencia desconocida no es un error de forma: se ignora al aplicar.
+    La excepcion es el control por fila: tiene que venir una entrada por cada fila sin control del lote, sin repetidas ni ajenas."""
     try:
         obj = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
@@ -216,10 +223,13 @@ def validar(lote: dict, texto):
     lado = lambda v: _es(v, {"origen": cadena, "cita": _cita})      # noqa: E731
     forma = {"duplicados": lista_de(lambda g: _es(g, {"filas": lista_de(cadena)})),
              "exclusiones_a_revisar": lista_de(lambda e: _es(e, {"urs": cadena, "motivo": lambda v: v in MOTIVOS_EXCLUSION})),
-             "controles_omitidos": lista_de(lambda o: _es(o, {"fila": cadena, "origen": cadena, "cita": _cita})),
+             "controles_por_fila": lista_de(lambda o: _es(o, {"fila": cadena, "candidatos": lambda v: isinstance(v, list) and len(v) <= CANDIDATOS_MAX
+                                                              and all(_es(x, {"origen": cadena, "cita": _cita}) for x in v)})),
              "contradicciones": lista_de(lambda c: _es(c, {"a": lado, "b": lado, "fila": cadena})),
              "circulares": lista_de(cadena)}
-    return obj if _es(obj, forma) else None
+    if not _es(obj, forma) or sorted(x["fila"] for x in obj["controles_por_fila"]) != sorted(lote["sin_control"]):
+        return None
+    return obj
 
 
 def verificar_lote(lote: dict, proveedor, *, modelo: str, tope_usd: float | None = None, reloj=time.monotonic) -> dict:
@@ -458,7 +468,7 @@ def aplicar(filas: list, respuestas: list, paquete: dict, *, completa: bool) -> 
     for lote, v in respuestas:
         fila, fuente = lote["filas"].get, lote["fuentes"].get
         circulares += [fila(r) for r in v["circulares"] if fila(r)]
-        omitidos += [(fila(o["fila"]), fuente(o["origen"]), o["cita"]) for o in v["controles_omitidos"]]
+        omitidos += [(fila(o["fila"]), fuente(x["origen"]), x["cita"]) for o in v["controles_por_fila"] for x in o["candidatos"]]
         contradicciones += [(fuente(c["a"]["origen"]), c["a"]["cita"], fuente(c["b"]["origen"]), c["b"]["cita"], fila(c["fila"]))
                             for c in v["contradicciones"]]
         grupos += [[fila(r) for r in g["filas"] if fila(r)] for g in v["duplicados"]]

@@ -25,7 +25,7 @@ ESFUERZO_POR_AGENTE = {"clasificador_gamp": "low", "lector_descripcion": "low", 
                        "verificador": "low"}
 MAX_TOKENS_SALIDA = {"clasificador_gamp": 6000, "lector_descripcion": 8000, "lector_levantamiento": 16000, "lector_depuracion": 16000,
                      "mapeador": 5000, "redactor_urs": 16000, "redactor_hlra": 12000, "redactor_frs": 16000, "redactor_ra": 16000,
-                     "redactor_ra_residual": 4000, "redactor_ra_consolidar": 8000, "redactor_ra_coherencia": 8000,
+                     "redactor_ra_residual": 4000, "redactor_ra_consolidar": 16000, "redactor_ra_coherencia": 8000,
                      "verificador": 6000}
 ESPERA_S_POR_AGENTE = {"clasificador_gamp": 120, "lector_descripcion": 240, "lector_levantamiento": 300, "lector_depuracion": 300,
                        "mapeador": 120, "redactor_urs": 300, "redactor_hlra": 300, "redactor_frs": 300, "redactor_ra": 300,
@@ -42,14 +42,14 @@ CAR_POR_TOKEN_ESTIMADO_POR_AGENTE = {"redactor_hlra": 2.25}
 TOKENS_SISTEMA_ESTIMADO_POR_AGENTE = {"redactor_hlra": 5000, "verificador": 1200}
 TOKENS_SALIDA_TIPICOS = {"lector_descripcion": 4000, "lector_levantamiento": 4000,   # por bloque
                          "lector_depuracion": 5000, "mapeador": 1500, "redactor_urs": 6000, "redactor_hlra": 5200, "redactor_frs": 6000, "redactor_ra": 6000,
-                         "redactor_ra_residual": 1200, "redactor_ra_consolidar": 2000, "redactor_ra_coherencia": 3000, "verificador": 1500}   # verificador: por lote de hasta 15 items
+                         "redactor_ra_residual": 1200, "redactor_ra_consolidar": 4000, "redactor_ra_coherencia": 3000, "verificador": 1500}   # verificador: por lote de hasta 15 items
 # Segunda lectura de los residuales del RA: filas por llamada, y los supuestos del estimado (filas que bajan por tanda y largo de un lote).
 RA_RESIDUAL_LOTE = 8
 RA_RESIDUAL_FILAS_POR_TANDA, RA_RESIDUAL_CARACTERES = 4, 16000
 # Consolidacion del RA: largo maximo del mensaje de una llamada (si no entra, se parte por requisitos relacionados) y lo que supone el estimado.
 RA_CONSOLIDAR_MAX_CAR = 80000
 RA_CONSOLIDAR_CARACTERES = 40000
-RA_REHACER_TANDAS, RA_REHACER_LOTES = 2, 1      # lugar en el maximo confirmado para lo que la consolidacion manda rehacer
+RA_REHACER_TANDAS, RA_REHACER_LOTES = 2, 3      # lugar en el maximo confirmado para lo que la consolidacion manda rehacer
 # Coherencia del RA (ultima lectura): filas por llamada, y los supuestos del estimado (filas por tanda y largo de un lote).
 RA_COHERENCIA_LOTE = 8
 RA_COHERENCIA_FILAS_POR_TANDA, RA_COHERENCIA_CARACTERES = 4, 24000
