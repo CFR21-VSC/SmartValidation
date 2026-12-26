@@ -334,3 +334,27 @@ def test_el_resumen_suma_las_corridas_de_coherencia_y_no_lleva_ids():
     c = rutas.coherencia_de(entradas)
     assert (c["resultado"], c["reescritos"], c["corregidos"]) == ("leida", 3, 1) and "leidas" not in c
     assert rutas.coherencia_de([]) is None
+
+
+# ── lo que se dice del riesgo sin controles no niega el control citado ──────
+
+CITADO = "El sistema avisa cuando un pedido queda repetido"
+
+
+def _contradice(texto, control=CITADO):
+    return coh.contradice_controles(texto, peligro="Se carga dos veces el mismo pedido", control=control, fuentes=control,
+                                    valores={"S": 3, "P": 3, "D": 3, "Pres": 3, "Dres": 2})
+
+
+@pytest.mark.parametrize("texto", ["Sin controles nada lo revela; el sistema avisa la repeticion",
+                                   "Sin control, nada lo detecta. El aviso del sistema permite verlo",
+                                   "Sin ningún control nadie lo advierte: el sistema avisa el caso"])
+def test_la_clausula_sobre_el_riesgo_sin_controles_no_niega_el_control(texto):
+    assert _contradice(texto) is False
+
+
+@pytest.mark.parametrize("texto", ["Sin controles es frecuente. Nada lo detecta en la carga",
+                                   "Sin controles es frecuente, y el sistema no tiene control para verlo",
+                                   "Sin controles es frecuente pero no se detecta luego"])
+def test_negar_el_control_fuera_de_esa_clausula_se_sigue_rechazando(texto):
+    assert _contradice(texto) is True

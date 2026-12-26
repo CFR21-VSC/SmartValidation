@@ -180,6 +180,8 @@ _FAMILIAS = {nombre: re.compile(r"\b" + patron) for nombre, patron in (
     ("supervision", r"supervis(?:a|an|ado|ada|ion)\b"), ("auditoria", r"audit"), ("alerta", r"(?:alert|avis|notific)"),
     ("deteccion", r"detecta"), ("bloqueo", r"bloque"), ("impedimento", r"(?:impid|imped)"), ("restriccion", r"(?:restring|restrinj|restric)"),
     ("control", r"control(?:a|an|es)?\b"))}
+# lo que la clausula «sin controles ...» dice es el riesgo inicial: no niega el control que la fila cita
+_SIN_CONTROLES = re.compile(r"\bsin (?:ningun )?control(?:es)?\b\s*,?(?:(?!\b(?:pero|aunque)\b)[^.,;:])*")
 _NEGACION = re.compile(r"\b(?:no|sin|ni|nunca|nada|nadie|ningun\w*)\b")
 
 
@@ -202,8 +204,9 @@ def contradice_controles(fundamento: str, *, peligro: str, control: str, fuentes
     afirmadas = _afirmadas(t)
     if not control:
         return bool(afirmadas)
-    if _NIEGA_CONTROL.search(t) or (valores["Dres"] < valores["D"] and _NIEGA_DETECCION.search(t)) \
-            or (valores["Pres"] < valores["P"] and _NIEGA_PREVENCION.search(t)):
+    negado = _SIN_CONTROLES.sub(" ", t)
+    if _NIEGA_CONTROL.search(negado) or (valores["Dres"] < valores["D"] and _NIEGA_DETECCION.search(negado)) \
+            or (valores["Pres"] < valores["P"] and _NIEGA_PREVENCION.search(negado)):
         return True
     base = af.norm(f"{control} . {fuentes}")
     preventivo, detectivo, automatico = ctl.tipos_de_control(control)
