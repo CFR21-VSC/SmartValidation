@@ -7,6 +7,7 @@ from . import redactor_afirmaciones as _af
 from . import redactor_procesos_verificar as _pv
 
 _ORDEN = {"MEDIO": 0, "ALTO": 1, "CRITICO": 2}
+MAX_OBLIGATORIOS_LISTADOS = 100      # «Guardar igual» devuelve a lo sumo 200 hallazgos: la lista no puede llenar ese tope
 _CRIT = {"critico": "CRITICO", "critica": "CRITICO", "alto": "ALTO", "alta": "ALTO", "medio": "MEDIO", "media": "MEDIO"}
 _RE_URS = re.compile(r"(?<![A-Za-z0-9])(URS(?:-NF)?-\d{3,4})(?![A-Za-z0-9])")
 COLS_ORIGEN = ("urs origen", "justificacion / origen")
@@ -228,6 +229,12 @@ def completitud(ctx):
     for u in sin:
         if u not in declarados:
             out.append(("urs_en_alcance_fuera_en_silencio", u))
+    # declarado como pendiente o no, un obligatorio o un critico sin requisito lo decide la persona
+    urs = urs_guardado(ctx)
+    graves = [u for u in sin if urs[u]["tipo"] == "M" or urs[u]["crit"] == "CRITICO"]
+    out += [("urs_obligatorio_sin_frs", u) for u in graves[:MAX_OBLIGATORIOS_LISTADOS]]
+    if len(graves) > MAX_OBLIGATORIOS_LISTADOS:
+        out.append(("urs_obligatorio_sin_frs_resto", "0"))
     for u in sorted(declarados & citados):
         out.append(("cobertura_declarada_falsa", u))
     ids_fila = {i for i, _u, _f, _c in _filas_frs(ctx)}

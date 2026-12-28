@@ -13,6 +13,8 @@ from . import mapeador_refs as refs, redactor_frs_urs as fu_urs, redactor_urs_fu
 CONTEXTO_MAX_CAR = 12000
 TIPOS_NF = ("requisitos_sistema", "respaldo_restauracion", "accesos_roles")      # items del levantamiento que alimentan las tandas no funcionales
 SOBRECARGA = 120
+TANDA_MAX_URS = 15      # tope de URS por tanda del FRS (ademas del de caracteres): con tandas largas el modelo deja requisitos sin redactar.
+                        # Lo aplica el perfil del FRS; el RA usa estas mismas funciones sin tope
 
 
 def _largo(r: dict) -> int:
@@ -23,12 +25,13 @@ def _grupo(r: dict) -> str:
     return r["grupo"] or (ta.GRUPO_NF if r["clase"] == "no_funcional" else ta.GRUPO_OTRAS)
 
 
-def _partir(requisitos: list) -> list:
-    """Trozos de a lo sumo TANDA_MAX_CAR caracteres (al menos un requisito por trozo), sin cambiar el orden."""
+def _partir(requisitos: list, max_urs=None) -> list:
+    """Trozos de a lo sumo TANDA_MAX_CAR caracteres (al menos un requisito por trozo) y, con `max_urs`, de a lo sumo esa cantidad de
+    requisitos, sin cambiar el orden."""
     trozos, actual, suma = [], [], 0
     for r in requisitos:
         n = _largo(r)
-        if actual and suma + n > ta.TANDA_MAX_CAR:
+        if actual and (suma + n > ta.TANDA_MAX_CAR or (max_urs and len(actual) >= max_urs)):
             trozos.append(actual)
             actual, suma = [], 0
         actual.append(r)
@@ -38,10 +41,12 @@ def _partir(requisitos: list) -> list:
     return trozos
 
 
-def particionar(paquete: dict, existentes=None) -> list:
+def particionar(paquete: dict, existentes=None, max_urs=None) -> list:
     """Tandas {"id","clase","grupo","items","pasos","existentes"}: funcionales primero (grupos en el orden del URS) y despues las no
-    funcionales. `items` son ids de URS en alcance. Esta version no agrega a un FRS existente: `existentes` siempre sale vacio."""
-    tandas = []
+    funcionales. `items` son ids de URS en alcance. Esta version no agrega a un FRS existente: `existentes` siempre sale vacio.
+    Si el tope `max_urs` llega a partir un grupo, cada tanda lleva ademas `tope_urs`, para que su contexto se calcule sobre la misma
+    particion; si no, las tandas salen iguales que sin tope."""
+    tandas, con_tope = [], False
     for clase in ("funcional", "no_funcional"):
         grupos, orden = {}, []
         for r in paquete["urs"]["requisitos"]:
@@ -53,15 +58,17 @@ def particionar(paquete: dict, existentes=None) -> list:
                 orden.append(g)
             grupos[g].append(r)
         for g in orden:
-            for trozo in _partir(grupos[g]):
+            con_tope = con_tope or bool(max_urs and len(grupos[g]) > max_urs)
+            for trozo in _partir(grupos[g], max_urs):
                 tandas.append({"clase": clase, "grupo": g, "items": [r["id"] for r in trozo], "pasos": []})
     for n, t in enumerate(tandas, 1):
         t["id"] = f"T{n:02d}"
         t["existentes"] = []
-    return [{k: t[k] for k in ("id", "clase", "grupo", "items", "pasos", "existentes")} for t in tandas]
+    tope = {"tope_urs": max_urs} if con_tope else {}
+    return [{**{k: t[k] for k in ("id", "clase", "grupo", "items", "pasos", "existentes")}, **tope} for t in tandas]
 
 
-def repesca(urs_sin_frs: list, paquete: dict, tandas: list) -> list:
+def repesca(urs_sin_frs: list, paquete: dict, tandas: list, max_urs=None) -> list:
     """Tandas «R01», «R02»... solo con los URS en alcance que quedaron sin FRS tras todas las tandas del plan (y que no son un punto
     abierto): mismas reglas de agrupacion y de tamano que la particion. Funcion pura; sin URS sin cubrir devuelve []."""
     ids = {u["id"] for u in urs_sin_frs}
@@ -79,7 +86,7 @@ def repesca(urs_sin_frs: list, paquete: dict, tandas: list) -> list:
                 orden.append(g)
             grupos[g].append(r)
         for g in orden:
-            for trozo in _partir(grupos[g]):
+            for trozo in _partir(grupos[g], max_urs):
                 tandas_r.append({"clase": clase, "grupo": g, "items": [r["id"] for r in trozo], "pasos": [], "existentes": []})
     usados = {t["id"] for t in tandas}
     out = []
@@ -150,7 +157,7 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     if paquete.get("calificado"):         # los pasos del paquete llevan el proceso («PR2.P7»); el URS cita el PR1 sin prefijo
         citados = [c for c in (refs.canonica(p) for p in citados) if c]
     pasos = [p for p in dict.fromkeys(citados) if p in en_mapa]
-    reparto = _reparto_interfaces(paquete, particionar(paquete))
+    reparto = _reparto_interfaces(paquete, particionar(paquete, max_urs=tanda.get("tope_urs")))
     interfaces = [i["ref"] for i in (paquete.get("ficha") or {}).get("interfaces") or [] if reparto.get(i["ref"]) == tanda.get("id")]
     criticas = [f["ref"] for f in (paquete.get("hlra") or {}).get("funciones") or [] if f.get("criticidad") == "CRITICO"]
     return {"items": items, "pasos": pasos, "interfaces": interfaces, "roles": bool((paquete.get("ficha") or {}).get("roles_usuarios")),

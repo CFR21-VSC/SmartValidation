@@ -39,6 +39,8 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   frase_prohibida: 'una frase que no puede ir en el documento', fila_previa_alterada: 'una fila previa del documento que cambió',
   herencia_tipo: 'un tipo (M/D) distinto del que hereda de sus URS', herencia_criticidad: 'una criticidad distinta de la que hereda de sus URS',
   urs_en_alcance_fuera_en_silencio: 'un URS en alcance que quedó sin requisito y sin aviso', cobertura_declarada_falsa: 'una cobertura declarada que no es cierta',
+  urs_obligatorio_sin_frs: 'un URS obligatorio o crítico que quedó sin requisito',
+  urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
   fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
   gamp_distinto: 'una categoría GAMP distinta de la del proyecto', estado_documento: 'el estado de un documento de la validación no corresponde a la categoría',

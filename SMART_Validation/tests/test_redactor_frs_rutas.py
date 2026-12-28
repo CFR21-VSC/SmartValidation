@@ -406,13 +406,13 @@ def test_volver_a_pendiente_deshace_lo_corregido(srv):
 
 
 def _guion_con_omision(repesca_cubre: bool):
-    """El guion de siempre, pero la tanda T02 vuelve vacia (el modelo se olvida de URS-003); la quinta salida es la de la repesca."""
+    """El guion de siempre, pero la tanda T02 vuelve vacia (el modelo se olvida de URS-003); despues vienen las salidas de la repesca."""
     g = guion_frs()
     g[1] = {"requisitos": []}
     if repesca_cubre:
         g.append({"requisitos": _salida_t02()})
     else:
-        g.append({"requisitos": []})
+        g += [{"requisitos": []}, {"requisitos": []}]        # las dos rondas vuelven vacias
     return g
 
 
@@ -453,12 +453,36 @@ def test_un_urs_omitido_se_repesca_una_vez_y_llega_al_documento(srv_omision):
     assert "Pendiente: " not in texto and "URS-003" in texto
 
 
-def test_si_la_repesca_tampoco_lo_cubre_queda_declarado_y_no_se_repite(srv_omision_persistente):
+def test_si_las_dos_rondas_de_repesca_no_lo_cubren_queda_declarado_y_no_hay_tercera(srv_omision_persistente):
     s = srv_omision_persistente
     pid = listo(s)
     tid = crear(s, pid)
     t = esperar(s, pid, tid)
     assert t["estado"] == "listo", (t["error"], t["maximo_usd"], t["gastado_usd"], t["estimado_usd"])
-    assert [x["tanda"] for x in t["progreso"]].count("R01") == 1 and t["tandas_total"] == 5
+    assert [x["tanda"] for x in t["progreso"]][-2:] == ["R01", "R02"] and t["tandas_total"] == 6
     pr = propuesta(s, pid, tid)
     assert [u["id"] for u in pr["cobertura"]["urs_sin_frs"]] == ["URS-003"]
+
+
+@pytest.fixture(scope="module")
+def srv_omision_obligatorio():
+    g = guion_frs()
+    g[2] = {"requisitos": []}                                   # la tanda T03 se olvida de URS-NF-001 (obligatorio y critico)
+    yield from _fixture(g + [{"requisitos": []}, {"requisitos": []}])
+
+
+def test_un_obligatorio_sin_frs_frena_al_guardar_y_se_puede_guardar_igual(srv_omision_obligatorio):
+    s = srv_omision_obligatorio
+    pid, tid = hasta_listo(s)
+    filas = aceptar_todo(s, pid, tid)
+    r = guardar(s, pid, tid, len(filas))
+    assert r.status_code == 422, r.text
+    d = r.json()
+    assert d["hallazgos"] == [{"codigo": "urs_obligatorio_sin_frs", "donde": "URS-NF-001"}] and d["salteable"] is True
+    assert sql(s, "SELECT COUNT(*) AS n FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["n"] == 0
+    r = pedir(s, "adm_a", "POST", rf(pid, f"trabajos/{tid}/guardar"),
+              json={"confirmo_total": len(filas), "autoverificacion_aceptada": d["hallazgos"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["total_autoverificacion_aceptada"] == 1
+    asiento = [e for e in auditoria(s, pid) if e["action"] == "redactor_frs_autoverificacion_aceptada"]
+    assert len(asiento) == 1 and "urs_obligatorio_sin_frs x1" in asiento[0]["detail"]

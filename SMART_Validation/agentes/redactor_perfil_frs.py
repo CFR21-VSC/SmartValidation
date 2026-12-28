@@ -115,10 +115,20 @@ def armar(items: list, paquete: dict, *, inventario=None, base=None, meta=None, 
     return dfr.armar(items, paquete, inventario=inventario, base=base, meta=meta, confirmaciones=confirmaciones, puntos=puntos)
 
 
+def particionar(paquete: dict, existentes=None) -> list:
+    return tn.particionar(paquete, existentes, max_urs=tn.TANDA_MAX_URS)
+
+
 def repesca(filas: list, paquete: dict, tandas: list) -> list:
-    """Los URS en alcance que ninguna tanda cubrio (ni dejo como punto abierto) vuelven a pedirse en tandas propias, una sola vez."""
+    """Los URS en alcance que ninguna tanda cubrio (ni dejo como punto abierto) vuelven a pedirse en tandas propias."""
     sin = dfr.cobertura_de(filas, paquete, aparte_puntos=True)["urs_sin_frs"]
-    return tn.repesca(sin, paquete, tandas)
+    return tn.repesca(sin, paquete, tandas, max_urs=tn.TANDA_MAX_URS)
+
+
+def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, ronda: int) -> list:
+    """La repesca de la ronda `ronda` (hasta dos): solo lo que sigue sin cubrir. La ronda queda en la tanda, para que un trabajo
+    reanudado no haga una de mas."""
+    return [{**t, "ronda": ronda} for t in repesca(filas, paquete, tandas)]
 
 
 PERFIL = Perfil(
@@ -130,9 +140,10 @@ PERFIL = Perfil(
     campos_item=(), campos_documento=lambda paquete=None: (),
     campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
-    fuentes=ff.reunir, base_de=base_de, tandas=tn.particionar, verificar_particion=tn.verificar_particion,
+    fuentes=ff.reunir, base_de=base_de, tandas=particionar, verificar_particion=tn.verificar_particion,
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, texto_sistema_calificado=mod.texto_sistema_calificado,
     mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
-    repetidos=mod.repetidos, vincular=mod.vincular, repesca=repesca, campos_de_item=campos_de_item, fila_publica=fila_publica,
+    repetidos=mod.repetidos, vincular=mod.vincular, repesca=repesca, rondas_repesca=2, repesca_informada=repesca_informada,
+    campos_de_item=campos_de_item, fila_publica=fila_publica,
     armar=armar, autoverificacion=autov.DECLARACION, meta_de=dfr.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)
