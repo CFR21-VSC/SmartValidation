@@ -20,8 +20,10 @@ Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado 
 `corregir_item` vuelve a calcular con el paquete del propio proyecto: solo vale lo que el codigo recalcula, nunca una severidad menor ni un
 residual menor. Los controles de juicio (contradiccion con el HLRA, aplanamiento) no proponen correccion.
 """
+import functools
 import json
 import re
+import types
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
 from . import redactor_afirmaciones as _af
@@ -501,6 +503,23 @@ def calculos(ctx) -> list:
 
 # ── terminos de las fuentes ──────────────────────────────────────────────────────────────────────
 
+def _claves_con_memoria(cache: dict):
+    """`redactor_afirmaciones.claves_sin_fuente` (el mismo codigo, sin copiarlo) con una normalizacion que recuerda lo ya normalizado.
+    La base puede venir como tupla de partes: cada una se normaliza una sola vez y se unen, que da lo mismo que normalizar el texto unido
+    con espacios. Asi las fuentes (grandes y comunes a muchos riesgos) no se recorren caracter por caracter una vez por riesgo. La memoria
+    vive en `cache`, o sea lo que dura la pasada de verificacion: nada de un proyecto queda vivo despues."""
+    if "claves" not in cache:
+        una = functools.lru_cache(maxsize=None)(_af.norm)
+
+        def norm(t) -> str:
+            if isinstance(t, tuple):
+                return " ".join(filter(None, map(una, t)))
+            return una(str(t or ""))
+        fn = _af.claves_sin_fuente
+        cache["claves"] = types.FunctionType(fn.__code__, {**vars(_af), "norm": norm}, fn.__name__, fn.__defaults__)
+    return cache["claves"]
+
+
 def _base_de_item(item, paquete) -> str:
     """El texto de los URS que cita el riesgo, los FRS que los trazan, lo que dicen los origenes que existen, la funcion y la brecha del HLRA
     que nombra y las normas de esas fuentes."""
@@ -513,8 +532,8 @@ def _base_de_item(item, paquete) -> str:
     return " ".join([ctl.base(urs, og, paquete), ctl.fuente_norma(urs, og, paquete)] + extra)
 
 
-def _mostrado(item, paquete, cache: dict) -> str:
-    """Los datos que vieron las tandas de los URS que cita el riesgo (el mensaje se rearma: es determinista)."""
+def _mostrado(item, paquete, cache: dict) -> tuple:
+    """Los datos que vieron las tandas de los URS que cita el riesgo (el mensaje se rearma: es determinista), una parte por tanda."""
     urs = {u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)}
     if "tandas" not in cache:
         cache["tandas"] = tr.particionar(paquete)
@@ -524,7 +543,7 @@ def _mostrado(item, paquete, cache: dict) -> str:
             if t["id"] not in cache:
                 cache[t["id"]] = mod.respaldo_del_mensaje(t, paquete)
             partes.append(cache[t["id"]])
-    return " ".join(partes)
+    return tuple(partes)
 
 
 def _fuentes_de_siglas(paquete) -> str:
@@ -535,33 +554,36 @@ def _fuentes_de_siglas(paquete) -> str:
 
 def _tiene_termino_ajeno(item, paquete, permitidos, cache) -> bool:
     campos = item.get("campos") or {}
+    claves = _claves_con_memoria(cache)
     base = _base_de_item(item, paquete)
     control = campos.get("control")
-    if isinstance(control, str) and _af.terminos_sin_fuente(control, base, permitidos):      # el control no se afloja
+    if isinstance(control, str) and claves(control, base, permitidos):      # el control no se afloja
         return True
     piezas = [item["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in CAMPOS_TEXTO and k != "control"]
-    vistos = base + " " + _mostrado(item, paquete, cache)
-    siglas_base = vistos + " " + _fuentes_de_siglas(paquete)
+    vistos = (base, *_mostrado(item, paquete, cache))
+    if "siglas" not in cache:
+        cache["siglas"] = _fuentes_de_siglas(paquete)
+    siglas_base = (*vistos, cache["siglas"])
     definidas = set().union(*(tx.siglas_definidas(p) for p in piezas)) if piezas else set()
-    return any(_terminos_ajenos(p, vistos, siglas_base, permitidos, definidas) for p in piezas)
+    return any(_terminos_ajenos(claves, p, vistos, siglas_base, permitidos, definidas) for p in piezas)
 
 
-def _terminos_ajenos(pieza, vistos, siglas_base, permitidos, definidas=None) -> bool:
+def _terminos_ajenos(claves, pieza, vistos, siglas_base, permitidos, definidas=None) -> bool:
     """Cifras fuera de `vistos`, o siglas y datos entre marcas fuera de `siglas_base`; no cuentan las siglas que el texto define ni las
     aclaraciones entre parentesis (salvo sus cifras)."""
     definidas = tx.siglas_definidas(pieza) if definidas is None else definidas
     texto = tx.sin_expresiones_de_lenguaje(pieza)
     aclaradas = tx.aclaraciones(texto)
-    if any(c == "numero" for c, _k in _af.claves_sin_fuente(texto, vistos, permitidos)):
+    if any(c == "numero" for c, _k in claves(texto, vistos, permitidos)):
         return True
     # una cifra entre parentesis se sigue mirando (sin acentos: «dias» y «días» son la misma unidad)
-    if any(c == "numero" for a in aclaradas for c, _k in _af.claves_sin_fuente(a, _af.norm(vistos), permitidos)):
+    if any(c == "numero" for a in aclaradas for c, _k in claves(a, vistos, permitidos)):
         return True
     return any((clase == "sigla" and clave not in definidas) or (clase == "entre_marcas" and clave not in aclaradas)
-               for clase, clave in _af.claves_sin_fuente(texto, siglas_base, permitidos))
+               for clase, clave in claves(texto, siglas_base, permitidos))
 
 
-def _premisa_sin_sostener(item, paquete, permitidos) -> bool:
+def _premisa_sin_sostener(item, paquete, permitidos, cache) -> bool:
     """Un termino (sigla, numero o dato entre marcas) del peligro que no esta ni en las fuentes que cita ni en los URS que traza. Conservador:
     solo mira terminos, no parafrasis. Una fila guardada sin citas no se juzga."""
     campos = alm.campos_vigentes_de(item)
@@ -569,19 +591,19 @@ def _premisa_sin_sostener(item, paquete, permitidos) -> bool:
     if not citas:
         return False
     base = " ".join([ctl.texto_de_cita(o, paquete) for o in citas] + ctl.textos_de_urs(campos.get("urs"), paquete))
-    return _terminos_ajenos(item["texto"], base, base, permitidos)
+    return _terminos_ajenos(_claves_con_memoria(cache), item["texto"], base, base, permitidos)
 
 
 def premisas(ctx):
     """El peligro afirma algo que lo que cita no sostiene. Sin correccion automatica: la persona lo guarda igual con su decision."""
-    paquete, out = ctx["paquete"], []
+    paquete, out, cache = ctx["paquete"], [], {}
     permitidos = [str((paquete.get("sistema") or {}).get("nombre") or ""), "RI RR"]
     for it in ctx["items"] or []:
         if not isinstance(it, dict) or it.get("clase") != "riesgo" or it.get("estado") == "descartado" or not isinstance(it.get("texto"), str):
             continue
         donde = str((ctx["ids"] or {}).get(it.get("id")) or f"riesgo-{it.get('orden', 0)}")
         try:
-            if _premisa_sin_sostener(it, paquete, permitidos):
+            if _premisa_sin_sostener(it, paquete, permitidos, cache):
                 out.append(("premisa_sin_fuente", donde))
         except Exception:      # noqa: BLE001 - un item que no se pudo mirar es un hallazgo, nunca un salto
             out.append(("autoverificacion_fallo", donde))

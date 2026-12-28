@@ -216,7 +216,8 @@
     "R-RA-INS-0.1": "85e257ca7047"
   },
   "redactor_ra.verificacion": {
-    "R-RA-VER-0.1": "b7934d1daa82"
+    "R-RA-VER-0.1": "b7934d1daa82",
+    "R-RA-VER-0.2": "1cf96e1a5eea"
   },
   "redactor_vp.instrucciones": {
     "R-VP-INS-0.1": "e05afa9aeddc"
