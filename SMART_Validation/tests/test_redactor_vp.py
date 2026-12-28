@@ -113,6 +113,21 @@ def test_filas_de_persona_sin_nombres_ni_fechas_inventadas():
     assert mod.verificar_campos_editados({"nombre": "a\nb"}, resp[0], {}, {}) == "forma"
 
 
+def test_las_filas_del_sistema_no_dicen_que_les_falta_fuente():
+    p = paquete()
+    filas = [perfil.fila_publica({**i, "tanda": "T01"}, p) for i in redactado(p)["items"]]
+    fijas = [f for f in filas if f["clase"] in ("responsable", "cronograma")]
+    assert fijas and all(f["fuente"] == perfil.FUENTE_FIJA for f in fijas)
+    assert all(f["fuente"] and f["fuente"] != perfil.FUENTE_FIJA for f in filas if f not in fijas)
+
+
+def test_el_cartel_de_validado_va_debajo_de_su_titulo():
+    p = paquete()
+    secs = armar(p, redactado(p)["items"])["secciones"]
+    k = next(i for i, s in enumerate(secs) if s.get("titulo") == "CRITERIOS DE ACEPTACIÓN GENERALES")
+    assert [s["tipo"] for s in secs[k:k + 3]] == ["texto", "caja-criterio", "tabla"] and "titulo" not in secs[k + 2]
+
+
 def texto_de(doc):
     return json.dumps(doc, ensure_ascii=False)
 

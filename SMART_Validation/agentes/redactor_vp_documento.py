@@ -198,9 +198,11 @@ def _sec_criterios(paquete, cat: dict) -> list:
         if (condicion == "pq" and not hay_pq(paquete)) or (condicion == "brechas" and not paquete["hlra"]["gaps"]):
             continue
         filas.append([str(len(filas) + 1), criterio, verificacion.replace("{c}", codigo)])
-    return [{"tipo": "caja-criterio", "numero": None,
+    # el titulo va en una seccion propia delante del cartel: si lo llevara la tabla, el cartel saldria arriba, dentro de la seccion anterior
+    return [{"tipo": "texto", "titulo": "CRITERIOS DE ACEPTACIÓN GENERALES", "bloques": []},
+            {"tipo": "caja-criterio", "numero": None,
              "titulo": "El sistema se considera VALIDADO cuando se cumplen TODOS los siguientes criterios"},
-            _tabla("CRITERIOS DE ACEPTACIÓN GENERALES", ["#", "Criterio", "Verificación"], [25, 270, 160], filas)]
+            _tabla("", ["#", "Criterio", "Verificación"], [25, 270, 160], filas)]
 
 
 def _sec_referencias(paquete, cat: dict) -> dict:

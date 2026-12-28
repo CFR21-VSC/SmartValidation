@@ -12,6 +12,7 @@ from . import redactor_vp_modelo as mod
 from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "VP"
+FUENTE_FIJA = "Fila fija del plan (la pone el sistema)"
 _CLAVES = {**{c: () for c in mod.CLASES_MODELO}, "responsable": ("rol", "nombre"), "cronograma": ("etapa", "documentos", "fecha")}
 _ROTULO_HLRA = {"GAMP": "categoría GAMP", "IRO": "IRO"}
 _ROTULO_PREFIJO = {"INC": "alcance incluido", "EXC": "alcance excluido", "PROC": "proceso", "EST": "estrategia"}
@@ -57,7 +58,8 @@ def fila_publica(item: dict, paquete) -> dict:
             "origenes": item["origenes"], "campos": doc.campos_de(item), "confirmado": confirmado, "estado": item["estado"],
             "decidido_por": item.get("decidido_por"), "decidido_en": item.get("decidido_en"), "doc_id": item.get("doc_id")}
     if paquete is not None:
-        fila["fuente"] = columna_fuente(item["origenes"])
+        # las filas de responsabilidades y de cronograma las pone el código desde el catálogo: no citan fuentes y no es que les falten
+        fila["fuente"] = columna_fuente(item["origenes"]) or (FUENTE_FIJA if item["clase"] in mod.EDITABLES_POR_CLASE else "")
     return fila
 
 
