@@ -109,7 +109,7 @@ _REQS = [
     {
         'regulation': _ANMAT,
         'article':    'Punto 1.1',
-        'requirement': 'Análisis de Riesgo de Componentes (IRA) para sistemas con múltiples módulos',
+        'requirement': 'Análisis de Riesgos de Infraestructura (IRA) para sistemas con múltiples módulos',
         'docs_required': [],
         'docs_any':   ['ira'],
         'severity':   'MENOR',
@@ -122,7 +122,7 @@ _REQS = [
         'docs_required': [],
         'docs_any':   ['piq', 'iiq', 'riq'],
         'severity':   'CRITICO',
-        'gap_msg':    'La IQ es obligatoria para todos los sistemas informatizados. Falta al menos uno de: PIQ (protocolo), IIQ (informe), RIQ (reporte de decisión).',
+        'gap_msg':    'La IQ es obligatoria para todos los sistemas informatizados. Falta al menos uno de: PIQ (protocolo), IIQ (informe), RIQ (reporte de liberación de etapa).',
     },
     {
         'regulation': _ANMAT,
@@ -145,7 +145,7 @@ _REQS = [
     {
         'regulation': _ANMAT,
         'article':    'Punto 4.1',
-        'requirement': 'Informe de ejecución o Reporte de Decisión por cada protocolo de calificación',
+        'requirement': 'Informe de ejecución o Reporte de Liberación de Etapa por cada protocolo de calificación',
         'docs_required': [],
         'docs_any':   ['iiq', 'ioq', 'ipq', 'riq', 'roq', 'rpq'],
         'severity':   'MAYOR',
@@ -154,7 +154,7 @@ _REQS = [
     {
         'regulation': _ANMAT,
         'article':    'Punto 4.4',
-        'requirement': 'Matriz de Trazabilidad (MTR) que relacione cada URS con sus casos de prueba',
+        'requirement': 'Matriz de Trazabilidad de Requerimientos (MTR) que relacione cada URS con sus casos de prueba',
         'docs_required': ['mtr'],
         'docs_any':   [],
         'severity':   'MAYOR',
@@ -163,7 +163,7 @@ _REQS = [
     {
         'regulation': _ANMAT,
         'article':    'Punto 4.1',
-        'requirement': 'Informe Final de Validación / Reporte de Decisión de Sistema (VSR) que cierra el ciclo',
+        'requirement': 'Informe Final de Validación (VSR) que cierra el ciclo',
         'docs_required': [],
         'docs_any':   ['vsr'],
         'severity':   'CRITICO',
@@ -213,7 +213,7 @@ _REQS = [
     },
     {
         'norma': ID_GAMP, 'puntos': [], 'sin_numeral': 'Sin numeral (el IRA es un documento del producto, no un título de la guía)',
-        'requirement': 'Análisis de Riesgo de Componentes (IRA) para sistemas GAMP 4/5',
+        'requirement': 'Análisis de Riesgos de Infraestructura (IRA) para sistemas GAMP 4/5',
         'docs_required': [],
         'docs_any':   ['ira'],
         'severity':   'MENOR',
@@ -245,7 +245,7 @@ _REQS = [
     },
     {
         'norma': ID_GAMP, 'puntos': ['M5'],
-        'requirement': 'Matriz de Trazabilidad (MTR) que demuestre cobertura de todos los requerimientos',
+        'requirement': 'Matriz de Trazabilidad de Requerimientos (MTR) que demuestre cobertura de todos los requerimientos',
         'docs_required': ['mtr'],
         'docs_any':   [],
         'severity':   'MAYOR',

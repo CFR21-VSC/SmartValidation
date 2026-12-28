@@ -49,7 +49,7 @@ Cada caso de prueba en `testCases` tiene:
     "client": "Nombre del cliente"
   },
   "document": {
-    "titleEs": "Protocolo de Validación — Planilla [Nombre]",
+    "titleEs": "Protocolo de Validación de Planilla de Cálculo — [Nombre]",
     "version": "1.0",
     "status": "draft",
     "issueDate": "YYYY-MM-DD"

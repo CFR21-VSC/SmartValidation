@@ -830,3 +830,19 @@ def test_requisito_que_pide_lo_que_una_brecha_del_hlra_guardado_dice_que_falta_e
     assert "carencia_sin_marcar" not in {h["codigo"] for h in sin}
     marcado, _ = correr(_hlra_con_brecha("El manual no describe un registro de los cambios de configuración del sistema."), marcado=True)
     assert "carencia_sin_marcar" not in {h["codigo"] for h in marcado}
+
+
+def test_un_hlra_guardado_con_los_nombres_anteriores_se_sigue_leyendo():
+    """La tabla de documentos se reconoce por la sigla: cambiar el nombre de un documento no deja ilegible lo ya guardado."""
+    c = CASOS["hlra_gamp4"]
+    d = copy.deepcopy(c["documento"])
+    viejos = {"RA": "Análisis de Riesgos Operativo", "MTR": "Matriz de Trazabilidad", "RIQ": "Reporte de Decisión IQ",
+              "VSR": "Reporte Maestro de Validación"}
+    filas_docs = next(s for s in d["secciones"] if s["tipo"] == "tabla-docs-aplicables")["filas"]
+    for f in filas_docs:
+        sigla = f["documento"].split(" — ")[0]
+        if sigla in viejos:
+            f["documento"] = f"{sigla} — {viejos[sigla]}"
+    assert hallazgos(c, d) == set()
+    next(f for f in filas_docs if f["documento"].startswith("RIQ"))["estado"] = "Opcional"
+    assert {("estado_documento", "RIQ"), ("triada_inseparable", "RIQ")} <= hallazgos(c, d)

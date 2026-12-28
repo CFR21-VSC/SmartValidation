@@ -59,26 +59,26 @@ Este modo usa un proyecto de Claude Desktop con Knowledge estático (skills) + J
 | Skill | Estado | Genera |
 |---|---|---|
 | [`_orquestador-paquete.md`](./_orquestador-paquete.md) | ✅ Listo | **Orquestador de la cadena** — contexto + orden + reglas de coherencia (no genera docs) |
-| [`hlra-generator.md`](./hlra-generator.md) | ✅ Listo | HLRA — Análisis de Calificación y Criticidad GxP |
+| [`hlra-generator.md`](./hlra-generator.md) | ✅ Listo | HLRA — Análisis de Riesgo de Alto Nivel |
 | [`vp-generator.md`](./vp-generator.md) | ✅ Listo | VP — Validation Plan / Plan de Validación |
 | [`urs-generator.md`](./urs-generator.md) | ✅ Listo | URS — User Requirements Specification |
 | [`frs-generator.md`](./frs-generator.md) | ✅ Listo | FRS — Functional Requirements Specification |
 | [`ds-generator.md`](./ds-generator.md) | ✅ Listo | DS — Design Specification |
-| [`ra-generator.md`](./ra-generator.md) | ✅ Listo | RA — Risk Analysis (operativo, FMEA) |
-| [`ira-generator.md`](./ira-generator.md) | ✅ Listo | IRA — Infrastructure Risk Assessment (componentes) |
+| [`ra-generator.md`](./ra-generator.md) | ✅ Listo | RA — Análisis de Riesgos Funcional (FMEA) |
+| [`ira-generator.md`](./ira-generator.md) | ✅ Listo | IRA — Análisis de Riesgos de Infraestructura (componentes) |
 | [`rrm-generator.md`](./rrm-generator.md) | ✅ Listo | RRM — Regulatory Requirements Matrix (mapeo normativo) |
-| [`mtr-generator.md`](./mtr-generator.md) | ✅ Listo | MTR — Requirements Traceability Matrix (con validación interna automática) |
+| [`mtr-generator.md`](./mtr-generator.md) | ✅ Listo | MTR — Matriz de Trazabilidad de Requerimientos (con validación interna automática) |
 | [`piq-generator.md`](./piq-generator.md) | ✅ Listo | PIQ — Protocolo IQ (enfoque CSA, criterios consolidados) |
 | [`iiq-generator.md`](./iiq-generator.md) | ✅ Listo | IIQ — Informe IQ (ejecución + evidencias del Gestor + hallazgos) |
 | [`poq-generator.md`](./poq-generator.md) | ✅ Listo | POQ — Protocolo OQ (Operational Qualification Protocol) |
 | [`ioq-generator.md`](./ioq-generator.md) | ✅ Listo | IOQ — Informe OQ (ejecución del protocolo + evidencias) |
 | [`ppq-generator.md`](./ppq-generator.md) | ✅ Listo | PPQ — Protocolo PQ (Performance Qualification) |
 | [`ipq-generator.md`](./ipq-generator.md) | ✅ Listo | IPQ — Informe PQ (ejecución del protocolo + evidencias) |
-| [`riq-generator.md`](./riq-generator.md) | ✅ Listo | RIQ — Reporte de Calificación IQ (liberación de etapa, ejecutivo) |
-| [`roq-generator.md`](./roq-generator.md) | ✅ Listo | ROQ — Reporte de Calificación OQ (liberación de etapa, ejecutivo) |
-| [`rpq-generator.md`](./rpq-generator.md) | ✅ Listo | RPQ — Reporte de Calificación PQ (liberación productiva GxP) |
+| [`riq-generator.md`](./riq-generator.md) | ✅ Listo | RIQ — Reporte de Liberación de Etapa IQ (liberación de etapa, ejecutivo) |
+| [`roq-generator.md`](./roq-generator.md) | ✅ Listo | ROQ — Reporte de Liberación de Etapa OQ (liberación de etapa, ejecutivo) |
+| [`rpq-generator.md`](./rpq-generator.md) | ✅ Listo | RPQ — Reporte de Liberación de Etapa PQ (liberación productiva GxP) |
 | [`ncr-generator.md`](./ncr-generator.md) | ✅ Listo | NCR — Non-Conformance Report (4 etapas gated: registro → causa raíz → CAPA → cierre) |
-| [`vsr-generator.md`](./vsr-generator.md) | ✅ Listo | VSR — Validation Summary Report (reporte maestro del ciclo completo) |
+| [`vsr-generator.md`](./vsr-generator.md) | ✅ Listo | VSR — Informe Final de Validación (ciclo completo) |
 
 > **Catálogo completo.** Los 21 tipos de documento del ciclo de validación tienen su skill generador. El renderer de cada uno ya está implementado en la Suite — el skill produce el JSON que se importa.
 

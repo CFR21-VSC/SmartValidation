@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER AEX
-   Anexo de Ejecución — Registro Integrado de Evidencias.
+   Anexo de Evidencias de Ejecución.
 
    El AEX es el artefacto formal de la captura de evidencias durante
    la ejecución de un protocolo (PIQ/POQ). Reemplaza el "PDF de

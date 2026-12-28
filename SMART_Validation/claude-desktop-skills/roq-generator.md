@@ -1,11 +1,11 @@
 ---
 name: roq-generator
-description: Genera el JSON de un documento ROQ (Qualification Release Report — Reporte de Calificación OQ / Liberación de Etapa) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR el paso de la fase OQ a la fase PQ. Usar cuando el usuario tiene el IOQ aprobado (y el NCR cerrado si hubo hallazgos) y necesita el cierre formal de la etapa Operacional. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento ROQ (OQ Stage Release Report — Reporte de Liberación de Etapa OQ) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR el paso de la fase OQ a la fase PQ. Usar cuando el usuario tiene el IOQ aprobado (y el NCR cerrado si hubo hallazgos) y necesita el cierre formal de la etapa Operacional. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # ROQ Generator — Validation Suite
 
-Generador del documento **ROQ (Reporte de Calificación OQ — Liberación de Etapa)**.
+Generador del documento **ROQ (Reporte de Liberación de Etapa OQ)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md), [`ioq-generator.md`](./ioq-generator.md) (el ROQ cierra lo que el IOQ ejecutó) y [`riq-generator.md`](./riq-generator.md) (mismo schema, etapa distinta). RIQ, ROQ y RPQ comparten el renderer `release-report.js`.
 
@@ -34,9 +34,9 @@ Generador del documento **ROQ (Reporte de Calificación OQ — Liberación de Et
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "ROQ-<CODIGO>",
-    "titleEs": "REPORTE DE CALIFICACIÓN OQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (ROQ)",
-    "headerTitle": "Reporte de Calificación OQ (ROQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA OQ",
+    "titleEn": "OQ STAGE RELEASE REPORT (ROQ)",
+    "headerTitle": "Reporte de Liberación de Etapa OQ (ROQ)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",

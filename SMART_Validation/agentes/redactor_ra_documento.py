@@ -350,8 +350,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     hay_frs = bool((paquete.get("frs") or {}).get("existe"))
     doc = {
         "schemaVersion": "1.0", "type": "RA", "package": pkg,
-        "document": {"code": meta["codigo"], "titleEs": "ANÁLISIS DE RIESGOS OPERATIVO", "titleEn": "RISK ANALYSIS — OPERATIONAL (FMEA)",
-                     "headerTitle": "Análisis de Riesgos Operativo (RA)", "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador",
+        "document": {"code": meta["codigo"], **nombres_documentos.portada("RA"), "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador",
                      "processOwner": meta["proceso_owner"], "gampCategory": f"GAMP {paquete['gamp']}", "normativeFramework": MARCO_NORMATIVO,
                      "escalaRiesgo": "v2",
                      "extras": {"Documento base (URS)": f"{urs['codigo']} v{urs['version']} — {len(urs.get('requisitos') or [])} requerimientos".strip(),

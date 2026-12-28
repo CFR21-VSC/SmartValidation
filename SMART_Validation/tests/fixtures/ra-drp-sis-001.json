@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "RA-DRP-SIS-001",
-    "titleEs": "ANÁLISIS DE RIESGOS OPERATIVO",
-    "titleEn": "RISK ANALYSIS — OPERATIONAL (FMEA)",
-    "headerTitle": "Análisis de Riesgos Operativo (RA)",
+    "titleEs": "ANÁLISIS DE RIESGOS FUNCIONAL",
+    "titleEn": "FUNCTIONAL RISK ASSESSMENT (RA)",
+    "headerTitle": "Análisis de Riesgos Funcional (RA)",
     "version": "1.0",
     "issueDate": "Febrero 2026",
     "status": "Aprobado",
@@ -89,7 +89,7 @@
       "titulo": "PROPÓSITO",
       "bloques": [
         {
-          "texto": "El presente Análisis de Riesgos Operativo (RA) identifica y evalúa los riesgos asociados al uso del sistema DRP-GAMP Categorizador™ (DRP-SIS-001) en procesos GxP, utilizando la metodología FMEA (Failure Mode and Effects Analysis) conforme a ICH Q9 R1 y GAMP 5 Segunda Edición."
+          "texto": "El presente Análisis de Riesgos Funcional (RA) identifica y evalúa los riesgos asociados al uso del sistema DRP-GAMP Categorizador™ (DRP-SIS-001) en procesos GxP, utilizando la metodología FMEA (Failure Mode and Effects Analysis) conforme a ICH Q9 R1 y GAMP 5 Segunda Edición."
         },
         {
           "texto": "Cada riesgo identificado está vinculado a uno o más requerimientos del documento URS-DRP-SIS-001 v1.0, garantizando trazabilidad completa entre el análisis de riesgo y los requerimientos del usuario. Los controles de mitigación son los que el sistema implementa según la documentación fuente (MAN v1.0, SOP-USO v1.0, SOP-ADM v1.0) o los controles compensatorios documentados en el HLRA-DRP-SIS-001 v1.0."

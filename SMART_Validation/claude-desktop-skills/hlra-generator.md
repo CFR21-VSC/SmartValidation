@@ -1,6 +1,6 @@
 ---
 name: hlra-generator
-description: Genera el JSON de un documento HLRA (Análisis de Calificación y Criticidad GxP) para la Validation Suite de DRP. Usar cuando el usuario provee información sobre un sistema computarizado a categorizar (manual, URS, descripción del sistema, etc.) y necesita el documento HLRA listo para importar en la Suite. El JSON resultante es input directo del renderer HLRA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento HLRA (Análisis de Riesgo de Alto Nivel) para la Validation Suite de DRP. Usar cuando el usuario provee información sobre un sistema computarizado a categorizar (manual, URS, descripción del sistema, etc.) y necesita el documento HLRA listo para importar en la Suite. El JSON resultante es input directo del renderer HLRA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # HLRA Generator — Validation Suite
@@ -39,9 +39,9 @@ Generador del documento **HLRA (High Level Risk Assessment)** según GAMP 5 Segu
   },
   "document": {
     "code": "HLRA-<CODIGO-INVENTARIO>",
-    "titleEs": "ANÁLISIS DE CALIFICACIÓN Y CRITICIDAD GxP",
-    "titleEn": "QUALIFICATION AND GxP CRITICALITY ASSESSMENT (HLRA)",
-    "headerTitle": "Análisis de Calificación y Criticidad GxP",
+    "titleEs": "ANÁLISIS DE RIESGO DE ALTO NIVEL",
+    "titleEn": "HIGH LEVEL RISK ASSESSMENT (HLRA)",
+    "headerTitle": "Análisis de Riesgo de Alto Nivel",
     "version": "<X.Y>",
     "issueDate": "<YYYY-MM-DD o 'Mes YYYY'>",
     "status": "Aprobado | Borrador | En revisión",
@@ -77,7 +77,7 @@ Define para qué se hace este HLRA. **Siempre 4-6 líneas justificadas.**
   "tipo": "texto",
   "titulo": "PROPÓSITO",
   "bloques": [
-    { "texto": "El presente documento constituye el Análisis de Calificación y Criticidad GxP del sistema <NOMBRE>... [propósito específico, marco normativo aplicable]" }
+    { "texto": "El presente documento constituye el Análisis de Riesgo de Alto Nivel del sistema <NOMBRE>... [propósito específico, marco normativo aplicable]" }
   ]
 }
 ```
@@ -132,7 +132,7 @@ Define para qué se hace este HLRA. **Siempre 4-6 líneas justificadas.**
   "widths": [80, 375],
   "filas": [
     ["GAMP 5", "Good Automated Manufacturing Practice — Guía de validación..."],
-    ["HLRA", "High Level Risk Assessment — Análisis de criticidad..."],
+    ["HLRA", "Análisis de Riesgo de Alto Nivel — Análisis de criticidad..."],
     ["IRO", "Índice de Riesgo Operativo — S × P × D con la escala de riesgo única; resultado BAJO, MEDIO o ALTO"],
     ["GAMP <N>", "<descripción de la categoría>"],
     ["GxP", "Conjunto de regulaciones de buenas prácticas..."],
@@ -194,9 +194,9 @@ Define para qué se hace este HLRA. **Siempre 4-6 líneas justificadas.**
 ### 8. IMPLICACIONES PARA LA VALIDACIÓN (`tipo: "tabla-docs-aplicables"`)
 
 **REGLA CRÍTICA — TRÍADA INSEPARABLE**: Los documentos de calificación viajan siempre en ternas:
-- **IQ**: PIQ (Protocolo) → IIQ (Informe de ejecución) → RIQ (Reporte de Decisión)
-- **OQ**: POQ (Protocolo) → IOQ (Informe de ejecución) → ROQ (Reporte de Decisión)
-- **PQ**: PPQ (Protocolo) → IPQ (Informe de ejecución) → RPQ (Reporte de Decisión)
+- **IQ**: PIQ (Protocolo) → IIQ (Informe de ejecución) → RIQ (Reporte de Liberación de Etapa)
+- **OQ**: POQ (Protocolo) → IOQ (Informe de ejecución) → ROQ (Reporte de Liberación de Etapa)
+- **PQ**: PPQ (Protocolo) → IPQ (Informe de ejecución) → RPQ (Reporte de Liberación de Etapa)
 
 Si el Protocolo es `"Obligatorio"`, el Informe y el Reporte también son `"Obligatorio"`. Nunca marcar solo el Protocolo y omitir los otros dos. Si el Protocolo es `"No aplica"`, los tres son `"No aplica"`.
 
@@ -209,25 +209,25 @@ Si el Protocolo es `"Obligatorio"`, el Informe y el Reporte también son `"Oblig
   "intro": "<contexto de qué docs son obligatorios para esta categoría GAMP y por qué>",
   "filas": [
     { "documento": "HLRA",                         "estado": "Obligatorio",                        "aplicacion": "Este documento — base de la estrategia de validación" },
-    { "documento": "VP — Validation Plan",         "estado": "Obligatorio",                        "aplicacion": "A generar a partir de este HLRA" },
+    { "documento": "VP — Plan de Validación",         "estado": "Obligatorio",                        "aplicacion": "A generar a partir de este HLRA" },
     { "documento": "URS",                          "estado": "Obligatorio",                        "aplicacion": "Base de todos los requisitos del paquete" },
     { "documento": "FRS",                          "estado": "<GAMP 3: No aplica | GAMP 4: Obligatorio | GAMP 5: Obligatorio>", "aplicacion": "<GAMP 3: COTS sin configuración GxP significativa | GAMP 4/5: requerido>" },
-    { "documento": "DS — Design Specification",    "estado": "<GAMP 3: No aplica | GAMP 4: Opcional | GAMP 5: Obligatorio>",   "aplicacion": "<GAMP 5: diseño custom | GAMP 4: si hay configuración técnica documentable>" },
-    { "documento": "RA — Risk Assessment",         "estado": "Obligatorio",                        "aplicacion": "Análisis FMEA operativo S×P×D para riesgos funcionales" },
-    { "documento": "IRA — Infrastructure Risk Assessment", "estado": "<Cloud/Híbrido: Obligatorio | On-premise simple: Opcional>", "aplicacion": "Riesgo de componentes de infraestructura (SW, INF, SEC)" },
-    { "documento": "RRM — Regulatory Requirements Matrix",   "estado": "Obligatorio",                        "aplicacion": "Mapeo norma ↔ URS ↔ RA — cumplimiento normativo" },
-    { "documento": "MTR — Matriz de Trazabilidad", "estado": "Obligatorio",                   "aplicacion": "Trazabilidad URS→RA→TC — cierra la cadena documental" },
-    { "documento": "PIQ — Protocolo IQ",           "estado": "Obligatorio",                        "aplicacion": "Define TC-IQ (test cases de instalación y verificación de componentes)" },
-    { "documento": "IIQ — Informe IQ",             "estado": "Obligatorio",                        "aplicacion": "Registra ejecución del PIQ con evidencias y resultados por TC" },
-    { "documento": "RIQ — Reporte Decisión IQ",    "estado": "Obligatorio",                        "aplicacion": "Dictamen formal de cierre fase IQ — NCs gestionadas + decisión" },
-    { "documento": "POQ — Protocolo OQ",           "estado": "Obligatorio",                        "aplicacion": "Define TC-OQ (test cases operacionales de funciones críticas GxP)" },
-    { "documento": "IOQ — Informe OQ",             "estado": "Obligatorio",                        "aplicacion": "Registra ejecución del POQ con evidencias y resultados por TC" },
-    { "documento": "ROQ — Reporte Decisión OQ",    "estado": "Obligatorio",                        "aplicacion": "Dictamen formal de cierre fase OQ — NCs gestionadas + decisión" },
-    { "documento": "PPQ — Protocolo PQ",           "estado": "<GAMP 3 sin KPIs GxP: No aplica | GAMP 4 con métricas: Opcional | GAMP 5: Obligatorio>", "aplicacion": "<justificación según GAMP y existencia de KPIs de performance GxP>" },
-    { "documento": "IPQ — Informe PQ",             "estado": "<igual que PPQ>",                    "aplicacion": "Aplica solo si PPQ aplica — registra ejecución del PPQ" },
-    { "documento": "RPQ — Reporte Decisión PQ",    "estado": "<igual que PPQ>",                    "aplicacion": "Aplica solo si PPQ aplica — dictamen de cierre fase PQ" },
-    { "documento": "NCR — Non-Conformance Reports","estado": "Obligatorio",                        "aplicacion": "Gestión de NCs detectadas en IIQ/IOQ/IPQ — 4 etapas CAPA" },
-    { "documento": "VSR — Validation Summary Report","estado": "Obligatorio",                      "aplicacion": "Cierre del ciclo — dictamen final de validación del sistema" }
+    { "documento": "DS — Especificación de Diseño",    "estado": "<GAMP 3: No aplica | GAMP 4: Opcional | GAMP 5: Obligatorio>",   "aplicacion": "<GAMP 5: diseño custom | GAMP 4: si hay configuración técnica documentable>" },
+    { "documento": "RA — Análisis de Riesgos Funcional",         "estado": "Obligatorio",                        "aplicacion": "Análisis FMEA operativo S×P×D para riesgos funcionales" },
+    { "documento": "IRA — Análisis de Riesgos de Infraestructura", "estado": "<Cloud/Híbrido: Obligatorio | On-premise simple: Opcional>", "aplicacion": "Riesgo de componentes de infraestructura (SW, INF, SEC)" },
+    { "documento": "RRM — Matriz de Requerimientos Regulatorios",   "estado": "Obligatorio",                        "aplicacion": "Mapeo norma ↔ URS ↔ RA — cumplimiento normativo" },
+    { "documento": "MTR — Matriz de Trazabilidad de Requerimientos", "estado": "Obligatorio",                   "aplicacion": "Trazabilidad URS→RA→TC — cierra la cadena documental" },
+    { "documento": "PIQ — Protocolo de Calificación de Instalación",           "estado": "Obligatorio",                        "aplicacion": "Define TC-IQ (test cases de instalación y verificación de componentes)" },
+    { "documento": "IIQ — Informe de Calificación de Instalación",             "estado": "Obligatorio",                        "aplicacion": "Registra ejecución del PIQ con evidencias y resultados por TC" },
+    { "documento": "RIQ — Reporte de Liberación de Etapa IQ",    "estado": "Obligatorio",                        "aplicacion": "Dictamen formal de cierre fase IQ — NCs gestionadas + decisión" },
+    { "documento": "POQ — Protocolo de Calificación Operacional",           "estado": "Obligatorio",                        "aplicacion": "Define TC-OQ (test cases operacionales de funciones críticas GxP)" },
+    { "documento": "IOQ — Informe de Calificación Operacional",             "estado": "Obligatorio",                        "aplicacion": "Registra ejecución del POQ con evidencias y resultados por TC" },
+    { "documento": "ROQ — Reporte de Liberación de Etapa OQ",    "estado": "Obligatorio",                        "aplicacion": "Dictamen formal de cierre fase OQ — NCs gestionadas + decisión" },
+    { "documento": "PPQ — Protocolo de Calificación de Desempeño",           "estado": "<GAMP 3 sin KPIs GxP: No aplica | GAMP 4 con métricas: Opcional | GAMP 5: Obligatorio>", "aplicacion": "<justificación según GAMP y existencia de KPIs de performance GxP>" },
+    { "documento": "IPQ — Informe de Calificación de Desempeño",             "estado": "<igual que PPQ>",                    "aplicacion": "Aplica solo si PPQ aplica — registra ejecución del PPQ" },
+    { "documento": "RPQ — Reporte de Liberación de Etapa PQ",    "estado": "<igual que PPQ>",                    "aplicacion": "Aplica solo si PPQ aplica — dictamen de cierre fase PQ" },
+    { "documento": "NCR — Reporte de No Conformidades y CAPA","estado": "Obligatorio",                        "aplicacion": "Gestión de NCs detectadas en IIQ/IOQ/IPQ — 4 etapas CAPA" },
+    { "documento": "VSR — Informe Final de Validación","estado": "Obligatorio",                      "aplicacion": "Cierre del ciclo — dictamen final de validación del sistema" }
   ]
 }
 ```
@@ -415,26 +415,26 @@ Lista los documentos que se generarán en el proceso: una fila por cada document
   "columnas": ["#", "Código", "Documento", "Responsable"],
   "widths": [25, 110, 200, 120],
   "filas": [
-    ["1",  "HLRA-<CODE>", "High Level Risk Assessment",              "<nombre>"],
+    ["1",  "HLRA-<CODE>", "Análisis de Riesgo de Alto Nivel",              "<nombre>"],
     ["2",  "VP-<CODE>",   "Plan de Validación",                      "<nombre>"],
-    ["3",  "URS-<CODE>",  "User Requirements Specification",         "<nombre>"],
-    ["4",  "FRS-<CODE>",  "Functional Requirements Specification",   "<nombre>"],
-    ["5",  "DS-<CODE>",   "Design Specification",                    "<nombre>"],
-    ["6",  "RA-<CODE>",   "Risk Assessment",                         "<nombre>"],
-    ["7",  "IRA-<CODE>",  "Infrastructure Risk Assessment",          "<nombre>"],
-    ["8",  "RRM-<CODE>",  "Regulatory Requirements Matrix",          "<nombre>"],
-    ["9",  "MTR-<CODE>",  "Matriz de Trazabilidad",              "<nombre>"],
+    ["3",  "URS-<CODE>",  "Especificación de Requerimientos de Usuario",         "<nombre>"],
+    ["4",  "FRS-<CODE>",  "Especificación de Requerimientos Funcionales",   "<nombre>"],
+    ["5",  "DS-<CODE>",   "Especificación de Diseño",                    "<nombre>"],
+    ["6",  "RA-<CODE>",   "Análisis de Riesgos Funcional",                         "<nombre>"],
+    ["7",  "IRA-<CODE>",  "Análisis de Riesgos de Infraestructura",          "<nombre>"],
+    ["8",  "RRM-<CODE>",  "Matriz de Requerimientos Regulatorios",          "<nombre>"],
+    ["9",  "MTR-<CODE>",  "Matriz de Trazabilidad de Requerimientos",              "<nombre>"],
     ["10", "PIQ-<CODE>",  "Protocolo de Calificación de Instalación","<nombre>"],
     ["11", "IIQ-<CODE>",  "Informe de Calificación de Instalación",  "<nombre>"],
-    ["12", "RIQ-<CODE>",  "Reporte de Decisión IQ",                  "<nombre>"],
+    ["12", "RIQ-<CODE>",  "Reporte de Liberación de Etapa IQ",                  "<nombre>"],
     ["13", "POQ-<CODE>",  "Protocolo de Calificación Operacional",   "<nombre>"],
     ["14", "IOQ-<CODE>",  "Informe de Calificación Operacional",     "<nombre>"],
-    ["15", "ROQ-<CODE>",  "Reporte de Decisión OQ",                  "<nombre>"],
+    ["15", "ROQ-<CODE>",  "Reporte de Liberación de Etapa OQ",                  "<nombre>"],
     ["16", "PPQ-<CODE>",  "Protocolo de Calificación de Desempeño","<nombre>"],
     ["17", "IPQ-<CODE>",  "Informe de Calificación de Desempeño",  "<nombre>"],
-    ["18", "RPQ-<CODE>",  "Reporte de Decisión PQ",                  "<nombre>"],
-    ["19", "NCR-<CODE>",  "Non-Conformance Reports",                 "<nombre>"],
-    ["20", "VSR-<CODE>",  "Validation Summary Report",               "<nombre>"]
+    ["18", "RPQ-<CODE>",  "Reporte de Liberación de Etapa PQ",                  "<nombre>"],
+    ["19", "NCR-<CODE>",  "Reporte de No Conformidades y CAPA",                 "<nombre>"],
+    ["20", "VSR-<CODE>",  "Informe Final de Validación",               "<nombre>"]
   ]
 }
 ```
@@ -569,9 +569,9 @@ Si solo es local: `"ANMAT 4159/2023 Anexo 6 | ICH Q9 | GAMP 5"`
   },
   "document": {
     "code": "HLRA-CALQR-2026-001",
-    "titleEs": "ANÁLISIS DE CALIFICACIÓN Y CRITICIDAD GxP",
-    "titleEn": "QUALIFICATION AND GxP CRITICALITY ASSESSMENT (HLRA)",
-    "headerTitle": "Análisis de Calificación y Criticidad GxP",
+    "titleEs": "ANÁLISIS DE RIESGO DE ALTO NIVEL",
+    "titleEn": "HIGH LEVEL RISK ASSESSMENT (HLRA)",
+    "headerTitle": "Análisis de Riesgo de Alto Nivel",
     "version": "1.0",
     "issueDate": "...",
     "status": "Borrador",

@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER MTR
-   Matriz de Trazabilidad de Requisitos (Requirements Traceability
+   Matriz de Trazabilidad de Requerimientos (Requirements Traceability
    Matrix). Documento que vincula cada URS con su cadena completa de
    trazabilidad: URS -> RA-ID -> TC-IQ -> TC-OQ -> Estado.
 

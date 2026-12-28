@@ -97,7 +97,7 @@ documento imprime calculado con la función de la escala y no con este texto.
     "client": "Nombre del cliente"
   },
   "document": {
-    "titleEs": "Evaluación de Riesgo — Planilla [Nombre]",
+    "titleEs": "Evaluación de Riesgo de Planilla de Cálculo — [Nombre]",
     "version": "1.0",
     "status": "draft",
     "issueDate": "YYYY-MM-DD",

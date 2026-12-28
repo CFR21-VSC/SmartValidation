@@ -34,7 +34,7 @@ Generador del documento **EVIR (Informe de Validación de Planilla de Cálculo)*
     "client": "Nombre del cliente"
   },
   "document": {
-    "titleEs": "Informe de Validación — Planilla [Nombre]",
+    "titleEs": "Informe de Validación de Planilla de Cálculo — [Nombre]",
     "version": "1.0",
     "status": "draft",
     "issueDate": "YYYY-MM-DD"

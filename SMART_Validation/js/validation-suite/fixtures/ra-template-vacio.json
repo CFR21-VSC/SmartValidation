@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "ANÁLISIS DE RIESGOS OPERATIVO",
-    "titleEn": "RISK ANALYSIS — OPERATIONAL (FMEA)",
-    "headerTitle": "Análisis de Riesgos Operativo (RA)",
+    "titleEs": "ANÁLISIS DE RIESGOS FUNCIONAL",
+    "titleEn": "FUNCTIONAL RISK ASSESSMENT (RA)",
+    "headerTitle": "Análisis de Riesgos Funcional (RA)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",

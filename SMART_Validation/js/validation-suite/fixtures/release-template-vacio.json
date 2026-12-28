@@ -13,9 +13,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "REPORTE DE CALIFICACIÓN — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT",
-    "headerTitle": "Reporte de Calificación",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA OQ",
+    "titleEn": "OQ STAGE RELEASE REPORT (ROQ)",
+    "headerTitle": "Reporte de Liberación de Etapa OQ (ROQ)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",
@@ -73,7 +73,7 @@
       "titulo": "PROPÓSITO Y ALCANCE",
       "bloques": [
         {
-          "texto": "El presente Reporte de Calificación documenta el cierre formal de la fase del ciclo de validación y registra la decisión ejecutiva de avance a la siguiente etapa, conforme al ciclo de validación GAMP 5."
+          "texto": "El presente Reporte de Liberación de Etapa documenta el cierre formal de la fase del ciclo de validación y registra la decisión ejecutiva de avance a la siguiente etapa, conforme al ciclo de validación GAMP 5."
         },
         {
           "texto": "Este documento se emite tras la firma del Informe técnico correspondiente y, cuando aplique, tras la verificación del NCR (Reporte de No Conformidades) asociado."

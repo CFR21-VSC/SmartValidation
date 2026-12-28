@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "IPQ-DRP-SIS-001",
-    "titleEs": "INFORME DE CALIFICACIÓN DE PERFORMANCE",
+    "titleEs": "INFORME DE CALIFICACIÓN DE DESEMPEÑO",
     "titleEn": "PERFORMANCE QUALIFICATION REPORT (IPQ)",
-    "headerTitle": "Informe de Calificación de Performance (IPQ)",
+    "headerTitle": "Informe de Calificación de Desempeño (IPQ)",
     "version": "1.0",
     "issueDate": "Mayo 2026",
     "status": "Aprobado",
@@ -109,7 +109,7 @@
       "titulo": "PROPÓSITO Y OBJETIVO",
       "bloques": [
         {
-          "texto": "El presente Informe de Calificación de Performance (IPQ) documenta los resultados de la ejecución del Protocolo PPQ-DRP-SIS-001 v1.0 sobre el sistema DRP-GAMP Categorizador™ v1.1 en su ambiente productivo. La ejecución se realizó entre el 10/05/2026 y el 12/05/2026 bajo conducción de un auditor externo independiente."
+          "texto": "El presente Informe de Calificación de Desempeño (IPQ) documenta los resultados de la ejecución del Protocolo PPQ-DRP-SIS-001 v1.0 sobre el sistema DRP-GAMP Categorizador™ v1.1 en su ambiente productivo. La ejecución se realizó entre el 10/05/2026 y el 12/05/2026 bajo conducción de un auditor externo independiente."
         },
         {
           "texto": "Los 8 Test Cases definidos en el PPQ fueron ejecutados completamente con resultado PASS, incluido el TC negativo TC-PQ-006 (detección de fraude) que pasó por rechazar correctamente un PDF alterado. Todas las métricas de performance objetivo (email <2min, PDF <30s, QR <3s, concurrencia 15-simultánea) fueron observadas dentro de los límites declarados."
@@ -666,7 +666,7 @@
       "filas": [
         [
           "PPQ-DRP-SIS-001 v1.0",
-          "Protocolo de Calificación de Performance ejecutado"
+          "Protocolo de Calificación de Desempeño ejecutado"
         ],
         [
           "URS-DRP-SIS-001 v1.0",

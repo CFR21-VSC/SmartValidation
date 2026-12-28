@@ -142,7 +142,7 @@ Generá los documentos en este orden. Cada fila indica: qué skill usar, qué al
 |---|---|---|---|---|
 | 19 | **NCR** | (skill NCR) | Cualquier desvío detectado en IIQ/IOQ/IPQ | Gestión 4 etapas: registro → causa raíz → CAPA → cierre |
 | 20 | **VSR** | (skill VSR) | **TODO el paquete generado** | Reporte resumen del ciclo + decisión global de validación |
-| — | **AEX** | (desde el Gestor) | Evidencias raw capturadas | Anexo de ejecución (Tomo II del libro) — no se genera con skill |
+| — | **AEX** | (desde el Gestor) | Evidencias raw capturadas | Anexo de Evidencias de Ejecución (Tomo II del libro) — no se genera con skill |
 
 ### Nota sobre FRS/DS según GAMP
 

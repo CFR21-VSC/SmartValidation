@@ -3339,7 +3339,7 @@ function datosDelInformeDesdeElProyecto(protocolId, estado, personal) {
     const mg = /GAMP\s*([1345])\b/i.exec(txt(hlra && hlra.document && hlra.document.gampCategory)) || /^\s*(?:categor[ií]a\s*)?([1345])\b/i.exec(txt(hlra && hlra.document && hlra.document.gampCategory));
     if (mg) gampCategory = mg[1];
     else { const mf = /[1345]/.exec(txt(si.categoriaGamp)); if (mf) gampCategory = mf[0]; }
-    if (!gampCategory) falta('Categoría GAMP', 'el análisis de criticidad de alto nivel (HLRA), campo «Categoría GAMP», o la ficha del proyecto');
+    if (!gampCategory) falta('Categoría GAMP', 'el análisis de riesgo de alto nivel (HLRA), campo «Categoría GAMP», o la ficha del proyecto');
     let criticidad = '';
     const caja = secciones(hlra).find(x => x.tipo === 'box-resultado-rai' && txt(x.nivel));
     if (caja) {
@@ -3347,7 +3347,7 @@ function datosDelInformeDesdeElProyecto(protocolId, estado, personal) {
         const mi = /=\s*(\d+)\s*$/.exec(txt(caja.calculo));
         criticidad = nivel + (mi ? ' (IRO ' + mi[1] + ')' : '');
     }
-    if (!criticidad) falta('Criticidad GxP', 'el análisis de criticidad de alto nivel (HLRA), sección «Resultado IRO»');
+    if (!criticidad) falta('Criticidad GxP', 'el análisis de riesgo de alto nivel (HLRA), sección «Resultado IRO»');
 
     // VP: marco regulatorio y alcance
     const vp = docDe('VP');

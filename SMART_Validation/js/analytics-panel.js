@@ -561,7 +561,7 @@
                 { from: 'HLRA', to: 'VP',  label: 'HLRA → VP',  desc: 'Análisis de riesgo inicial define alcance y documentos requeridos' },
                 { from: 'VP',   to: 'URS', label: 'VP → URS',   desc: 'Plan de validación determina criterios y alcance de requerimientos' },
                 { from: 'URS',  to: 'RA',  label: 'URS → RA',   desc: 'Requerimientos de usuario fundamentan el análisis de riesgo detallado' },
-                { from: 'IRA',  to: 'PIQ', label: 'IRA → PIQ',  desc: 'Análisis de riesgo de componentes define casos de prueba de instalación' },
+                { from: 'IRA',  to: 'PIQ', label: 'IRA → PIQ',  desc: 'Análisis de riesgos de infraestructura define casos de prueba de instalación' },
                 { from: 'URS',  to: 'POQ', label: 'URS → POQ',  desc: 'Requerimientos funcionales se verifican operacionalmente en la Calificación OQ' },
                 { from: 'RA',   to: 'POQ', label: 'RA → POQ',   desc: 'Riesgos de naturaleza operacional deben tener cobertura en el POQ' },
                 { from: 'VP',   to: 'PPQ', label: 'VP → PPQ',   desc: 'El alcance del VP determina si PQ aplica para esta categoría GAMP' },

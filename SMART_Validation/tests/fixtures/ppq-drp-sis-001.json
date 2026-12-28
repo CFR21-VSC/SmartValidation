@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "PPQ-DRP-SIS-001",
-    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE PERFORMANCE",
+    "titleEs": "PROTOCOLO DE CALIFICACIÓN DE DESEMPEÑO",
     "titleEn": "PERFORMANCE QUALIFICATION PROTOCOL (PPQ)",
-    "headerTitle": "Protocolo de Calificación de Performance (PPQ)",
+    "headerTitle": "Protocolo de Calificación de Desempeño (PPQ)",
     "version": "1.0",
     "issueDate": "Abril 2026",
     "status": "Aprobado",
@@ -151,7 +151,7 @@
       "titulo": "PROPÓSITO Y OBJETIVO",
       "bloques": [
         {
-          "texto": "El presente Protocolo de Calificación de Performance (PPQ) tiene por objeto verificar y documentar que el sistema DRP-GAMP Categorizador™ v1.1 (DRP-SIS-001) cumple sus requerimientos de performance bajo condiciones representativas del uso productivo real, con usuarios representativos (no internos del equipo de validación) y datos representativos del dominio de aplicación."
+          "texto": "El presente Protocolo de Calificación de Desempeño (PPQ) tiene por objeto verificar y documentar que el sistema DRP-GAMP Categorizador™ v1.1 (DRP-SIS-001) cumple sus requerimientos de performance bajo condiciones representativas del uso productivo real, con usuarios representativos (no internos del equipo de validación) y datos representativos del dominio de aplicación."
         },
         {
           "texto": "La Calificación de Performance (PQ) demuestra mediante 8 Test Cases end-to-end que el sistema sostiene su comportamiento funcional, sus tiempos de respuesta y su integridad de datos en escenarios de uso completos (no funcionalidades aisladas como en OQ), incluyendo un escenario de detección de fraude que verifica el correcto rechazo de PDFs alterados por el portal QR público."

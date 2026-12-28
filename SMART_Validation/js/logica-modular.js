@@ -4268,9 +4268,9 @@ async function _buildAexFromGestor(precargadas) {
         },
         document: {
             code: aexCode,
-            titleEs: 'ANEXO DE EVIDENCIAS (AEX) — REGISTRO DE CUSTODIA E INTEGRIDAD',
-            titleEn: 'EVIDENCE ANNEX (AEX) — CUSTODY AND INTEGRITY RECORD',
-            headerTitle: 'Anexo de evidencias (AEX)',
+            titleEs: window.SV_NOMBRES_DOCUMENTOS.AEX.es.toUpperCase(),
+            titleEn: window.SV_NOMBRES_DOCUMENTOS.AEX.en.toUpperCase() + ' (AEX)',
+            headerTitle: window.SV_NOMBRES_DOCUMENTOS.AEX.es + ' (AEX)',
             version: '1.0',
             issueDate: fechaLarga,
             status: projectData.finalized ? 'Aprobado' : (todosFinalizados ? 'Emitido' : 'Borrador'),

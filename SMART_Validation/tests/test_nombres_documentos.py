@@ -1,7 +1,10 @@
 """Los nombres de documento salen de una sola lista: corre en la bateria la prueba de Node `ui/nombres-documentos.test.cjs` y comprueba
 que Python lee la misma."""
 import os
+import re
 import subprocess
+
+import pytest
 
 from agentes import nombres_documentos, redactor_hlra_documento, redactor_vp_modelo
 
@@ -22,3 +25,18 @@ def test_los_catalogos_de_los_redactores_toman_los_nombres_de_la_lista():
     assert not any("{" in texto for texto in definiciones.values())
     for sigla in ("URS", "RRM", "IRA", "NCR", "VSR"):
         assert definiciones[sigla].startswith(nombres_documentos.es(sigla) + ": ")
+
+
+@pytest.mark.parametrize("tipo", ["URS", "FRS", "HLRA", "RA", "VP"])
+def test_la_portada_de_cada_redactor_sale_de_la_lista(tipo):
+    ruta = os.path.join(AQUI, os.pardir, "agentes", f"redactor_{tipo.lower()}_documento.py")
+    with open(ruta, encoding="utf-8") as f:
+        codigo = f.read()
+    assert f'nombres_documentos.portada("{tipo}"' in codigo
+    assert not re.search('"(titleEs|titleEn|headerTitle)"', codigo), "titulo de portada escrito a mano"
+
+
+def test_la_portada_armada_con_la_lista():
+    assert nombres_documentos.portada("RA") == {"titleEs": "ANÁLISIS DE RIESGOS FUNCIONAL", "titleEn": "FUNCTIONAL RISK ASSESSMENT (RA)",
+                                               "headerTitle": "Análisis de Riesgos Funcional (RA)"}
+    assert nombres_documentos.portada("HLRA", sigla_en_encabezado=False)["headerTitle"] == "Análisis de Riesgo de Alto Nivel"

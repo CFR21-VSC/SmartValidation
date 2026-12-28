@@ -16,3 +16,10 @@ def _lista() -> dict:
 def es(sigla: str) -> str:
     """Nombre en espanol de la sigla (KeyError si no esta en la lista: nunca se muestra un nombre inventado)."""
     return _lista()[sigla]["es"]
+
+
+def portada(sigla: str, sigla_en_encabezado: bool = True) -> dict:
+    """Los tres titulos de la portada y el encabezado de un documento (KeyError si la sigla no esta en la lista)."""
+    n = _lista()[sigla]
+    return {"titleEs": n["es"].upper(), "titleEn": f"{n['en'].upper()} ({sigla})",
+            "headerTitle": f"{n['es']} ({sigla})" if sigla_en_encabezado else n["es"]}

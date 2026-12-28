@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "ANÁLISIS DE RIESGOS DE COMPONENTES",
-    "titleEn": "INFRASTRUCTURE RISK ANALYSIS BY COMPONENT (IRA)",
-    "headerTitle": "Análisis de Riesgos de Componentes (IRA)",
+    "titleEs": "ANÁLISIS DE RIESGOS DE INFRAESTRUCTURA",
+    "titleEn": "INFRASTRUCTURE RISK ASSESSMENT (IRA)",
+    "headerTitle": "Análisis de Riesgos de Infraestructura (IRA)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",

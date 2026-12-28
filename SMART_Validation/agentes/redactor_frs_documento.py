@@ -507,8 +507,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         roles.append("Proveedor (Vendor)")
     doc = {
         "schemaVersion": "1.0", "type": "FRS", "package": pkg,
-        "document": {"code": meta["codigo"], "titleEs": "ESPECIFICACIÓN DE REQUERIMIENTOS FUNCIONALES",
-                     "titleEn": "FUNCTIONAL REQUIREMENTS SPECIFICATION (FRS)", "headerTitle": "Especificación de Requerimientos Funcionales (FRS)",
+        "document": {"code": meta["codigo"], **nombres_documentos.portada("FRS"),
                      "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador", "processOwner": meta["proceso_owner"],
                      "gampCategory": f"GAMP {paquete['gamp']}", "normativeFramework": MARCO_NORMATIVO,
                      "extras": {"Documento base (URS)": f"{urs['codigo']} v{urs['version']}".strip(),

@@ -1,11 +1,11 @@
 ---
 name: riq-generator
-description: Genera el JSON de un documento RIQ (Qualification Release Report — Reporte de Calificación IQ / Liberación de Etapa) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR el paso de la fase IQ a la fase OQ. Usar cuando el usuario tiene el IIQ aprobado y necesita el cierre formal de la etapa de Instalación. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento RIQ (IQ Stage Release Report — Reporte de Liberación de Etapa IQ) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR el paso de la fase IQ a la fase OQ. Usar cuando el usuario tiene el IIQ aprobado y necesita el cierre formal de la etapa de Instalación. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # RIQ Generator — Validation Suite
 
-Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Etapa)**.
+Generador del documento **RIQ (Reporte de Liberación de Etapa IQ)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) e [`iiq-generator.md`](./iiq-generator.md) (el RIQ cierra lo que el IIQ ejecutó). RIQ, ROQ y RPQ comparten el mismo renderer (`release-report.js`) — sólo cambia `etapa`.
 
@@ -26,7 +26,7 @@ Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Et
 
 ## Diferencia clave Informe (IIQ) vs Reporte (RIQ)
 
-| | IIQ — Informe | RIQ — Reporte de Decisión |
+| | IIQ — Informe | RIQ — Reporte de Liberación de Etapa |
 |---|---|---|
 | Longitud | 40-60 páginas (detalle técnico) | 5-10 páginas (ejecutivo) |
 | Audiencia | Validador, Process Owner | Sponsor / Director / Gerente QA |
@@ -44,9 +44,9 @@ Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Et
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "RIQ-<CODIGO>",
-    "titleEs": "REPORTE DE CALIFICACIÓN IQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (RIQ)",
-    "headerTitle": "Reporte de Calificación IQ (RIQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA IQ",
+    "titleEn": "IQ STAGE RELEASE REPORT (RIQ)",
+    "headerTitle": "Reporte de Liberación de Etapa IQ (RIQ)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",

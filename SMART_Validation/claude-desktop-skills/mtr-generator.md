@@ -1,11 +1,11 @@
 ---
 name: mtr-generator
-description: Genera el JSON de un documento MTR (Requirements Traceability Matrix / Matriz de Trazabilidad de Requisitos) para la Validation Suite de DRP. Vincula cada URS con su cadena completa de trazabilidad: URS → RA-ID → TC-IQ → TC-OQ → Estado. Tiene VALIDACIÓN INTERNA automática que el renderer aplica antes de generar el PDF (formato de IDs, unicidad, cobertura, conteos coherentes). Usar cuando el usuario tiene URS, RA y al menos los esqueletos de PIQ/POQ aprobados. El JSON resultante es input directo del renderer MTR — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento MTR (Requirements Traceability Matrix / Matriz de Trazabilidad de Requerimientos) para la Validation Suite de DRP. Vincula cada URS con su cadena completa de trazabilidad: URS → RA-ID → TC-IQ → TC-OQ → Estado. Tiene VALIDACIÓN INTERNA automática que el renderer aplica antes de generar el PDF (formato de IDs, unicidad, cobertura, conteos coherentes). Usar cuando el usuario tiene URS, RA y al menos los esqueletos de PIQ/POQ aprobados. El JSON resultante es input directo del renderer MTR — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # MTR Generator — Validation Suite
 
-Generador del documento **MTR (Requirements Traceability Matrix / Matriz de Trazabilidad de Requisitos)**.
+Generador del documento **MTR (Requirements Traceability Matrix / Matriz de Trazabilidad de Requerimientos)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) para reglas comunes. Este skill solo cubre lo específico del MTR.
 
@@ -75,9 +75,9 @@ Defaults: `estricta: false`, `mostrarCaja: true`.
   "package": { /* mismo de URS/RA/etc */ },
   "document": {
     "code": "MTR-<CODIGO>",
-    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUISITOS",
+    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUERIMIENTOS",
     "titleEn": "REQUIREMENTS TRACEABILITY MATRIX (MTR)",
-    "headerTitle": "Matriz de Trazabilidad de Requisitos (MTR)",
+    "headerTitle": "Matriz de Trazabilidad de Requerimientos (MTR)",
     "version": "<X.Y>",
     "issueDate": "<...>",
     "status": "Aprobado | Borrador",

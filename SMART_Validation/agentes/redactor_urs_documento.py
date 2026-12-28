@@ -647,8 +647,7 @@ def _documento_nuevo(paquete: dict, meta: dict, nombre: str) -> dict:
     pkg.update(meta.get("package") or {})
     return {
         "schemaVersion": "1.0", "type": "URS", "package": pkg,
-        "document": {"code": meta["codigo"], "titleEs": "ESPECIFICACIÓN DE REQUERIMIENTOS DE USUARIO",
-                     "titleEn": "USER REQUIREMENTS SPECIFICATION (URS)", "headerTitle": "Especificación de Requerimientos de Usuario (URS)",
+        "document": {"code": meta["codigo"], **nombres_documentos.portada("URS"),
                      "version": meta["version"], "issueDate": meta["fecha"], "status": "Borrador",
                      "processOwner": meta["proceso_owner"], "gampCategory": f"GAMP {paquete['gamp']}",
                      "normativeFramework": MARCO_NORMATIVO,

@@ -1,11 +1,11 @@
 ---
 name: vsr-generator
-description: Genera el JSON de un documento VSR (Validation Summary Report — Reporte Maestro de Validación) para la Validation Suite de DRP. Documento ejecutivo final que consolida TODO el ciclo de validación en un solo entregable — la "carátula" del paquete que un auditor regulatorio lee primero. Usar cuando el ciclo completo está cerrado (RIQ + ROQ + RPQ aprobados, NCs cerradas). El JSON resultante es input directo del renderer VSR — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento VSR (Validation Summary Report — Informe Final de Validación) para la Validation Suite de DRP. Documento ejecutivo final que consolida TODO el ciclo de validación en un solo entregable — la "carátula" del paquete que un auditor regulatorio lee primero. Usar cuando el ciclo completo está cerrado (RIQ + ROQ + RPQ aprobados, NCs cerradas). El JSON resultante es input directo del renderer VSR — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # VSR Generator — Validation Suite
 
-Generador del documento **VSR (Reporte Maestro de Validación — Ciclo Completo)**.
+Generador del documento **VSR (Informe Final de Validación)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md). El VSR consolida TODO — conviene tener a mano los reportes de fase (RIQ, ROQ, RPQ) y el NCR ya generados.
 
@@ -34,9 +34,9 @@ Generador del documento **VSR (Reporte Maestro de Validación — Ciclo Completo
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "VSR-<CODIGO>",
-    "titleEs": "REPORTE MAESTRO DE VALIDACIÓN — CICLO COMPLETO",
+    "titleEs": "INFORME FINAL DE VALIDACIÓN",
     "titleEn": "VALIDATION SUMMARY REPORT (VSR)",
-    "headerTitle": "Reporte Maestro de Validación (VSR)",
+    "headerTitle": "Informe Final de Validación (VSR)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",

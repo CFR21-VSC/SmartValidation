@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER VSR
-   Validation Summary Report (Reporte Maestro de Validación).
+   Validation Summary Report (Informe Final de Validación).
 
    Documento ejecutivo final que consolida TODO el ciclo de validación
    en un solo entregable. Se emite tras la aprobación del RPQ y
@@ -71,7 +71,7 @@
                 widths: ['*'],
                 body: [[{
                     stack: [
-                        { text: 'REPORTE MAESTRO DE VALIDACIÓN', fontSize: T.tamano.sub, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 2] },
+                        { text: 'INFORME FINAL DE VALIDACIÓN', fontSize: T.tamano.sub, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 2] },
                         { text: 'CICLO COMPLETO DEL PAQUETE', fontSize: T.tamano.sub, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 10] },
                         { text: titleLabel, fontSize: T.tamano.portada, bold: true, color: T.color.blanco, alignment: 'center', margin: [0, 0, 0, 6] },
                         sec.subtitulo

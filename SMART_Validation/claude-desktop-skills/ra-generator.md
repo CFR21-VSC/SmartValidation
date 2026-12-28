@@ -1,11 +1,11 @@
 ---
 name: ra-generator
-description: Genera el JSON de un documento RA (Risk Analysis / Análisis de Riesgos Operativo) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA, VP y URS aprobados, y necesita el análisis FMEA de cada riesgo operativo del sistema vinculado a uno o más URS de origen. El JSON resultante es input directo del renderer RA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento RA (Functional Risk Assessment / Análisis de Riesgos Funcional) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA, VP y URS aprobados, y necesita el análisis FMEA de cada riesgo operativo del sistema vinculado a uno o más URS de origen. El JSON resultante es input directo del renderer RA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # RA Generator — Validation Suite
 
-Generador del documento **RA (Risk Analysis / Análisis de Riesgos Operativo)** según FMEA, ICH Q9 R1 y GAMP 5 Segunda Edición.
+Generador del documento **RA (Functional Risk Assessment / Análisis de Riesgos Funcional)** según FMEA, ICH Q9 R1 y GAMP 5 Segunda Edición.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) para reglas comunes (anchos de tabla, márgenes, sub-headers de grupo, etc.). Este skill solo cubre lo específico del RA.
 
@@ -72,9 +72,9 @@ En el RA: S, P y D se puntúan con los descriptores de la sección 3.2 (S de 1 a
   "package": { /* mismo de HLRA/VP/URS */ },
   "document": {
     "code": "RA-<CODIGO>",
-    "titleEs": "ANÁLISIS DE RIESGOS OPERATIVO",
-    "titleEn": "RISK ANALYSIS — OPERATIONAL (FMEA)",
-    "headerTitle": "Análisis de Riesgos Operativo (RA)",
+    "titleEs": "ANÁLISIS DE RIESGOS FUNCIONAL",
+    "titleEn": "FUNCTIONAL RISK ASSESSMENT (RA)",
+    "headerTitle": "Análisis de Riesgos Funcional (RA)",
     "version": "<X.Y>",
     "issueDate": "<...>",
     "status": "Aprobado | Borrador",

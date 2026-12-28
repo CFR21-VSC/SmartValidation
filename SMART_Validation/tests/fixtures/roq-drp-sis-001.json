@@ -13,9 +13,9 @@
   },
   "document": {
     "code": "ROQ-DRP-SIS-001",
-    "titleEs": "REPORTE DE CALIFICACIÓN OQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (ROQ)",
-    "headerTitle": "Reporte de Calificación OQ (ROQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA OQ",
+    "titleEn": "OQ STAGE RELEASE REPORT (ROQ)",
+    "headerTitle": "Reporte de Liberación de Etapa OQ (ROQ)",
     "version": "1.0",
     "issueDate": "Abril 2026",
     "status": "Aprobado",
@@ -213,7 +213,7 @@
         ],
         [
           "RIQ-DRP-SIS-001 v1.0",
-          "Reporte de Calificación IQ — pre-requisito cumplido"
+          "Reporte de Liberación de Etapa IQ — pre-requisito cumplido"
         ],
         [
           "SOP-VAL-OQ-003 v2.1",

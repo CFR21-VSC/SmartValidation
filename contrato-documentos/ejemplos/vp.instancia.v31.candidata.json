@@ -92,7 +92,7 @@
           "texto": "El presente Plan de Validación (VP) establece la estrategia, alcance, responsabilidades, documentos a generar, cronograma y criterios de aceptación para la validación del sistema emqc® versión 3.3 (módulos AMBIENTE y AGUAS), propiedad de EMARA (Enlace Molecular SRL), conforme a GAMP 5 Segunda Edición (2022), ANMAT 4159/2023 Anexo VI, 21 CFR Part 11, EU GMP Annex 11 e ICH Q9 R1 (2023)."
         },
         {
-          "texto": "Este documento toma como input el Análisis de Calificación y Criticidad GxP (HLRA-EMQC-001 v1.0), que determinó la categoría GAMP 4 — Software Configurado (perspectiva del laboratorio usuario) y un Índice de Riesgo Operativo (IRO) de 216 (nivel ALTO), y lo traduce en un plan de acción concreto, ejecutable y auditable para el Proyecto Demo 1 — Emara."
+          "texto": "Este documento toma como input el Análisis de Riesgo de Alto Nivel (HLRA-EMQC-001 v1.0), que determinó la categoría GAMP 4 — Software Configurado (perspectiva del laboratorio usuario) y un Índice de Riesgo Operativo (IRO) de 216 (nivel ALTO), y lo traduce en un plan de acción concreto, ejecutable y auditable para el Proyecto Demo 1 — Emara."
         }
       ]
     },
@@ -213,7 +213,7 @@
         ],
         [
           "RRM",
-          "Regulatory Requirements Matrix — matriz de requerimientos regulatorios; mapea ANMAT 4159/21 CFR Part 11/EU Annex 11 contra URS y RA."
+          "Matriz de Requerimientos Regulatorios — mapea ANMAT 4159/21 CFR Part 11/EU Annex 11 contra URS y RA."
         ],
         [
           "IRO",
@@ -221,7 +221,7 @@
         ],
         [
           "IRA",
-          "Infrastructure Risk Assessment — análisis de riesgo de los componentes de infraestructura (AWS EC2, SQL Server, S3, red)."
+          "Análisis de Riesgos de Infraestructura — análisis de riesgo de los componentes de infraestructura (AWS EC2, SQL Server, S3, red)."
         ],
         [
           "NCR",
@@ -229,11 +229,11 @@
         ],
         [
           "RIQ/ROQ",
-          "Reporte de Decisión IQ/OQ — dictamen formal de liberación por fase de calificación, emitido por el Validador Líder."
+          "Reporte de Liberación de Etapa IQ/OQ — dictamen formal de liberación por fase de calificación, emitido por el Validador Líder."
         ],
         [
           "VSR",
-          "Validation Summary Report — Informe Final de Validación; dictamen y cierre del ciclo de validación de emqc® v3.3."
+          "Informe Final de Validación — dictamen y cierre del ciclo de validación de emqc® v3.3."
         ]
       ]
     },
@@ -297,7 +297,7 @@
         [
           "1",
           "HLRA-EMQC-001",
-          "High Level Risk Assessment",
+          "Análisis de Riesgo de Alto Nivel",
           "Federico Bongiovanni"
         ],
         [
@@ -309,43 +309,43 @@
         [
           "3",
           "URS-EMQC-001",
-          "User Requirements Specification",
+          "Especificación de Requerimientos de Usuario",
           "Federico Bongiovanni"
         ],
         [
           "4",
           "FRS-EMQC-001",
-          "Functional Requirements Specification",
+          "Especificación de Requerimientos Funcionales",
           "Federico Bongiovanni"
         ],
         [
           "5",
           "DS-EMQC-001",
-          "Design Specification",
+          "Especificación de Diseño",
           "Federico Bongiovanni"
         ],
         [
           "6",
           "RA-EMQC-001",
-          "Risk Assessment",
+          "Análisis de Riesgos Funcional",
           "Federico Bongiovanni"
         ],
         [
           "7",
           "IRA-EMQC-001",
-          "Infrastructure Risk Assessment",
+          "Análisis de Riesgos de Infraestructura",
           "Federico Bongiovanni"
         ],
         [
           "8",
           "RRM-EMQC-001",
-          "Regulatory Requirements Matrix",
+          "Matriz de Requerimientos Regulatorios",
           "Federico Bongiovanni"
         ],
         [
           "9",
           "MTR-EMQC-001",
-          "Master Traceability Report",
+          "Matriz de Trazabilidad de Requerimientos",
           "Federico Bongiovanni"
         ],
         [
@@ -363,7 +363,7 @@
         [
           "12",
           "RIQ-EMQC-001",
-          "Reporte de Decisión IQ",
+          "Reporte de Liberación de Etapa IQ",
           "Federico Bongiovanni"
         ],
         [
@@ -381,19 +381,19 @@
         [
           "15",
           "ROQ-EMQC-001",
-          "Reporte de Decisión OQ",
+          "Reporte de Liberación de Etapa OQ",
           "Federico Bongiovanni"
         ],
         [
           "16",
           "NCR-EMQC-001",
-          "Non-Conformance Reports",
+          "Reporte de No Conformidades y CAPA",
           "Federico Bongiovanni"
         ],
         [
           "17",
           "VSR-EMQC-001",
-          "Validation Summary Report",
+          "Informe Final de Validación",
           "Federico Bongiovanni"
         ]
       ]
@@ -899,7 +899,7 @@
       "filas": [
         [
           "HLRA-EMQC-001 v1.0",
-          "Análisis de Calificación y Criticidad GxP — DRP Assurance Solutions, Agosto 2026"
+          "Análisis de Riesgo de Alto Nivel — DRP Assurance Solutions, Agosto 2026"
         ],
         [
           "MU-000001 v5",

@@ -1,11 +1,11 @@
 ---
 name: rpq-generator
-description: Genera el JSON de un documento RPQ (Qualification Release Report — Reporte de Calificación PQ / Liberación de Etapa) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR la LIBERACIÓN PRODUCTIVA GxP del sistema (cierre de la fase PQ). Usar cuando el usuario tiene el IPQ aprobado y necesita el cierre formal de la última etapa de calificación. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento RPQ (PQ Stage Release Report — Reporte de Liberación de Etapa PQ) para la Validation Suite de DRP. Documento ejecutivo de 5-10 páginas que un Sponsor firma para AUTORIZAR la LIBERACIÓN PRODUCTIVA GxP del sistema (cierre de la fase PQ). Usar cuando el usuario tiene el IPQ aprobado y necesita el cierre formal de la última etapa de calificación. El JSON resultante es input directo del renderer release-report — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # RPQ Generator — Validation Suite
 
-Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Etapa)**.
+Generador del documento **RPQ (Reporte de Liberación de Etapa PQ)**.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md), [`ipq-generator.md`](./ipq-generator.md) (el RPQ cierra lo que el IPQ ejecutó) y [`riq-generator.md`](./riq-generator.md) (mismo schema, etapa distinta). RIQ, ROQ y RPQ comparten el renderer `release-report.js`.
 
@@ -34,9 +34,9 @@ Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Et
   "package": { /* mismo del paquete */ },
   "document": {
     "code": "RPQ-<CODIGO>",
-    "titleEs": "REPORTE DE CALIFICACIÓN PQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (RPQ)",
-    "headerTitle": "Reporte de Calificación PQ (RPQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA PQ",
+    "titleEn": "PQ STAGE RELEASE REPORT (RPQ)",
+    "headerTitle": "Reporte de Liberación de Etapa PQ (RPQ)",
     "version": "1.0",
     "issueDate": "<Mes Año>",
     "status": "Aprobado",
@@ -51,7 +51,7 @@ Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Et
     }
   },
   "controlCambios": [
-    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del RPQ. Cierre de la fase PQ con <X>/<Y> escenarios PASS. Sistema autorizado para uso productivo GxP. Habilita la emisión del VSR (Reporte Maestro de Validación)." }
+    { "version": "1.0", "fecha": "<Mes Año>", "autor": "<nombre> — Process Owner", "descripcion": "Emisión inicial del RPQ. Cierre de la fase PQ con <X>/<Y> escenarios PASS. Sistema autorizado para uso productivo GxP. Habilita la emisión del VSR (Informe Final de Validación)." }
   ],
   "matrizAprobaciones": [
     { "rol": "Sponsor / Director", "nombre": "...", "iniciales": "...", "fecha": "DD/MM/AAAA" },
@@ -63,7 +63,7 @@ Generador del documento **RPQ (Reporte de Calificación PQ — Liberación de Et
       { "tipo": "IPQ", "code": "IPQ-<CODE>", "version": "v1.0", "estado": "aprobado" },
       { "tipo": "NCR", "code": "NCR-<CODE>", "version": "v1.0", "estado": "cerrado" }
     ],
-    "alimentaA": ["LIBERACIÓN PRODUCTIVA GxP", "VSR — Reporte Maestro de Validación"]
+    "alimentaA": ["LIBERACIÓN PRODUCTIVA GxP", "VSR — Informe Final de Validación"]
   },
   "secciones": [ ... ]
 }

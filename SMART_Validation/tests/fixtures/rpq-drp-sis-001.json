@@ -13,9 +13,9 @@
   },
   "document": {
     "code": "RPQ-DRP-SIS-001",
-    "titleEs": "REPORTE DE CALIFICACIÓN PQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (RPQ)",
-    "headerTitle": "Reporte de Calificación PQ (RPQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA PQ",
+    "titleEn": "PQ STAGE RELEASE REPORT (RPQ)",
+    "headerTitle": "Reporte de Liberación de Etapa PQ (RPQ)",
     "version": "1.0",
     "issueDate": "Mayo 2026",
     "status": "Aprobado",
@@ -198,15 +198,15 @@
       "filas": [
         [
           "IPQ-DRP-SIS-001 v1.0",
-          "Informe de Calificación de Performance — 8/8 PASS auditor externo"
+          "Informe de Calificación de Desempeño — 8/8 PASS auditor externo"
         ],
         [
           "ROQ-DRP-SIS-001 v1.0",
-          "Reporte de Calificación OQ — pre-requisito"
+          "Reporte de Liberación de Etapa OQ — pre-requisito"
         ],
         [
           "RIQ-DRP-SIS-001 v1.0",
-          "Reporte de Calificación IQ — pre-requisito"
+          "Reporte de Liberación de Etapa IQ — pre-requisito"
         ],
         [
           "GAMP 5 Second Edition (2022) §8.4",

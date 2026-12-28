@@ -23,9 +23,9 @@ Cada tipo de documento extiende este esquema agregando su propia sección `secci
 
   "document": {
     "code": "HLRA-DRP-SIS-001",
-    "titleEs": "ANÁLISIS DE CRITICIDAD DE ALTO NIVEL",
+    "titleEs": "ANÁLISIS DE RIESGO DE ALTO NIVEL",
     "titleEn": "HIGH LEVEL RISK ASSESSMENT (HLRA)",
-    "headerTitle": "Análisis de Criticidad de Alto Nivel",
+    "headerTitle": "Análisis de Riesgo de Alto Nivel",
     "version": "1.0",
     "issueDate": "2026-02-08",
     "status": "Aprobado",

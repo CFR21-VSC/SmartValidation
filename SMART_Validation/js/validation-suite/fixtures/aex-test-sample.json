@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "AEX-DRP-SIS-001",
-    "titleEs": "ANEXO DE EJECUCIÓN — REGISTRO INTEGRADO DE EVIDENCIAS",
-    "titleEn": "EXECUTION ANNEX — INTEGRATED EVIDENCE RECORD",
-    "headerTitle": "Anexo de Ejecución (AEX) — Ejecución IQ Real",
+    "titleEs": "ANEXO DE EVIDENCIAS DE EJECUCIÓN",
+    "titleEn": "EXECUTION EVIDENCE ANNEX (AEX)",
+    "headerTitle": "Anexo de Evidencias de Ejecución (AEX)",
     "version": "1.0",
     "issueDate": "Marzo 2026",
     "status": "Aprobado",
@@ -101,7 +101,7 @@
       "titulo": "PROPÓSITO Y OBJETIVO",
       "bloques": [
         {
-          "texto": "El presente Anexo de Ejecución (AEX) documenta de manera formal la evidencia capturada durante la ejecución del PIQ-DRP-SIS-001 v1.0 sobre el sistema DRP-GAMP Categorizador™ v1.0. Cada captura está asociada a un Test Case específico, con su trazabilidad cruzada al requisito URS de origen, riesgo RA evaluado y componente IRA validado."
+          "texto": "El presente Anexo de Evidencias de Ejecución (AEX) documenta de manera formal la evidencia capturada durante la ejecución del PIQ-DRP-SIS-001 v1.0 sobre el sistema DRP-GAMP Categorizador™ v1.0. Cada captura está asociada a un Test Case específico, con su trazabilidad cruzada al requisito URS de origen, riesgo RA evaluado y componente IRA validado."
         },
         {
           "texto": "Este registro forma parte del paquete documental de validación y constituye evidencia auditable conforme 21 CFR Part 11 §11.10(b) — registros electrónicos completos, exactos y recuperables."

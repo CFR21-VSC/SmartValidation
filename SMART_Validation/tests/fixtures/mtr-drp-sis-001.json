@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "MTR-DRP-SIS-001",
-    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUISITOS",
+    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUERIMIENTOS",
     "titleEn": "REQUIREMENTS TRACEABILITY MATRIX (MTR)",
-    "headerTitle": "Matriz de Trazabilidad de Requisitos (MTR)",
+    "headerTitle": "Matriz de Trazabilidad de Requerimientos (MTR)",
     "version": "1.0",
     "issueDate": "Marzo 2026",
     "status": "Aprobado",
@@ -98,7 +98,7 @@
       "titulo": "PROPÓSITO",
       "bloques": [
         {
-          "texto": "La presente Matriz de Trazabilidad de Requisitos (MTR) vincula cada requerimiento de usuario documentado en el URS-DRP-SIS-001 v1.0 con su cadena de trazabilidad completa en el paquete de validación del sistema DRP-GAMP Categorizador™ (DRP-SIS-001)."
+          "texto": "La presente Matriz de Trazabilidad de Requerimientos (MTR) vincula cada requerimiento de usuario documentado en el URS-DRP-SIS-001 v1.0 con su cadena de trazabilidad completa en el paquete de validación del sistema DRP-GAMP Categorizador™ (DRP-SIS-001)."
         },
         {
           "texto": "Cada URS está trazado hacia: (a) el riesgo operativo correspondiente en el RA-DRP-SIS-001, (b) los test cases de instalación del PIQ-DRP-SIS-001 cuando aplica, y (c) el test case operacional del POQ-DRP-SIS-001. Esta trazabilidad bidireccional es un requisito fundamental de GAMP 5 Segunda Edición y demuestra que todos los requerimientos del usuario han sido considerados en el proceso de calificación."
@@ -1092,7 +1092,7 @@
         ],
         [
           "RA-DRP-SIS-001 v1.0",
-          "Análisis de Riesgos Operativo FMEA — 24 riesgos"
+          "Análisis de Riesgos Funcional FMEA — 24 riesgos"
         ],
         [
           "IRA-DRP-SIS-001 v1.0",

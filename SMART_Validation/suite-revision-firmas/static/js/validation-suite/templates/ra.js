@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER RA
-   Risk Analysis (Analisis de Riesgos Operativo). Documento FMEA
+   Functional Risk Assessment (Analisis de Riesgos Funcional). Documento FMEA
    conforme a ICH Q9 R1 y GAMP 5 2da Edicion. Mapea cada riesgo a
    uno o mas URS de origen y evalua S * P * D inicial vs residual.
 

@@ -72,7 +72,7 @@ def calculos(ctx):
             out.append(("gamp_distinto", "caja-resultado"))
     # estados de los documentos de la validacion
     m = _matriz()
-    por_etiqueta = {d["etiqueta"]: d["sigla"] for d in m["documentos"]}
+    siglas_matriz = {d["sigla"] for d in m["documentos"]}
     esperado = dict(m["estados"].get(gamp, {}))
     for clave in m["juicio"].get(gamp, []):
         esperado[clave.upper()] = conf.get(f"juicio_{clave}")
@@ -80,8 +80,9 @@ def calculos(ctx):
     estado_de = {}
     for s, _c in _secs(ctx, "tabla-docs-aplicables"):
         for fila in s.get("filas") or []:
-            sigla = por_etiqueta.get(fila.get("documento"))
-            if sigla:
+            # La fila se reconoce por la sigla («SIGLA — nombre»): un HLRA guardado con un nombre anterior se sigue leyendo.
+            sigla = str(fila.get("documento") or "").split(" — ")[0].strip()
+            if sigla in siglas_matriz:
                 estado_de[sigla] = fila.get("estado")
                 if fila.get("estado") != esperado.get(sigla, "Obligatorio"):
                     out.append(("estado_documento", sigla))

@@ -216,7 +216,7 @@
         ],
         [
           "RA-DRP-SIS-001 v1.0",
-          "Análisis de Riesgos Operativo FMEA"
+          "Análisis de Riesgos Funcional FMEA"
         ],
         [
           "RRM-DRP-SIS-001 v1.0",
@@ -224,7 +224,7 @@
         ],
         [
           "MTR-DRP-SIS-001 v1.0",
-          "Matriz de Trazabilidad de Requisitos"
+          "Matriz de Trazabilidad de Requerimientos"
         ],
         [
           "VP-DRP-SIS-001 v1.0",

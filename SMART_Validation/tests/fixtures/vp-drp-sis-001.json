@@ -94,7 +94,7 @@
           "texto": "El presente Plan de Validación (VP) establece la estrategia, alcance, responsabilidades, documentos a generar, cronograma y criterios de aceptación para la validación del sistema DRP-GAMP Categorizador™ (DRP-SIS-001), conforme a los lineamientos de GAMP 5 Segunda Edición (2022), ANMAT 4159/2023 Anexo VI e ICH Q9."
         },
         {
-          "texto": "Este documento toma como input el análisis de criticidad de alto nivel (HLRA-DRP-SIS-001 v1.0), que determinó la categoría GAMP 3 y un IRO de 32 (nivel Bajo-Medio), y lo traduce en un plan de acción concreto, ejecutable y auditable."
+          "texto": "Este documento toma como input el análisis de riesgo de alto nivel (HLRA-DRP-SIS-001 v1.0), que determinó la categoría GAMP 3 y un IRO de 32 (nivel Bajo-Medio), y lo traduce en un plan de acción concreto, ejecutable y auditable."
         }
       ],
       "numero": 1
@@ -917,7 +917,7 @@
       "filas": [
         [
           "HLRA-DRP-SIS-001 v1.0",
-          "Análisis de Calificación y Criticidad GxP — DRP-GAMP Categorizador™"
+          "Análisis de Riesgo de Alto Nivel — DRP-GAMP Categorizador™"
         ],
         [
           "MAN-GAMP-CAT-001 v1.0",

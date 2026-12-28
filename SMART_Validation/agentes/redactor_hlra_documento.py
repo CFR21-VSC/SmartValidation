@@ -161,7 +161,7 @@ def estados_de_documentos(gamp: str, juicio: dict) -> list:
 
 def _sec_proposito(nombre: str) -> dict:
     return {"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [{"texto": (
-        f"El presente documento constituye el Análisis de Calificación y Criticidad GxP del sistema {nombre}. Su objetivo es determinar "
+        f"El presente documento constituye el {nombres_documentos.es('HLRA')} del sistema {nombre}. Su objetivo es determinar "
         "la categoría GAMP del sistema, calcular el Índice de Riesgo Operativo (IRO) con la escala de riesgo única, identificar los "
         "procesos y las funciones críticas GxP, registrar las brechas detectadas con sus controles compensatorios y definir los "
         "documentos que componen la validación. El análisis se apoya en GAMP 5, la Disposición ANMAT 4159/2023 (Anexo 6) e ICH Q9.")}]}
@@ -491,8 +491,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         pkg["year"] = anio
     documento = {
         "schemaVersion": "1.0", "type": "HLRA", "package": pkg,
-        "document": {"code": codigo, "titleEs": "ANÁLISIS DE CALIFICACIÓN Y CRITICIDAD GxP",
-                     "titleEn": "QUALIFICATION AND GxP CRITICALITY ASSESSMENT (HLRA)", "headerTitle": "Análisis de Calificación y Criticidad GxP",
+        "document": {"code": codigo, **nombres_documentos.portada("HLRA", sigla_en_encabezado=False),
                      "version": "1.0", "issueDate": fecha, "status": "Borrador", "processOwner": sis.get("dueno_proceso", ""),
                      "gampCategory": f"GAMP {gamp} — {cat['nombre']}", "normativeFramework": MARCO, "escalaRiesgo": "v2"},
         "controlCambios": [{"version": "1.0", "fecha": fecha, "autor": autor, "descripcion": "Versión inicial"}],

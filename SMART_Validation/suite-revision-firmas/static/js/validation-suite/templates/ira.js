@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER IRA
-   Infrastructure Risk Analysis (Analisis de Riesgos de Componentes).
+   Infrastructure Risk Assessment (Analisis de Riesgos de Infraestructura).
    Documento que evalua los riesgos individuales de cada componente
    tecnico del sistema (software, infraestructura, seguridad) para
    determinar el alcance y profundidad de verificacion en el PIQ

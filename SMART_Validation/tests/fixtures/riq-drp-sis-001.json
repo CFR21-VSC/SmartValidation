@@ -13,9 +13,9 @@
   },
   "document": {
     "code": "RIQ-DRP-SIS-001",
-    "titleEs": "REPORTE DE CALIFICACIÓN IQ — LIBERACIÓN DE ETAPA",
-    "titleEn": "QUALIFICATION RELEASE REPORT (RIQ)",
-    "headerTitle": "Reporte de Calificación IQ (RIQ)",
+    "titleEs": "REPORTE DE LIBERACIÓN DE ETAPA IQ",
+    "titleEn": "IQ STAGE RELEASE REPORT (RIQ)",
+    "headerTitle": "Reporte de Liberación de Etapa IQ (RIQ)",
     "version": "1.0",
     "issueDate": "Marzo 2026",
     "status": "Aprobado",

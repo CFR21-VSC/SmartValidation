@@ -1,6 +1,6 @@
 /* ====================================================================
    VALIDATION SUITE — RENDERER HLRA
-   High Level Risk Assessment - Analisis de Criticidad de Alto Nivel
+   High Level Risk Assessment - Analisis de Riesgo de Alto Nivel
 
    Tipos de seccion soportados:
    - texto                       : Parrafo simple (puede tener subtitulos)

@@ -1,11 +1,11 @@
 ---
 name: ira-generator
-description: Genera el JSON de un documento IRA (Infrastructure Risk Analysis / Análisis de Riesgos de Componentes) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA, RA, URS y SOP-ADM aprobados, y necesita evaluar los riesgos individuales de cada componente técnico (software, infraestructura, seguridad) para determinar el alcance del PIQ. El JSON resultante es input directo del renderer IRA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
+description: Genera el JSON de un documento IRA (Infrastructure Risk Assessment / Análisis de Riesgos de Infraestructura) para la Validation Suite de DRP. Usar cuando el usuario tiene HLRA, RA, URS y SOP-ADM aprobados, y necesita evaluar los riesgos individuales de cada componente técnico (software, infraestructura, seguridad) para determinar el alcance del PIQ. El JSON resultante es input directo del renderer IRA — no debe contener Markdown, ni notas, ni texto fuera del objeto JSON.
 ---
 
 # IRA Generator — Validation Suite
 
-Generador del documento **IRA (Infrastructure Risk Analysis / Análisis de Riesgos de Componentes)** según GAMP 5 (2.ª edición) e ICH Q9 R1.
+Generador del documento **IRA (Infrastructure Risk Assessment / Análisis de Riesgos de Infraestructura)** según GAMP 5 (2.ª edición) e ICH Q9 R1.
 
 > **Antes de empezar**: leer [`_LECCIONES-APRENDIDAS.md`](./_LECCIONES-APRENDIDAS.md) para reglas comunes (anchos de tabla, márgenes, sub-headers de grupo, etc.). Este skill solo cubre lo específico del IRA.
 
@@ -27,7 +27,7 @@ Generador del documento **IRA (Infrastructure Risk Analysis / Análisis de Riesg
 
 ## Diferencia clave RA vs IRA
 
-| | RA (Risk Analysis) | IRA (Infrastructure Risk Analysis) |
+| | RA (Functional Risk Assessment) | IRA (Infrastructure Risk Assessment) |
 |---|---|---|
 | Pregunta que responde | ¿Qué riesgos operativos tiene cada función? | ¿Qué tan crítico es cada componente y qué profundidad de IQ necesita? |
 | Granularidad | 1 fila por modo de fallo | 1 fila por componente técnico |
@@ -125,9 +125,9 @@ mitigación en el IRA.
   "package": { /* mismo de HLRA/RA/URS */ },
   "document": {
     "code": "IRA-<CODIGO>",
-    "titleEs": "ANÁLISIS DE RIESGOS DE COMPONENTES",
-    "titleEn": "INFRASTRUCTURE RISK ANALYSIS BY COMPONENT (IRA)",
-    "headerTitle": "Análisis de Riesgos de Componentes (IRA)",
+    "titleEs": "ANÁLISIS DE RIESGOS DE INFRAESTRUCTURA",
+    "titleEn": "INFRASTRUCTURE RISK ASSESSMENT (IRA)",
+    "headerTitle": "Análisis de Riesgos de Infraestructura (IRA)",
     "version": "<X.Y>",
     "issueDate": "<...>",
     "status": "Aprobado | Borrador",

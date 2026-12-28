@@ -75,7 +75,7 @@ Generador del documento **VP (Validation Plan / Plan de Validación)** según GA
   "titulo": "PROPÓSITO",
   "bloques": [
     { "texto": "El presente Plan de Validación (VP) establece la estrategia, alcance, responsabilidades, documentos a generar, cronograma y criterios de aceptación para la validación del sistema <NOMBRE>, conforme a GAMP 5 Segunda Edición (2022)..." },
-    { "texto": "Este documento toma como input el análisis de criticidad de alto nivel (HLRA-<CODIGO> v<X>), que determinó la categoría GAMP <N> y un IRO de <VALOR> (nivel <BAJO|MEDIO|ALTO>), y lo traduce en un plan de acción concreto, ejecutable y auditable." }
+    { "texto": "Este documento toma como input el análisis de riesgo de alto nivel (HLRA-<CODIGO> v<X>), que determinó la categoría GAMP <N> y un IRO de <VALOR> (nivel <BAJO|MEDIO|ALTO>), y lo traduce en un plan de acción concreto, ejecutable y auditable." }
   ]
 }
 ```
@@ -147,12 +147,12 @@ Tabla 2 columnas: Término | Definición. Incluir SIEMPRE estos términos:
     ["NC — No Conformidad", "Incumplimiento de un criterio de aceptación..."],
     ["CAPA", "Corrective and Preventive Action..."],
     ["Desviación", "Incumplimiento de un procedimiento..."],
-    ["RRM", "Regulatory Requirements Matrix — matriz de requerimientos regulatorios, con el cumplimiento punto por punto de cada norma"],
+    ["RRM", "Matriz de Requerimientos Regulatorios — cumplimiento punto por punto de cada norma"],
     ["IRO", "Índice de Riesgo Operativo — calculado en el HLRA con la escala de riesgo única (S × P × D)"],
-    ["IRA", "Infrastructure Risk Assessment — análisis de riesgo de componentes de infraestructura"],
+    ["IRA", "Análisis de Riesgos de Infraestructura — riesgo de cada componente de infraestructura"],
     ["NCR", "Non-Conformance Report — gestión de no conformidades detectadas en la ejecución"],
-    ["RIQ/ROQ", "Reporte de Decisión IQ/OQ — dictamen de liberación por fase de calificación"],
-    ["VSR", "Validation Summary Report — informe final de dictamen y cierre del ciclo de validación"]
+    ["RIQ/ROQ", "Reporte de Liberación de Etapa IQ/OQ — dictamen de liberación por fase de calificación"],
+    ["VSR", "Informe Final de Validación — dictamen y cierre del ciclo de validación"]
   ]
 }
 ```
@@ -191,19 +191,19 @@ Resumen de los hallazgos del HLRA que guían este VP. **Datos extraídos del HLR
   "columnas": ["#", "Código", "Documento", "Responsable"],
   "widths": [25, 130, 175, 125],
   "filas": [
-    ["1", "HLRA-<CODE>", "High Level Risk Assessment", "<responsable>"],
+    ["1", "HLRA-<CODE>", "Análisis de Riesgo de Alto Nivel", "<responsable>"],
     ["2", "VP-<CODE>", "Plan de Validación", "<responsable>"],
-    ["3", "URS-<CODE>", "User Requirements Specification", "<responsable>"],
-    ["4", "RA-<CODE>", "Risk Assessment (operativo)", "<responsable>"],
-    ["5", "IRA-<CODE>", "Infrastructure Risk Assessment", "<responsable>"],
+    ["3", "URS-<CODE>", "Especificación de Requerimientos de Usuario", "<responsable>"],
+    ["4", "RA-<CODE>", "Análisis de Riesgos Funcional", "<responsable>"],
+    ["5", "IRA-<CODE>", "Análisis de Riesgos de Infraestructura", "<responsable>"],
     ["6", "PIQ-<CODE>", "Protocolo de Calificación de Instalación", "<responsable>"],
     ["7", "POQ-<CODE>", "Protocolo de Calificación Operacional", "<responsable>"],
-    ["8", "RRM-<CODE>", "Regulatory Requirements Matrix", "<responsable>"],
-    ["9", "MTR-<CODE>", "Matriz de Trazabilidad", "<responsable>"],
-    ["10", "RIQ-<CODE>", "Reporte de Decisión IQ", "<responsable>"],
-    ["11", "ROQ-<CODE>", "Reporte de Decisión OQ", "<responsable>"],
-    ["12", "NCR-<CODE>", "Non-Conformance Reports", "<responsable>"],
-    ["13", "VSR-<CODE>", "Validation Summary Report", "<responsable>"]
+    ["8", "RRM-<CODE>", "Matriz de Requerimientos Regulatorios", "<responsable>"],
+    ["9", "MTR-<CODE>", "Matriz de Trazabilidad de Requerimientos", "<responsable>"],
+    ["10", "RIQ-<CODE>", "Reporte de Liberación de Etapa IQ", "<responsable>"],
+    ["11", "ROQ-<CODE>", "Reporte de Liberación de Etapa OQ", "<responsable>"],
+    ["12", "NCR-<CODE>", "Reporte de No Conformidades y CAPA", "<responsable>"],
+    ["13", "VSR-<CODE>", "Informe Final de Validación", "<responsable>"]
   ]
 }
 ```

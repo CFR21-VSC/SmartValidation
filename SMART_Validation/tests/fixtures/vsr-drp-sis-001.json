@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "VSR-DRP-SIS-001",
-    "titleEs": "REPORTE MAESTRO DE VALIDACIÓN — CICLO COMPLETO",
+    "titleEs": "INFORME FINAL DE VALIDACIÓN",
     "titleEn": "VALIDATION SUMMARY REPORT (VSR)",
-    "headerTitle": "Reporte Maestro de Validación (VSR)",
+    "headerTitle": "Informe Final de Validación (VSR)",
     "version": "1.0",
     "issueDate": "Mayo 2026",
     "status": "Aprobado",
@@ -130,7 +130,7 @@
       "titulo": "PROPÓSITO Y ALCANCE",
       "bloques": [
         {
-          "texto": "El presente Reporte Maestro de Validación (VSR) constituye el documento ejecutivo final del ciclo de validación del sistema DRP-GAMP Categorizador™ v1.1 bajo el alcance del paquete documental DRP-SIS-001."
+          "texto": "El presente Informe Final de Validación (VSR) constituye el documento ejecutivo final del ciclo de validación del sistema DRP-GAMP Categorizador™ v1.1 bajo el alcance del paquete documental DRP-SIS-001."
         },
         {
           "texto": "Su propósito es consolidar en un único documento toda la evidencia del ciclo (HLRA→VP→URS→FRS→DS→RA→IRA→RRM→MTR→PIQ→IIQ→RIQ→POQ→IOQ→NCR→ROQ→PPQ→IPQ→RPQ), permitir la lectura ejecutiva por parte de un auditor regulatorio y registrar la decisión formal de validación del sistema."
@@ -212,7 +212,7 @@
           "tipo": "HLRA",
           "version": "1",
           "estado": "Aprobado",
-          "observacion": "ANÁLISIS DE CALIFICACIÓN Y CRITICIDAD GxP"
+          "observacion": "ANÁLISIS DE RIESGO DE ALTO NIVEL"
         },
         {
           "codigo": "VP-DRP-SIS-001",
@@ -233,14 +233,14 @@
           "tipo": "RA",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "ANÁLISIS DE RIESGOS OPERATIVO"
+          "observacion": "ANÁLISIS DE RIESGOS FUNCIONAL"
         },
         {
           "codigo": "IRA-DRP-SIS-001",
           "tipo": "IRA",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "ANÁLISIS DE RIESGOS DE COMPONENTES"
+          "observacion": "ANÁLISIS DE RIESGOS DE INFRAESTRUCTURA"
         },
         {
           "codigo": "RRM-DRP-SIS-001",
@@ -254,7 +254,7 @@
           "tipo": "MTR",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "MATRIZ DE TRAZABILIDAD DE REQUISITOS"
+          "observacion": "MATRIZ DE TRAZABILIDAD DE REQUERIMIENTOS"
         },
         {
           "codigo": "PIQ-DRP-SIS-001",
@@ -275,7 +275,7 @@
           "tipo": "RIQ",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "REPORTE DE CALIFICACIÓN IQ — LIBERACIÓN DE ETAPA"
+          "observacion": "REPORTE DE LIBERACIÓN DE ETAPA IQ"
         },
         {
           "codigo": "POQ-DRP-SIS-001",
@@ -303,28 +303,28 @@
           "tipo": "ROQ",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "REPORTE DE CALIFICACIÓN OQ — LIBERACIÓN DE ETAPA"
+          "observacion": "REPORTE DE LIBERACIÓN DE ETAPA OQ"
         },
         {
           "codigo": "PPQ-DRP-SIS-001",
           "tipo": "PPQ",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "PROTOCOLO DE CALIFICACIÓN DE PERFORMANCE"
+          "observacion": "PROTOCOLO DE CALIFICACIÓN DE DESEMPEÑO"
         },
         {
           "codigo": "IPQ-DRP-SIS-001",
           "tipo": "IPQ",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "INFORME DE CALIFICACIÓN DE PERFORMANCE"
+          "observacion": "INFORME DE CALIFICACIÓN DE DESEMPEÑO"
         },
         {
           "codigo": "RPQ-DRP-SIS-001",
           "tipo": "RPQ",
           "version": "1.0",
           "estado": "Aprobado",
-          "observacion": "REPORTE DE CALIFICACIÓN PQ — LIBERACIÓN DE ETAPA"
+          "observacion": "REPORTE DE LIBERACIÓN DE ETAPA PQ"
         }
       ]
     },

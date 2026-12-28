@@ -16,8 +16,8 @@
     ["IRO", "Índice de Riesgo Operativo: calculado en el HLRA con la escala de riesgo única (S × P × D)."],
     ["IRA", "{IRA}: evalúa los componentes de infraestructura."],
     ["NCR", "{NCR}: gestión de las no conformidades detectadas en la ejecución."],
-    ["RIQ/ROQ", "Reporte de Decisión IQ/OQ: dictamen de cierre de cada fase de calificación."],
-    ["VSR", "{VSR}: informe final de dictamen y cierre del ciclo de validación."]
+    ["RIQ/ROQ", "Reporte de Liberación de Etapa IQ/OQ: dictamen de cierre de cada fase de calificación."],
+    ["VSR", "{VSR}: dictamen y cierre del ciclo de validación."]
   ],
   "responsabilidades": [
     {"rol": "Project Manager / Validador", "texto": "Conducir el proyecto de validación, redactar los documentos del paquete y dar seguimiento al cronograma."},
@@ -30,9 +30,9 @@
     {"etapa": "Planificación", "documentos": ["HLRA", "VP"], "texto": "Aprobación del análisis de criticidad y de este Plan de Validación."},
     {"etapa": "Especificación", "documentos": ["URS", "FRS", "DS"], "texto": "Redacción y aprobación de las especificaciones del sistema."},
     {"etapa": "Análisis de riesgos", "documentos": ["RA", "IRA"], "texto": "Análisis de riesgos funcionales y de infraestructura."},
-    {"etapa": "Calificación IQ", "documentos": ["PIQ", "IIQ", "RIQ"], "texto": "Redacción y aprobación del protocolo IQ, ejecución, informe y reporte de decisión."},
-    {"etapa": "Calificación OQ", "documentos": ["POQ", "IOQ", "ROQ"], "texto": "Redacción y aprobación del protocolo OQ, ejecución, informe y reporte de decisión."},
-    {"etapa": "Calificación PQ", "documentos": ["PPQ", "IPQ", "RPQ"], "texto": "Redacción y aprobación del protocolo PQ, ejecución, informe y reporte de decisión."},
+    {"etapa": "Calificación IQ", "documentos": ["PIQ", "IIQ", "RIQ"], "texto": "Redacción y aprobación del protocolo IQ, ejecución, informe y reporte de liberación de etapa."},
+    {"etapa": "Calificación OQ", "documentos": ["POQ", "IOQ", "ROQ"], "texto": "Redacción y aprobación del protocolo OQ, ejecución, informe y reporte de liberación de etapa."},
+    {"etapa": "Calificación PQ", "documentos": ["PPQ", "IPQ", "RPQ"], "texto": "Redacción y aprobación del protocolo PQ, ejecución, informe y reporte de liberación de etapa."},
     {"etapa": "Matrices", "documentos": ["RRM", "MTR"], "texto": "Armado de la matriz regulatoria y de la matriz de trazabilidad, una vez redactados los protocolos."},
     {"etapa": "Cierre", "documentos": ["NCR", "VSR"], "texto": "Cierre de no conformidades y emisión del informe final de validación."}
   ],
@@ -116,7 +116,7 @@
     ["Todo cambio a un protocolo aprobado durante la ejecución, incluido un criterio de aceptación, está documentado como desvío y justificado (EU GMP Anexo 15, 2.7 y 2.9)", "Informes de cada etapa", ""],
     ["No queda ninguna no conformidad crítica ni mayor abierta; lo que queda sin resolver tiene una justificación de riesgo de por qué no afecta el uso previsto (FDA, General Principles of Software Validation; FDA, Computer Software Assurance)", "Reportes RIQ/ROQ{pq:/RPQ}-{c} y VSR-{c}", ""],
     ["El paso de cada etapa a la siguiente está autorizado formalmente por el responsable; la aprobación condicional lleva una evaluación documentada de que lo pendiente no impacta en la etapa siguiente (EU GMP Anexo 15, 2.10)", "Reportes RIQ/ROQ{pq:/RPQ}-{c}", ""],
-    ["Cada requerimiento de usuario está trazado a un caso de prueba con resultado conforme", "Matriz de trazabilidad MTR-{c}", ""],
+    ["Cada requerimiento de usuario está trazado a un caso de prueba con resultado conforme", "Matriz de Trazabilidad de Requerimientos MTR-{c}", ""],
     ["Las brechas documentadas en el HLRA tienen un control compensatorio aceptado", "RRM-{c}", "brechas"],
     ["El informe final declara la aceptabilidad del sistema para su uso previsto, incluida la resolución de lo encontrado, con quién ejecutó, la fecha y la firma de aprobación (FDA, Computer Software Assurance; EU GMP Anexo 15, 2.9)", "VSR-{c}", ""]
   ],

@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "REPORTE MAESTRO DE VALIDACIÓN — CICLO COMPLETO",
+    "titleEs": "INFORME FINAL DE VALIDACIÓN",
     "titleEn": "VALIDATION SUMMARY REPORT (VSR)",
-    "headerTitle": "Reporte Maestro de Validación (VSR)",
+    "headerTitle": "Informe Final de Validación (VSR)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",
@@ -80,7 +80,7 @@
       "titulo": "PROPÓSITO Y ALCANCE",
       "bloques": [
         {
-          "texto": "El presente Reporte Maestro de Validación (VSR) constituye el documento ejecutivo final del ciclo de validación del sistema."
+          "texto": "El presente Informe Final de Validación (VSR) constituye el documento ejecutivo final del ciclo de validación del sistema."
         },
         {
           "texto": "Su propósito es consolidar en un único documento toda la evidencia del ciclo, permitir lectura ejecutiva por auditor regulatorio y registrar la decisión formal de validación."

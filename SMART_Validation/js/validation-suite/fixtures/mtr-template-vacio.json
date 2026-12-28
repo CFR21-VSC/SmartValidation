@@ -12,9 +12,9 @@
   },
   "document": {
     "code": "",
-    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUISITOS",
+    "titleEs": "MATRIZ DE TRAZABILIDAD DE REQUERIMIENTOS",
     "titleEn": "REQUIREMENTS TRACEABILITY MATRIX (MTR)",
-    "headerTitle": "Matriz de Trazabilidad de Requisitos (MTR)",
+    "headerTitle": "Matriz de Trazabilidad de Requerimientos (MTR)",
     "version": "1.0",
     "issueDate": "",
     "status": "Borrador",

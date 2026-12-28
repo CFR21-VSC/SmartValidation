@@ -8,7 +8,7 @@ escribe la persona: lo que falta sale como «Pendiente de definir», nunca inven
 import copy
 import re
 
-from . import redactor_afirmaciones as af, redactor_vp_modelo as mod
+from . import nombres_documentos, redactor_afirmaciones as af, redactor_vp_modelo as mod
 
 PENDIENTE = "Pendiente de definir"
 _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -211,7 +211,7 @@ def _sec_criterios(paquete, cat: dict) -> list:
 
 def _sec_referencias(paquete, cat: dict) -> dict:
     h = paquete["hlra"]
-    filas = [[f"{h['codigo']} v{h['version']}", "Análisis de Calificación y Criticidad GxP"]] + [list(f) for f in cat["referencias"]]
+    filas = [[f"{h['codigo']} v{h['version']}", nombres_documentos.es("HLRA")]] + [list(f) for f in cat["referencias"]]
     return _tabla("REFERENCIAS", ["Código / Referencia", "Título"], [180, 275], filas)
 
 
@@ -260,8 +260,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
     aplicables = {d["sigla"] for d in aplican(paquete)}
     documento = {
         "schemaVersion": "1.0", "type": "VP", "package": pkg,
-        "document": {"code": sis["codigo"], "titleEs": "PLAN DE VALIDACIÓN", "titleEn": "VALIDATION PLAN (VP)",
-                     "headerTitle": "Plan de Validación (VP)", "version": "1.0", "issueDate": fecha, "status": "Borrador",
+        "document": {"code": sis["codigo"], **nombres_documentos.portada("VP"), "version": "1.0", "issueDate": fecha, "status": "Borrador",
                      "processOwner": dueno, "gampCategory": h["categoria"], "normativeFramework": h["marco"],
                      "extras": {"Documento base (HLRA)": f"{h['codigo']} v{h['version']}", "Tipo de Validación": tipo_validacion}},
         "controlCambios": [{"version": "1.0", "fecha": fecha, "autor": autor, "descripcion": "Versión inicial"}],
