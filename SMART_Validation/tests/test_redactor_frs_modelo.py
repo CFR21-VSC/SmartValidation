@@ -486,7 +486,7 @@ def test_sin_un_unico_frs_if_o_sin_lugar_el_funcional_no_se_descarta():
     assert mod.vincular([v], [])[0] == [v["item"]]                                                  # ninguno lo cubre
     assert mod.vincular([v], [_fila_if("a", ["URS-011"]), _fila_if("b", ["URS-012"])])[0] == [v["item"]]      # dos: no se elige
     assert mod.vincular([v], [_fila_if("a", ["URS-011"], estado="descartado")])[0] == [v["item"]]
-    lleno = _fila_if("a", ["URS-011", "URS-012", "URS-013", "URS-014", "URS-015"])
+    lleno = _fila_if("a", ["URS-011", "URS-012", "URS-013", "URS-014", "URS-015", "URS-016", "URS-017", "URS-018"])
     assert mod.vincular([v], [lleno])[0] == [v["item"]] and mod.vincular([v], [lleno])[2] == 0          # sin lugar para otro URS
     sueltos, cambios, n = mod.vincular([_vinculo(("URS-011",))], [_fila_if("a", ["URS-011"])])        # ya lo tiene: nada cambia y el funcional sobra
     assert sueltos == [] and cambios == [] and n == 1

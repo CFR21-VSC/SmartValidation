@@ -20,7 +20,7 @@ VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.12", "R-FRS-VER-0.33"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
-URS_MAX, ORIGENES_MAX = 5, 3
+URS_MAX, ORIGENES_MAX = 8, 3
 # Un URS que no se resuelve con una funcion del sistema se cierra con un destino: lo propone el modelo y lo confirma una persona.
 CLASE_SIN_FUNCION = "sin_funcion"
 DESTINOS = {"procedimiento": "Procedimiento operativo", "infraestructura": "Infraestructura (se evalúa en el IRA)",
