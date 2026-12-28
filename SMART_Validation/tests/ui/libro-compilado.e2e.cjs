@@ -136,7 +136,7 @@ const BOTON = 'Generar Libro 1';
     // ---- 3. Falla la carga del generador de PDF ----
     {
       const { p } = await nuevaPagina();
-      await p.route('**/core/book-builder.js', r => r.abort());
+      await p.route('**/core/book-builder.js*', r => r.abort());
       await p.click('#btn-book1');
       const fin = await esperarFin(p, 20000);
       ok(!!fin && fin.boton.includes(BOTON), 'falla de carga del generador: el boton se recupera');
@@ -147,7 +147,7 @@ const BOTON = 'Generar Libro 1';
     // ---- 4. El generador falla ya en marcha ----
     {
       const { p } = await nuevaPagina();
-      await p.route('**/core/book-builder.js', async r => {
+      await p.route('**/core/book-builder.js*', async r => {
         const resp = await r.fetch();
         await r.fulfill({ response: resp, body: (await resp.text()) + '\n;window.ValidationSuite.bookBuilder.generate = async function (d, o) { o.onProgress("Armando…"); await new Promise(x => setTimeout(x, 400)); throw new Error("falla simulada del generador"); };' });
       });
@@ -162,7 +162,7 @@ const BOTON = 'Generar Libro 1';
     // ---- 5. Un error no capturado durante el armado no deja el boton colgado ----
     {
       const { p } = await nuevaPagina();
-      await p.route('**/core/book-builder.js', async r => {
+      await p.route('**/core/book-builder.js*', async r => {
         const resp = await r.fetch();
         await r.fulfill({ response: resp, body: (await resp.text()) + '\n;window.ValidationSuite.bookBuilder.generate = function () { setTimeout(() => { throw new Error("evento sin capturar"); }, 300); return new Promise(() => {}); };' });
       });
