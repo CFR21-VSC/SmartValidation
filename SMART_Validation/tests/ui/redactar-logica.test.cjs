@@ -483,6 +483,39 @@ const UI = path.join(RAIZ, 'ui');
     const c = L.filasCobertura({ documentos_vp: ['HLRA', 'VP'], no_aplican: ['DS'], sin_nombre: 5, sin_fecha: 2 });
     assert.match(c.resumen, /2 documento\(s\).*Sin nombre: 5.*Sin fecha: 2/);
   });
+  caso('plazo del guardado: 60 s de base más 1,5 s por elemento, con tope de 240 s', () => {
+    assert.strictEqual(L.plazoDeGuardadoMs(0), 60000);
+    assert.strictEqual(L.plazoDeGuardadoMs(1), 61500);
+    assert.strictEqual(L.plazoDeGuardadoMs(100), 210000);
+    assert.strictEqual(L.plazoDeGuardadoMs(120), 240000);
+    assert.strictEqual(L.plazoDeGuardadoMs(240), 240000);
+    for (const malo of [undefined, null, -3, 2.5, '40']) assert.strictEqual(L.plazoDeGuardadoMs(malo), 60000);
+  });
+  caso('solo queda la duda si la aplicación no contestó', () => {
+    assert.strictEqual(L.guardadoIncierto(0, null), true);
+    for (const e of [408, 500, 502, 503, 504, 524]) assert.strictEqual(L.guardadoIncierto(e, {}), true);
+    assert.strictEqual(L.guardadoIncierto(503, { ok: false, reason: 'motor_no_disponible' }), false);
+    assert.strictEqual(L.guardadoIncierto(500, { ok: false, error: 'x' }), false);
+    assert.strictEqual(L.guardadoIncierto(422, { reason: 'autoverificacion' }), false);
+    assert.strictEqual(L.guardadoIncierto(409, {}), false);
+    assert.strictEqual(L.guardadoIncierto(429, {}), false);
+  });
+  caso('tras el corte: guardado, seguir preguntando, no guardado o sin confirmar', () => {
+    const d = (guardado, transcurridoMs) => L.decidirTrasCorte({ guardado, transcurridoMs, plazoMs: 60000 });
+    assert.strictEqual(d(true, 1), 'guardado');
+    assert.strictEqual(d(true, 999999), 'guardado');
+    assert.strictEqual(d(false, 60000), 'seguir');                 // el plazo venció y el servidor puede estar terminando
+    assert.strictEqual(d(null, 119999), 'seguir');
+    assert.strictEqual(d(false, 120000), 'no_guardado');
+    assert.strictEqual(d(null, 120000), 'sin_confirmar');
+  });
+  caso('el reloj de la espera es mm:ss', () => {
+    assert.strictEqual(L.formatoReloj(0), '00:00');
+    assert.strictEqual(L.formatoReloj(999), '00:00');
+    assert.strictEqual(L.formatoReloj(75400), '01:15');
+    assert.strictEqual(L.formatoReloj(240000), '04:00');
+    assert.strictEqual(L.formatoReloj(-5), '00:00');
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

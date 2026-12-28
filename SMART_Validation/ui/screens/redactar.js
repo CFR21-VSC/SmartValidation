@@ -6,7 +6,7 @@
 import '/js/personajes.js';   // el mismo código de los personajes que usan las otras pantallas (define window.Personajes)
 import { el, vaciar } from '../dom.js';
 import { api } from '../api.js';
-import { abrirDialogo } from '../dialogo.js';
+import { abrirDialogo, abrirEspera } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import {
   PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, documentoExistente, avisosDeEstado, avisoDeDocumento,
@@ -14,7 +14,9 @@ import {
   agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
   valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisoDeAlcance, avisosDeConsolidacion, avisosDeCoherencia, avisosDeControlConsiderado, bloqueConsolidacion, calculoDeFila, textoPrioridad, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
-  partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica
+  partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica,
+  plazoDeGuardadoMs, guardadoIncierto, decidirTrasCorte, formatoReloj, INTERVALO_MS, TEXTO_GUARDANDO, TEXTO_NO_CERRAR, AVISO_GUARDADO_TARDIO,
+  MENSAJE_NO_GUARDADO, MENSAJE_SIN_CONFIRMAR
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -24,7 +26,7 @@ const RE_ID_DOC = /^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-?\d{1,4}$/;
 const DESTINOS = { mapa: 'Ir al mapa del proceso', ficha: 'Ir a la ficha del sistema', documentos: 'Ir a documentos' };
 
 const flujoNuevo = (tipo = null) => ({ tipo, pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
-  errorFila: null, errorDoc: null, guardado: null, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null, abrirAparte: null });
+  errorFila: null, errorDoc: null, guardado: null, guardadoIncierto: false, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null, abrirAparte: null });
 
 export async function renderRedactar(ctx) {
   const pid = encodeURIComponent(ctx.proyectoId);
@@ -61,8 +63,8 @@ export async function renderRedactar(ctx) {
   if (ctx.senal) ctx.senal.addEventListener('abort', detener, { once: true });
 
   // La ruta lleva el tipo del flujo en que empezó la acción (no el seleccionado ahora): el trabajo es de ese documento.
-  const llamar = (ruta, metodo, cuerpoPedido, f = F()) => api('/api/projects/' + pid + '/redactor/' + encodeURIComponent(f.tipo) + '/' + ruta,
-    { metodo, cuerpo: cuerpoPedido, senal: ctx.senal, limiteMs: 60000 });
+  const llamar = (ruta, metodo, cuerpoPedido, f = F(), limiteMs = 60000) => api('/api/projects/' + pid + '/redactor/' + encodeURIComponent(f.tipo) + '/' + ruta,
+    { metodo, cuerpo: cuerpoPedido, senal: ctx.senal, limiteMs });
   const post = (ruta, cuerpoPedido, f = F()) => llamar(ruta, 'POST', cuerpoPedido === undefined ? {} : cuerpoPedido, f);
   const modo = (f = F()) => modoSegun(f.pre);
   const decisiones = () => (F().pre && Array.isArray(F().pre.decisiones) && F().pre.decisiones.length ? F().pre.decisiones : DECISIONES_DEFECTO);
@@ -363,6 +365,36 @@ export async function renderRedactar(ctx) {
     });
   }
 
+  // Todo guardado pasa por acá: cartel de espera, plazo según el tamaño y, si el plazo vence o se corta la conexión, antes de hablar de error se
+  // le pregunta al servidor si el documento quedó guardado. Devuelve la respuesta del guardado (o la reconstruida desde el trabajo).
+  async function pedirGuardado(f, cuerpoPedido, cont) {
+    const plazoMs = plazoDeGuardadoMs(cont.total_guardar);
+    const ruta = 'trabajos/' + encodeURIComponent(f.trabajo.id);
+    const espera = abrirEspera(ctx.vista, { titulo: TEXTO_GUARDANDO, aviso: TEXTO_NO_CERRAR, reloj: formatoReloj });
+    try {
+      return await llamar(ruta + '/guardar', 'POST', cuerpoPedido, f, plazoMs);
+    } catch (e) {
+      // un reintento tras un corte puede encontrar que el pedido anterior sí terminó
+      const yaEstaba = f.guardadoIncierto && e.estado === 409 && !!e.datos && e.datos.reason === 'ya_guardado';
+      if (!vivo() || !(yaEstaba || guardadoIncierto(e.estado, e.datos))) throw e;
+      for (;;) {
+        let t = null;
+        try { t = (await llamar(ruta, 'GET', undefined, f, 15000)).trabajo; } catch (_) { /* no respondió: se vuelve a preguntar */ }
+        if (!vivo()) throw e;
+        const paso = decidirTrasCorte({ guardado: t ? t.guardado === true : null, transcurridoMs: espera.transcurrido(), plazoMs });
+        if (paso === 'guardado') return { tardio: true, documento: { rev: t.guardado_rev }, agregados: cont.total_guardar, fuera_de_alcance: cont.fuera, trabajo: t };
+        if (paso !== 'seguir') {
+          f.guardadoIncierto = true;
+          e.textoFijo = e.message = paso === 'no_guardado' ? MENSAJE_NO_GUARDADO : MENSAJE_SIN_CONFIRMAR;
+          throw e;
+        }
+        await new Promise((r) => setTimeout(r, INTERVALO_MS));
+      }
+    } finally {
+      espera.cerrar();
+    }
+  }
+
   function abrirGuardar() {
     const f = F();
     const cont = contadores(f.prop.estados);
@@ -377,9 +409,9 @@ export async function renderRedactar(ctx) {
       destinoFoco: () => cuerpo.querySelector('[data-foco="guardado"], [data-foco="guardar"]') || titulo,
       alEnviar: async () => {
         try {
-          const r = await post('trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar', cuerpoDeGuardar(cont.total_guardar), f);
-          terminarGuardado(f, r);
+          terminarGuardado(f, await pedirGuardado(f, cuerpoDeGuardar(cont.total_guardar), cont));
         } catch (e) {
+          if (e.textoFijo) throw e;
           if (esAutoverificacion(e)) { setTimeout(() => abrirAutoverificacion(f, cont, e.datos), 0); return; }
           const texto = mensaje(e, f);
           if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
@@ -392,7 +424,8 @@ export async function renderRedactar(ctx) {
   function terminarGuardado(f, r) {
     if (!vivo() || S.f !== f) return;
     f.guardado = r; f.trabajo = null; f.ultimo = r.trabajo || null; f.prop = null; f.editando = null;
-    avisar('El ' + rot() + ' se guardó como borrador.' + (r.total_autoverificacion_aceptada ? ' Quedó registrado que se guardó con ' + r.total_autoverificacion_aceptada + ' inconsistencia(s) aceptada(s).' : ''), 'bien');
+    avisar(r.tardio ? AVISO_GUARDADO_TARDIO
+      : 'El ' + rot() + ' se guardó como borrador.' + (r.total_autoverificacion_aceptada ? ' Quedó registrado que se guardó con ' + r.total_autoverificacion_aceptada + ' inconsistencia(s) aceptada(s).' : ''), 'bien');
     pintar('guardado');
     refrescarSelector();
   }
@@ -404,7 +437,6 @@ export async function renderRedactar(ctx) {
   function abrirAutoverificacion(f, cont, datos, corregidas = []) {
     if (!vivo() || S.f !== f) return;
     const v = hallazgosDeAutoverificacion(datos);
-    const ruta = 'trabajos/' + encodeURIComponent(f.trabajo.id) + '/guardar';
     let refrescarOk = () => {};
     const confirmar = el('input', { type: 'checkbox', dataset: { foco: 'guardar-igual' }, on: { change: () => refrescarOk() } });
     const botones = [];
@@ -416,13 +448,13 @@ export async function renderRedactar(ctx) {
       botones.forEach((b) => { b.disabled = true; });
       try {
         const todas = [...corregidas, h];
-        const r = await post(ruta, cuerpoDeGuardar(cont.total_guardar, { corregir: todas }), f);
+        const r = await pedirGuardado(f, cuerpoDeGuardar(cont.total_guardar, { corregir: todas }), cont);
         if (dlg) dlg.close();
         terminarGuardado(f, r);
       } catch (e) {
         if (esAutoverificacion(e)) { reabrir(e, [...corregidas, h]); return; }
         botones.forEach((b) => { b.disabled = false; });
-        avisarError(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
+        avisarError(e.textoFijo || mensaje(e, f) || mensajeDeError(null, null, f.tipo));
       }
     }
     const items = v.hallazgos.map((h) => {
@@ -449,10 +481,11 @@ export async function renderRedactar(ctx) {
         if (!v.salteable) return;
         botones.forEach((b) => { b.disabled = true; });
         try {
-          terminarGuardado(f, await post(ruta, cuerpoDeGuardar(cont.total_guardar, { aceptados: v.hallazgos, corregir: corregidas }), f));
+          terminarGuardado(f, await pedirGuardado(f, cuerpoDeGuardar(cont.total_guardar, { aceptados: v.hallazgos, corregir: corregidas }), cont));
         } catch (e) {
           if (esAutoverificacion(e)) { reabrir(e); return; }
           botones.forEach((b) => { b.disabled = false; });
+          if (e.textoFijo) throw e;
           if (e.estado === 409 || e.estado === 404) { try { await cargarPropuesta(f); } catch (_) { /* se muestra lo anterior */ } if (vivo() && S.f === f) pintar(); }
           throw new Error(mensaje(e, f) || mensajeDeError(null, null, f.tipo));
         }

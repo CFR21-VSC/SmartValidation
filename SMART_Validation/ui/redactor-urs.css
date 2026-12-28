@@ -95,3 +95,7 @@
 .sv-verif-fuentes { list-style: none; padding: 0; margin: var(--sv-e-2) 0 0; display: flex; flex-direction: column; gap: var(--sv-e-1); }
 .sv-verif-panel, .sv-verif-aparte { margin-top: var(--sv-e-3); }
 .sv-verif-aparte li { list-style: none; margin: var(--sv-e-2) 0; padding-bottom: var(--sv-e-2); border-bottom: 1px solid var(--sv-linea); }
+
+/* Espera del guardado: bloquea la pantalla y muestra el tiempo que pasó */
+.sv-espera { text-align: center; }
+.sv-espera__reloj { margin: var(--sv-e-3) 0; font-size: var(--sv-t-5); font-weight: 600; font-variant-numeric: tabular-nums; }

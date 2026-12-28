@@ -10,6 +10,40 @@ export const MENSAJE_GENERICO = 'No se pudo completar la acción. Probá de nuev
 export const MAX_IDS = 50;
 export const INTERVALO_MS = 3000;
 
+// ── guardado: el plazo según el tamaño del documento y qué hacer si vence ──────────────────────────────────────
+// Guardar arma y verifica el documento entero: tarda según cuántos elementos entran. El tope es el que aguanta la nube con un pedido abierto.
+export const PLAZO_GUARDAR_BASE_MS = 60000;
+export const PLAZO_GUARDAR_POR_ELEMENTO_MS = 1500;
+export const PLAZO_GUARDAR_MAXIMO_MS = 240000;
+export const MARGEN_CONFIRMAR_GUARDADO_MS = 60000;      // lo que se sigue preguntando después del plazo: el servidor puede estar terminando
+export const TEXTO_GUARDANDO = 'Guardando y verificando el documento…';
+export const TEXTO_NO_CERRAR = 'No cierres esta ventana ni vuelvas a guardar';
+export const AVISO_GUARDADO_TARDIO = 'El guardado tardó más de lo esperado, pero el documento quedó guardado';
+export const MENSAJE_NO_GUARDADO = 'El guardado no terminó: el documento no figura guardado. Podés volver a intentarlo; lo que ya decidiste no se duplica.';
+export const MENSAJE_SIN_CONFIRMAR = 'No se pudo confirmar con el servidor si el documento quedó guardado. Revisá la conexión y volvé a intentarlo: si ya estaba guardado, se va a informar así y no se duplica nada.';
+
+export function plazoDeGuardadoMs(elementos) {
+  const n = Number.isInteger(elementos) && elementos > 0 ? elementos : 0;
+  return Math.min(PLAZO_GUARDAR_MAXIMO_MS, PLAZO_GUARDAR_BASE_MS + n * PLAZO_GUARDAR_POR_ELEMENTO_MS);
+}
+// ¿El error deja sin saber si se guardó? Sí cuando no contestó la aplicación: plazo vencido, conexión cortada o un intermediario que cortó el
+// pedido. Una respuesta propia del servidor (con su motivo o su `ok: false`) es definitiva.
+export function guardadoIncierto(estado, datos) {
+  if (estado === 0) return true;
+  if (datos && (datos.reason || datos.ok === false)) return false;
+  return estado === 408 || estado >= 500;
+}
+// Después de un corte: `guardado` es lo que contestó el servidor (true/false) o null si la consulta no llegó.
+export function decidirTrasCorte({ guardado, transcurridoMs, plazoMs }) {
+  if (guardado === true) return 'guardado';
+  if (transcurridoMs < plazoMs + MARGEN_CONFIRMAR_GUARDADO_MS) return 'seguir';
+  return guardado === false ? 'no_guardado' : 'sin_confirmar';
+}
+export function formatoReloj(ms) {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
 // Solo códigos e ids con forma segura: lo que mande el motor se filtra, nunca se muestra texto libre.
 const RE_TOKEN = /^[A-Za-z0-9._ -]{1,80}$/;
 export function idsDeBloqueos(lista) {

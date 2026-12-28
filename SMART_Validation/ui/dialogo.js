@@ -63,6 +63,42 @@ export function abrirDialogo(host, o) {
   return { dlg, error, refrescar };
 }
 
+// Cartel de espera: bloquea la pantalla mientras corre algo que no se puede repetir. No se cierra con Escape, retiene el foco, avisa antes de
+// abandonar la página y muestra el tiempo que pasó. o: { titulo, aviso, reloj(ms) -> texto }. Devuelve { transcurrido(), cerrar() }.
+export function abrirEspera(host, o) {
+  const abridor = document.activeElement;
+  const idTitulo = nuevoId('sv-esp'), idAviso = nuevoId('sv-esp');
+  const desde = Date.now();
+  const reloj = el('p', { class: 'sv-espera__reloj', role: 'timer' }, o.reloj(0));
+  const dlg = el('dialog', { class: 'sv-dialogo sv-espera', tabindex: '-1', 'aria-labelledby': idTitulo, 'aria-describedby': idAviso },
+    el('p', { class: 'sv-dialogo__titulo', id: idTitulo, role: 'status', 'aria-live': 'polite' }, o.titulo),
+    reloj,
+    el('p', { class: 'sv-dialogo__texto', id: idAviso }, o.aviso));
+  let cerrado = false;
+  const alSalir = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+  dlg.addEventListener('cancel', (ev) => ev.preventDefault());
+  dlg.addEventListener('keydown', (ev) => { if (ev.key === 'Tab' || ev.key === 'Escape') ev.preventDefault(); });
+  // el navegador puede cerrarlo igual con Escape repetido: mientras dure la espera se vuelve a abrir
+  dlg.addEventListener('close', () => { if (!cerrado && dlg.isConnected) { dlg.showModal(); dlg.focus(); } });
+  window.addEventListener('beforeunload', alSalir);
+  const tic = setInterval(() => { reloj.textContent = o.reloj(Date.now() - desde); }, 500);
+  host.appendChild(dlg);
+  dlg.showModal();
+  dlg.focus();
+  return {
+    transcurrido: () => Date.now() - desde,
+    cerrar() {
+      if (cerrado) return;
+      cerrado = true;
+      clearInterval(tic);
+      window.removeEventListener('beforeunload', alSalir);
+      if (dlg.open) dlg.close();
+      dlg.remove();
+      if (abridor && abridor.isConnected) abridor.focus();
+    }
+  };
+}
+
 // Campo con etiqueta visible: el nombre accesible es solo la etiqueta.
 export function campoEtiquetado(etiqueta, control, ayuda) {
   const idEtiqueta = nuevoId('sv-eti');
