@@ -213,7 +213,7 @@
         ],
         [
           "RRM",
-          "Risk Register Matrix — registro de riesgos, controles y cumplimiento normativo; mapea ANMAT 4159/21 CFR Part 11/EU Annex 11 contra URS y RA."
+          "Regulatory Requirements Matrix — matriz de requerimientos regulatorios; mapea ANMAT 4159/21 CFR Part 11/EU Annex 11 contra URS y RA."
         ],
         [
           "IRO",
@@ -339,7 +339,7 @@
         [
           "8",
           "RRM-EMQC-001",
-          "Risk Register Matrix",
+          "Regulatory Requirements Matrix",
           "Federico Bongiovanni"
         ],
         [

@@ -35,7 +35,7 @@
      "aplicacion": {"Obligatorio": "Análisis FMEA operativo S×P×D para riesgos funcionales"}},
     {"sigla": "IRA", "etiqueta": "IRA — Infrastructure Risk Assessment", "titulo": "Infrastructure Risk Assessment",
      "aplicacion": {"Obligatorio": "Riesgo de componentes de infraestructura (SW, INF, SEC)"}},
-    {"sigla": "RRM", "etiqueta": "RRM — Risk Register Matrix", "titulo": "Risk Register Matrix",
+    {"sigla": "RRM", "etiqueta": "RRM — Regulatory Requirements Matrix", "titulo": "Regulatory Requirements Matrix",
      "aplicacion": {"Obligatorio": "Mapeo norma ↔ URS ↔ RA — cumplimiento normativo"}},
     {"sigla": "MTR", "etiqueta": "MTR — Master Traceability Report", "titulo": "Master Traceability Report",
      "aplicacion": {"Obligatorio": "Trazabilidad URS→RA→TC — cierra la cadena documental"}},

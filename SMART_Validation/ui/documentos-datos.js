@@ -10,7 +10,7 @@ export const NOMBRES_TIPO = {
   DS: 'Especificación de diseño',
   RA: 'Análisis de riesgos',
   IRA: 'Análisis de riesgos de infraestructura',
-  RRM: 'Matriz de registro de riesgos',
+  RRM: 'Matriz de requerimientos regulatorios',
   MTR: 'Matriz maestra de trazabilidad',
   PIQ: 'Protocolo de calificación de instalación',
   IIQ: 'Informe de calificación de instalación',
