@@ -2,7 +2,7 @@
 // o lo escribio otro worktree, falla en vez de probar sobre un documento que no es el actual.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const RAIZ = path.resolve(__dirname, '..', '..');
-const AYUDA = 'Regeneralo con: python -m pytest tests/test_redactor_numeracion_documentos.py tests/test_redactor_hlra_documento.py -q';
+const AYUDA = 'Regeneralo con: python -m pytest tests/test_redactor_numeracion_documentos.py tests/test_redactor_hlra_documento.py tests/test_redactor_vp.py tests/test_redactor_ra_documento.py -q';
 
 function huellaArmador() {
   const h = crypto.createHash('sha256');

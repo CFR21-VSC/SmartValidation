@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import tempfile
 
 import pytest
 
@@ -231,3 +232,21 @@ def test_las_huellas_vigentes_estan_reservadas():
         reservadas = json.load(f)
     for pieza, actual in mod.versiones_vigentes().items():
         assert reservadas[f"redactor_vp.{pieza}"] == {actual["legible"]: actual["huella"]}
+
+
+def escribir_generado(ruta):
+    """Planes armados por el redactor (GAMP 4 con PQ y GAMP 3 sin PQ) y su sello, para las pruebas de Node (tambien tests/test_omega_copia.py)."""
+    docs = {}
+    for gamp in ("4", "3"):
+        p = paquete(gamp)
+        docs[f"gamp{gamp}"] = armar(p, redactado(p)["items"])
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(docs, f, ensure_ascii=False)
+    import _sello_generado
+    _sello_generado.escribir(ruta)
+
+
+def test_escribe_el_json_para_la_prueba_de_javascript():
+    ruta = os.environ.get("SV_VP_JSON") or os.path.join(tempfile.gettempdir(), "sv_vp_generado.json")
+    escribir_generado(ruta)
+    assert os.path.exists(ruta + ".sello")

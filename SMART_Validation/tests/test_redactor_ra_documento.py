@@ -370,10 +370,15 @@ def test_meta_de_toma_codigo_del_urs():
     assert sin["codigo"] == "RA-proyecto-1" and sin["fecha"] == "Enero 2026"
 
 
-def test_escribe_el_json_para_la_prueba_de_javascript():
-    ruta = os.environ.get("SV_RA_JSON") or os.path.join(tempfile.gettempdir(), "sv_ra_generado.json")
+def escribir_generado(ruta):
+    """El RA armado (con residuales, prioridad y exclusiones) y su sello, para las pruebas de Node (tambien tests/test_omega_copia.py)."""
     with open(ruta, "w", encoding="utf-8") as f:
         json.dump({"ra": armar()["documento"]}, f, ensure_ascii=False)
     import _sello_generado
     _sello_generado.escribir(ruta)
+
+
+def test_escribe_el_json_para_la_prueba_de_javascript():
+    ruta = os.environ.get("SV_RA_JSON") or os.path.join(tempfile.gettempdir(), "sv_ra_generado.json")
+    escribir_generado(ruta)
     assert re.search(r"RA-\d{3}", open(ruta, encoding="utf-8").read())

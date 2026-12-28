@@ -6,7 +6,7 @@ const VSDIR = path.join(__dirname, '..', '..', 'js', 'validation-suite');
 // Omega (la Suite de Firmas) trae su propia copia del renderer: tambien se prueba el documento contra ella.
 const VSDIR_OMEGA = path.join(__dirname, '..', '..', 'suite-revision-firmas', 'static', 'js', 'validation-suite');
 const ARCHIVOS = ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'templates/_iq-shared.js',
-  'templates/urs.js', 'templates/hlra.js', 'templates/frs.js', 'core/document-validator.js', 'core/tracer.js'];
+  'templates/urs.js', 'templates/hlra.js', 'templates/frs.js', 'templates/vp.js', 'templates/ra.js', 'core/document-validator.js', 'core/tracer.js'];
 
 function cargar(dir) {
   dir = dir || VSDIR;
@@ -83,6 +83,45 @@ function titulados(doc) {
 }
 
 module.exports = { VSDIR, VSDIR_OMEGA, cargar, eventos, verificarNumeracion, titulados };
+
+// Todos los textos visibles del contenido pdfMake, en orden (incluye celdas, listas y columnas).
+function textos(nodos) {
+  const out = [];
+  (function ir(n) {
+    if (n == null) return;
+    if (typeof n === 'string' || typeof n === 'number') { out.push(String(n)); return; }
+    if (Array.isArray(n)) { n.forEach(ir); return; }
+    if (Array.isArray(n.text) || (n.text && typeof n.text === 'object')) out.push(texto(n.text)); else ir(n.text);
+    ['stack', 'columns', 'ul', 'ol'].forEach((c) => ir(n[c]));
+    if (n.table && Array.isArray(n.table.body)) n.table.body.forEach(ir);
+  })(nodos);
+  return out;
+}
+
+// Ninguna seccion vacia: en el JSON, toda lista que trae una seccion tiene elementos (salvo que el contenido venga en la que sigue, sin
+// titulo); en el dibujo, ningun encabezado va seguido de otro de igual o mayor nivel (o del final) sin texto en el medio.
+function verificarSinVacias(doc, contenido, VS, etiqueta) {
+  const secs = doc.secciones || [];
+  secs.forEach((s, i) => {
+    const sigue = secs[i + 1], continua = sigue && (!sigue.titulo || sigue.numero === null || sigue.tipo === 'subseccion');
+    for (const c of ['bloques', 'filas', 'parrafos', 'incluido', 'excluido', 'items', 'columnas']) {
+      if (Array.isArray(s[c]) && !(c === 'bloques' && !s[c].length && continua) && !(s.tipo === 'aceptacion-riesgo-residual')) {
+        assert.ok(s[c].length, etiqueta + ': «' + (s.titulo || s.tipo) + '» tiene ' + c + ' vacio');
+      }
+    }
+  });
+  const todo = textos(contenido).filter((x) => x.trim());
+  const enc = eventos(contenido, VS).filter((e) => e.k === 'h1' || e.k === 'h2');
+  let desde = 0;
+  const pos = enc.map((e) => { const i = todo.indexOf(e.texto, desde); assert.ok(i >= 0, etiqueta + ': no se encontro «' + e.texto + '»'); desde = i + 1; return i; });
+  enc.forEach((e, k) => {
+    const sig = enc[k + 1];
+    if (sig && e.k === 'h1' && sig.k === 'h2') return;
+    assert.ok((sig ? pos[k + 1] : todo.length) - pos[k] > 1, etiqueta + ': «' + e.texto + '» no tiene contenido');
+  });
+}
+module.exports.textos = textos;
+module.exports.verificarSinVacias = verificarSinVacias;
 
 // Numero que el mapa lateral del editor debe mostrar en cada seccion (o null), escrito aparte de la regla del renderer.
 function numerosEsperados(doc) {
