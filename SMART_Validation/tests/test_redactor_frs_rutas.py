@@ -486,3 +486,35 @@ def test_un_obligatorio_sin_frs_frena_al_guardar_y_se_puede_guardar_igual(srv_om
     assert r.json()["total_autoverificacion_aceptada"] == 1
     asiento = [e for e in auditoria(s, pid) if e["action"] == "redactor_frs_autoverificacion_aceptada"]
     assert len(asiento) == 1 and "urs_obligatorio_sin_frs x1" in asiento[0]["detail"]
+
+
+def test_frs_quitado_se_puede_volver_a_redactar_sin_tocar_el_trabajo_guardado(srv):
+    pid, tid = hasta_listo(srv)
+    # sin guardar, las mismas fuentes siguen reutilizando lo ya redactado (no se paga dos veces)
+    assert estimar(srv, pid).json()["existente"]["listo"] == tid
+    r = pedir(srv, "adm_a", "POST", rf(pid, "trabajos"), json={"modo": "nuevo", "confirmo_maximo_usd": 1.0})
+    assert r.status_code == 200 and r.json()["reutilizado"] is True and r.json()["trabajo"]["id"] == tid
+    filas = aceptar_todo(srv, pid, tid)
+    assert guardar(srv, pid, tid, len(filas)).status_code == 200
+    r = estimar(srv, pid)          # con el documento presente no se vuelve a redactar
+    assert r.status_code == 409 and r.json()["faltantes"] == ["frs_existente"], r.text
+
+    def foto():
+        return (sql(srv, "SELECT * FROM redactor_trabajos WHERE id = ?", (tid,)),
+                sql(srv, "SELECT * FROM redactor_reservas WHERE trabajo_id = ? ORDER BY id", (tid,)),
+                sql(srv, "SELECT * FROM redactor_items WHERE trabajo_id = ? ORDER BY id", (tid,)))
+    antes = [[dict(f) for f in x] for x in foto()]
+    r = pedir(srv, "adm_a", "DELETE", f"/api/projects/{pid}/documents/FRS")
+    assert r.status_code == 200, r.text
+
+    e = estimar(srv, pid)
+    assert e.status_code == 200, e.text
+    assert e.json()["existente"] == {"en_marcha": None, "continuable": None, "listo": None}
+    nuevo_tid = crear(srv, pid)
+    assert nuevo_tid != tid
+    assert esperar(srv, pid, nuevo_tid)["estado"] == "listo"
+    assert estimar(srv, pid).json()["existente"]["listo"] == nuevo_tid          # el nuevo, sin guardar, si se reutiliza
+    filas = aceptar_todo(srv, pid, nuevo_tid)
+    r = guardar(srv, pid, nuevo_tid, len(filas))
+    assert r.status_code == 200 and r.json()["documento"]["creado"] is True, r.text
+    assert [[dict(f) for f in x] for x in foto()] == antes and antes[1]          # el trabajo viejo y su gasto, intactos

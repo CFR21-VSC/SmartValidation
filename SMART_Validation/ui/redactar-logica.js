@@ -413,7 +413,8 @@ export function estadoDeDocumento(e) {
   const opcional = aplica.valor === 'opcional' ? ' (opcional)' : '';
   const t = e.trabajo && typeof e.trabajo === 'object' ? e.trabajo : null;
   let r;
-  if (t && t.guardado) r = ['Guardado', 'bien'];
+  if (t && t.guardado && e.documento === null) r = ['Sin empezar', 'neutro'];      // lo guardado se quitó del proyecto: se puede redactar de nuevo
+  else if (t && t.guardado) r = ['Guardado', 'bien'];
   else if (t && ACTIVOS.includes(t.estado)) r = ['En curso', 'atencion'];
   else if (t && PARCIALES.includes(t.estado)) r = ['Parcial', 'atencion'];
   else r = ['Sin empezar', 'neutro'];

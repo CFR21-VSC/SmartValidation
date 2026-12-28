@@ -351,6 +351,13 @@ def seccion_verificacion(S, perfil, t: dict, filas: list, paquete=None) -> dict 
                                                    "costo_usd": ultima.get("costo_usd", 0.0), "causas": ultima.get("causas") or {}}}
 
 
+def _listo_sin_guardar(db, pid, tipo, clave):
+    """El trabajo terminado de esta misma entrada que todavia se puede reutilizar: solo si no se guardo. Uno ya guardado cumplio su
+    ciclo (si su documento se quito, se redacta con un trabajo nuevo); queda en la base tal cual, con su gasto."""
+    t = alm.buscar_por_clave(db, pid, tipo, clave, ("listo",))
+    return t if t is not None and t["guardado_en"] is None else None
+
+
 def _numero(valor) -> bool:
     return not isinstance(valor, bool) and isinstance(valor, (int, float)) and valor == valor and valor >= 0
 
@@ -779,7 +786,9 @@ class RedactorRutas:
             if c is None:
                 return
             hay = {k: (None if (x := alm.buscar_por_clave(db, pid, tipo, c["clave"], e)) is None else x["id"]) for k, e in
-                   (("en_marcha", alm.ACTIVOS), ("continuable", alm.CONTINUABLES), ("listo", ("listo",)))}
+                   (("en_marcha", alm.ACTIVOS), ("continuable", alm.CONTINUABLES))}
+            listo = _listo_sin_guardar(db, pid, tipo, c["clave"])
+            hay["listo"] = None if listo is None else listo["id"]
             otro = [t for t in alm.listar(db, pid, 5, tipo=tipo) if t["estado"] in alm.ACTIVOS]
             cons = S._ag_proyecto.estado_consentimiento(db, pid)
             est = c["est"]
@@ -827,8 +836,8 @@ class RedactorRutas:
             c = self._red_calcular(db, pid, tipo, modo, alcance) if alcance else self._red_calcular(db, pid, tipo, modo)
             if c is None:
                 return
-            listo = alm.buscar_por_clave(db, pid, tipo, c["clave"], ("listo",))
-            if listo is not None and listo["guardado_en"] is None:
+            listo = _listo_sin_guardar(db, pid, tipo, c["clave"])
+            if listo is not None:
                 return self._send_json(200, {"ok": True, "reutilizado": True, "trabajo": resumen(listo)})
             for estados, razon, msg in ((alm.ACTIVOS, "trabajo_en_curso", "Ya hay un trabajo de redacción en marcha para este proyecto."),
                                         (alm.CONTINUABLES, "hay_parcial", "Ya hay un trabajo a medias con estas mismas fuentes: se puede "

@@ -41,6 +41,12 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(et({ estado: 'parcial', guardado: false }), 'Parcial');
     assert.strictEqual(et({ estado: 'listo', guardado: true }), 'Guardado');
   });
+  caso('un trabajo guardado cuyo documento se quitó no dice «Guardado»', () => {
+    const t = { estado: 'listo', guardado: true };
+    const quitado = L.estadoDeDocumento(doc('FRS', { trabajo: t, documento: null }));
+    assert.strictEqual(quitado.etiqueta, 'Sin empezar'); assert.strictEqual(quitado.ofrece, true);
+    assert.strictEqual(L.estadoDeDocumento(doc('FRS', { trabajo: t, documento: { rev: 1, estado: 'draft' } })).etiqueta, 'Guardado');
+  });
   caso('cada faltante conocido tiene texto y uno desconocido o raro da el genérico, nunca el código', () => {
     for (const c of ['mapa_inexistente', 'mapa_sin_cerrar', 'sin_levantamiento_listo', 'sin_items_usa', 'categoria_sin_decidir', 'hlra_faltante', 'descripcion_faltante',
       'categoria_fuera_de_matriz', 'gampi_sin_corrida_aceptada', 'gampi_sin_decidir', 'gampi_categoria_cambio', 'hlra_existente']) {
