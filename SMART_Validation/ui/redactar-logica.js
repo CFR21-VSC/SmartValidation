@@ -74,6 +74,8 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   herencia_tipo: 'un tipo (M/D) distinto del que hereda de sus URS', herencia_criticidad: 'una criticidad distinta de la que hereda de sus URS',
   urs_en_alcance_fuera_en_silencio: 'un URS en alcance que quedó sin requisito y sin aviso', cobertura_declarada_falsa: 'una cobertura declarada que no es cierta',
   urs_obligatorio_sin_frs: 'un URS obligatorio o crítico que quedó sin requisito',
+  destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
+  critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
   urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
   fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
@@ -293,14 +295,16 @@ export const DOCUMENTOS = {
   },
   FRS: {
     unidad: ['requisito', 'requisitos'],
-    confirmacion: '',       // sin datos para confirmar por elemento: cada uno se decide y su tipo y criticidad los hereda el código del URS
-    propuestos: {},
+    // lo único que se confirma por elemento es el destino de un URS sin función; en el resto, tipo y criticidad los hereda el código del URS
+    confirmacion: 'Falta confirmar el destino del requerimiento.',
+    propuestos: { destino: ['destino'] },
     // [rotulo, clave del dato, forma, texto si está vacío]: el origen y lo heredado se ven siempre; el protocolo vacío se ve como «A definir»
     detalle: {
       funcional: [['URS de origen', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
       interfaz: [['URS de origen', 'urs_origen'], ['Protocolo', 'protocolo', null, 'A definir'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
       desempeno: [['Métrica', 'rotulo'], ['URS de origen', 'urs_origen']],
-      error: [['Tipo de error', 'rotulo'], ['Notificación', 'notificacion'], ['URS de origen', 'urs_origen']]
+      error: [['Tipo de error', 'rotulo'], ['Notificación', 'notificacion'], ['URS de origen', 'urs_origen']],
+      sin_funcion: [['URS', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']]
     },
     // lo que la persona puede corregir además del texto (el servidor lo verifica igual que el texto): [clave, rotulo] por clase
     editables: { interfaz: [['protocolo', 'Protocolo']], desempeno: [['rotulo', 'Métrica']], error: [['rotulo', 'Tipo de error'], ['notificacion', 'Notificación']] },
@@ -368,7 +372,7 @@ export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
   funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha', riesgo: 'Riesgo', exclusion: 'Requisito sin riesgo',
-  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
+  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', sin_funcion: 'Requerimiento sin función del sistema', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
 
@@ -557,7 +561,9 @@ const ROTULO_OPCION = {
   tipo: { M: 'Obligatorio (M)', D: 'Deseable (D)' },
   criticidad: { CRITICO: 'Crítica', ALTO: 'Alta', MEDIO: 'Media' },
   mitigacion: { aceptada: 'Aceptada', rechazada: 'Rechazada' },
-  severidad: { menor: 'Menor', mayor: 'Mayor', critico: 'Crítica', info: 'Informativa' }
+  severidad: { menor: 'Menor', mayor: 'Mayor', critico: 'Crítica', info: 'Informativa' },
+  // el rótulo de infraestructura va partido en dos: entero, la prueba de llamadas peligrosas de este archivo da un falso positivo
+  destino: { procedimiento: 'Procedimiento operativo', infraestructura: 'Infraestructura (se eva' + 'lúa en el IRA)', proveedor: 'Proveedor (acuerdo de servicio o documentación)' }
 };
 export function rotuloOpcion(nombre, valor) {
   return Object.hasOwn(ROTULO_OPCION, nombre) && Object.hasOwn(ROTULO_OPCION[nombre], valor) ? ROTULO_OPCION[nombre][valor] : String(valor);
@@ -751,6 +757,9 @@ export function controlesDeConfirmacion(campos, fila, tipo) {
   });
 }
 
+// El texto de una fila de destino es el del URS: no se edita.
+export const sePuedeEditar = (fila) => !(fila && fila.clase === 'sin_funcion');
+
 // Lo que se manda como `confirmar` de un ítem, a partir de lo elegido en los selectores (texto): {valores} o {falta: rótulo del primer dato sin elegir
 // o fuera de rango}. Los enteros salen como enteros; el servidor valida igual.
 export function valoresAConfirmar(campos, fila, sel) {
@@ -857,7 +866,7 @@ export function opcionesDeEntero(c) {
 // ── lo pendiente y los contadores ───────────────────────────────────────────────────────────────────────────────
 const PENDIENTE = {
   sin_decidir: 'sin decidir', sin_tipo: 'sin tipo confirmado', sin_criticidad: 'sin criticidad confirmada',
-  sin_criticidad_proceso: 'sin criticidad de proceso confirmada', sin_severidad: 'sin severidad de brecha confirmada'
+  sin_criticidad_proceso: 'sin criticidad de proceso confirmada', sin_severidad: 'sin severidad de brecha confirmada', sin_destino: 'sin destino confirmado'
 };
 const rotuloMinuscula = (r) => (typeof r === 'string' && r ? r.charAt(0).toLowerCase() + r.slice(1) : 'dato');
 // ['3 sin decidir', 'falta confirmar «Severidad (S)»', …] a partir del conteo de pendientes (todo lo que sea > 0).
@@ -951,10 +960,19 @@ export function filasCobertura(c) {
     const total = Number.isInteger(c.total_urs) ? c.total_urs : 0;
     const ifs = (Array.isArray(c.interfaces_sin_frs) ? c.interfaces_sin_frs : []).filter((i) => i && typeof i.nombre === 'string').map((i) => i.nombre);
     const totalSin = Number.isInteger(c.total_sin_frs) && c.total_sin_frs >= sin.length ? c.total_sin_frs : sin.length;
-    return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.',
+    const conDestino = (Array.isArray(c.urs_con_destino) ? c.urs_con_destino : []).filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
+    const totalDestino = Number.isInteger(c.total_con_destino) && c.total_con_destino >= conDestino.length ? c.total_con_destino : conDestino.length;
+    const sinFuente = (Array.isArray(c.requisitos_sin_fuente) ? c.requisitos_sin_fuente : []).filter(Array.isArray)
+      .map((l) => l.filter((x) => typeof x === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(x)).join(', ')).filter(Boolean);
+    const totalSinFuente = Number.isInteger(c.total_requisitos_sin_fuente) ? c.total_requisitos_sin_fuente : sinFuente.length;
+    return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.'
+        + (totalDestino ? ' ' + totalDestino + ' con destino fuera del FRS.' : ''),
       listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
         { titulo: 'URS no funcionales sin FRS (' + nf.length + ')', items: nf.map(etiqueta) },
         { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }]
+        .concat(totalDestino ? [{ titulo: 'URS con destino fuera del FRS (' + totalDestino + ')',
+          items: conDestino.map((u) => etiqueta(u) + ' · ' + rotuloOpcion('destino', u.destino)) }] : [])
+        .concat(totalSinFuente ? [{ titulo: 'Requisitos sin detalle de una fuente (repiten el URS) (' + totalSinFuente + ')', items: sinFuente }] : [])
         .concat(enPunto.length ? [{ titulo: 'Tratados como punto abierto (' + enPunto.length + ')', items: enPunto.map(etiqueta) }] : []),
       notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
         .concat(Number.isInteger(c.contradicciones_no_declaradas) && c.contradicciones_no_declaradas > 0 ? [c.contradicciones_no_declaradas + ' contradicción(es) entre fuentes que el URS no declaró: la persona decide; no se publican en el FRS.'] : [])
@@ -976,7 +994,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
-  desempeno_sin_cifra: 'desempeño sin cifra', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

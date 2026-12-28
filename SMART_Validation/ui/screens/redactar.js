@@ -16,7 +16,7 @@ import {
   valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisoDeAlcance, avisosDeConsolidacion, avisosDeCoherencia, avisosDeControlConsiderado, bloqueConsolidacion, calculoDeFila, textoPrioridad, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica,
   plazoDeGuardadoMs, guardadoIncierto, decidirTrasCorte, formatoReloj, INTERVALO_MS, TEXTO_GUARDANDO, TEXTO_NO_CERRAR, AVISO_GUARDADO_TARDIO,
-  MENSAJE_NO_GUARDADO, MENSAJE_SIN_CONFIRMAR
+  MENSAJE_NO_GUARDADO, MENSAJE_SIN_CONFIRMAR, sePuedeEditar
 } from '../redactar-logica.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
@@ -889,7 +889,7 @@ export async function renderRedactar(ctx) {
       const abierta = filaConHallazgoAbierto(fl);
       const acc = descartado ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')]
         : [permitidas.includes('aceptar') && !abierta ? bt('Aceptar', () => decidir([fl.id], 'aceptar', null, foco + '-Aceptar'), fl.estado === 'propuesto' ? 'sv-btn--primario' : 'sv-btn--secundario') : null,
-          permitidas.includes('editar') && !(preguntaDeBrecha(fl) || {}).abierta ? bt('Editar', () => { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }) : null,
+          permitidas.includes('editar') && sePuedeEditar(fl) && !(preguntaDeBrecha(fl) || {}).abierta ? bt('Editar', () => { f.editando = fl.id; f.errorFila = null; pintar(foco + '-texto'); }) : null,
           permitidas.includes('descartar') ? bt('Descartar', () => decidir([fl.id], 'descartar', null, foco + '-Descartar'), 'sv-btn--discreto') : null,
           permitidas.includes('fuera_alcance') && !abierta ? bt('Fuera de alcance', () => decidir([fl.id], 'fuera_alcance', null, foco + '-Fuera'), 'sv-btn--discreto') : null,
           ...(fl.estado !== 'propuesto' ? [bt('Volver a pendiente', () => decidir([fl.id], 'pendiente', null, foco + '-Volver'), 'sv-btn--discreto')] : [])].filter(Boolean);

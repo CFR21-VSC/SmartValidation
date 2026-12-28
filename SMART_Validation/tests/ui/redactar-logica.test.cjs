@@ -283,7 +283,7 @@ const UI = path.join(RAIZ, 'ui');
   caso('FRS: el descriptor es solo datos (unidad, clases, editables, previos, avisos)', () => {
     const d = L.descriptorDe('FRS');
     assert.strictEqual(d.unidad[1], 'requisitos'); assert.strictEqual(L.unidadDe('FRS', 1), 'requisito');
-    assert.deepStrictEqual(Object.keys(d.detalle), ['funcional', 'interfaz', 'desempeno', 'error']);
+    assert.deepStrictEqual(Object.keys(d.detalle), ['funcional', 'interfaz', 'desempeno', 'error', 'sin_funcion']);
     assert.deepStrictEqual(Object.keys(d.editables), ['interfaz', 'desempeno', 'error']);
     for (const c of ['interfaz', 'desempeno', 'error']) assert.ok(L.rotuloClase(c) !== 'Elementos', c);
     assert.strictEqual(L.rotuloClase('interfaz'), 'Interfaz'); assert.strictEqual(L.rotuloClase('desempeno'), 'Desempeño'); assert.strictEqual(L.rotuloClase('error'), 'Manejo de errores');
@@ -521,6 +521,48 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(L.formatoReloj(75400), '01:15');
     assert.strictEqual(L.formatoReloj(240000), '04:00');
     assert.strictEqual(L.formatoReloj(-5), '00:00');
+  });
+  // ── FRS por funciones: URS sin función del sistema ──
+  const CAMPO_DESTINO = [{ nombre: 'destino', rotulo: 'Destino', tipo: 'opcion', opciones: ['procedimiento', 'infraestructura', 'proveedor'], clases: ['sin_funcion'] }];
+  const FILA_DESTINO = { clase: 'sin_funcion', estado: 'propuesto', confirmado: {}, campos: { urs_origen: ['URS-002'], destino: 'proveedor', tipo_heredado: 'M', criticidad_heredada: 'ALTO' } };
+  caso('FRS: la fila sin función sugiere el destino, el selector arranca sin elegir y confirmar exige el gesto', () => {
+    assert.strictEqual(L.rotuloClase('sin_funcion'), 'Requerimiento sin función del sistema');
+    const [c] = L.controlesDeConfirmacion(CAMPO_DESTINO, FILA_DESTINO, 'FRS');
+    assert.strictEqual(c.propuesto, 'proveedor'); assert.strictEqual(c.confirmado, false);
+    assert.strictEqual(L.valorInicialDeSelector(c), '');
+    assert.strictEqual(L.rotuloOpcion('destino', c.propuesto), 'Proveedor (acuerdo de servicio o documentación)');
+    assert.strictEqual(L.rotuloOpcion('destino', 'procedimiento'), 'Procedimiento operativo');
+    assert.strictEqual(L.rotuloOpcion('destino', 'infraestructura'), 'Infraestructura (se evalúa en el IRA)');
+    assert.deepStrictEqual(L.valoresAConfirmar(CAMPO_DESTINO, { ...FILA_DESTINO, tipo: 'FRS' }, {}), { falta: 'Destino' });
+    assert.deepStrictEqual(L.valoresAConfirmar(CAMPO_DESTINO, { ...FILA_DESTINO, tipo: 'FRS' }, { destino: 'infraestructura' }), { valores: { destino: 'infraestructura' } });
+    assert.deepStrictEqual(L.controlesDeConfirmacion(CAMPO_DESTINO, { clase: 'funcional' }, 'FRS'), []);
+    assert.strictEqual(L.grupoSeConfirmaJunto(CAMPO_DESTINO, 'sin_funcion'), false);
+    assert.strictEqual(L.grupoSeConfirmaJunto(CAMPO_DESTINO, 'funcional'), true);
+    assert.deepStrictEqual(L.detalleDeFila('FRS', FILA_DESTINO).map((x) => x.texto), ['URS-002', 'M', 'ALTO']);
+  });
+  caso('FRS: lo que falta confirmar del destino se dice bien y el texto de la fila no se edita', () => {
+    assert.deepStrictEqual(L.textosPendientes({ sin_destino: 2 }, CAMPO_DESTINO, []), ['2 sin destino confirmado']);
+    assert.deepStrictEqual(L.sinConfirmarPorCampo({ sin_destino: 2 }, CAMPO_DESTINO), [{ nombre: 'destino', rotulo: 'Destino', n: 2 }]);
+    assert.strictEqual(L.sePuedeEditar(FILA_DESTINO), false);
+    assert.strictEqual(L.sePuedeEditar({ clase: 'funcional' }), true);
+    assert.match(L.mensajeDeError(null, 'confirmacion', 'FRS'), /destino/);
+  });
+  caso('FRS: la cobertura cuenta los URS con destino y lista los requisitos sin detalle de una fuente', () => {
+    const c = { urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, interfaces_sin_frs: [], urs_con_destino: [{ id: 'URS-002', tipo: 'M', criticidad: 'ALTO', destino: 'proveedor' }, { id: '<x>', destino: 'proveedor' }],
+      total_con_destino: 1, requisitos_sin_fuente: [['URS-001', 'URS-003'], ['<img>']], total_requisitos_sin_fuente: 1 };
+    const d = L.filasCobertura(c);
+    assert.match(d.resumen, /0 de 5 requisito\(s\) del URS sin FRS.* 1 con destino fuera del FRS\./);
+    const dest = d.listas.find((l) => /destino fuera/.test(l.titulo));
+    assert.deepStrictEqual(dest.items, ['URS-002 · obligatorio · criticidad alta · Proveedor (acuerdo de servicio o documentación)']);
+    const sf = d.listas.find((l) => /sin detalle de una fuente \(repiten el URS\) \(1\)/.test(l.titulo));
+    assert.deepStrictEqual(sf.items, ['URS-001, URS-003']);
+    const sin = L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, interfaces_sin_frs: [] });
+    assert.ok(!/destino/.test(sin.resumen) && sin.listas.length === 3);
+  });
+  caso('FRS: los hallazgos nuevos de la autoverificación y el descarte tienen texto', () => {
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'destino_y_frs_a_la_vez', donde: 'URS-002' }), /destino fuera del FRS y además tiene un requisito \(URS-002\)/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'critico_sin_funcion', donde: 'URS-002' }), /criticidad crítica.*\(URS-002\)/);
+    assert.ok(!/otro motivo/.test(L.descartesPorMotivo({ destino_con_funcion: 1 })[0].texto));
   });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
