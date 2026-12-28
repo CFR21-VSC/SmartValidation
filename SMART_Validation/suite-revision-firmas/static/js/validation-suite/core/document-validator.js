@@ -119,6 +119,16 @@
                     if (isNaN(rr) || rr < 1) err('RR invalido: "' + f.RR + '"', ctx);
                     else if (rr < c.S) warn('RR (' + rr + ') menor que S (' + c.S + '): la severidad no se reduce con mitigacion (RR >= S).', ctx);
                 }
+                // Residuales opcionales: solo si la fila trae Pres y Dres (los RA anteriores no los tienen y no cambian).
+                const pres = parseInt(f.Pres, 10), dres = parseInt(f.Dres, 10);
+                if (!isNaN(pres) && !isNaN(dres)) {
+                    if (pres > c.P) warn('P residual (' + pres + ') mayor que P (' + c.P + '): la mitigacion no puede subir la probabilidad.', ctx);
+                    if (dres > c.D) warn('D residual (' + dres + ') mayor que D (' + c.D + '): la mitigacion no puede empeorar la deteccion.', ctx);
+                    const rrOk = parseInt(f.RR, 10);
+                    if (f.RR != null && f.RR !== '' && !isNaN(rrOk) && rrOk !== c.S * pres * dres) {
+                        warn('RR (' + rrOk + ') distinto de S x Pres x Dres (' + (c.S * pres * dres) + ').', ctx);
+                    }
+                }
             });
         });
         return report;

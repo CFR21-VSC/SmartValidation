@@ -10,12 +10,8 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const VAL = path.join(RAIZ, 'js', 'validation-suite');
 const FIR = path.join(RAIZ, 'suite-revision-firmas', 'static', 'js', 'validation-suite');
 
-// Archivos que EXISTEN en ambas copias y todavia difieren a proposito. Cada uno con su motivo; achicar esta lista es bueno.
-const EXCEPCIONES = {
-  'templates/aex.js': 'el anexo de evidencias ya esta en el formato DRP (paso 3); la copia de Firmas es anterior y no se usa para generar AEX alli',
-  'ui/visual-editor.js': 'editor de pantalla (no es PDF): la copia de Firmas oculta encabezado y barra de aprobacion; se revisa aparte',
-  'ui/book-preview.js': 'vista previa del Libro: Firmas lleva una version minima'
-};
+// La lista de excepciones y sus motivos vive en un solo lugar: tests/ui/omega-copia.test.cjs.
+const { EXCEPCIONES } = require('../ui/omega-copia.test.cjs');
 // Archivos que DEBEN estar en ambas copias (tema y piezas base).
 const OBLIGATORIOS = [
   'core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js'
@@ -47,7 +43,7 @@ let iguales = 0;
 for (const rel of comunes) {
   const igual = leer(path.join(VAL, rel)) === leer(path.join(FIR, rel));
   if (igual) { iguales++; continue; }
-  if (EXCEPCIONES[rel]) { console.log('INFO ' + rel + ' difiere (excepcion: ' + EXCEPCIONES[rel] + ')'); continue; }
+  if (EXCEPCIONES[rel]) { console.log('INFO ' + rel + ' difiere (excepcion: ' + EXCEPCIONES[rel].razon + ')'); continue; }
   ok(false, `${rel}: difiere entre la copia de Validacion y la de Firmas`);
 }
 ok(iguales >= 25, `${iguales} archivos compartidos identicos`);

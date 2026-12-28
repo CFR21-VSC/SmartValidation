@@ -3,20 +3,28 @@
 // 2) Todo archivo que solo esta en Omega tiene que figurar en SOLO_OMEGA.
 // 3) El renderer de Omega arma el mismo contenido pdfMake que el de Alfa para cada fixture de tests/fixtures/ y para los URS y HLRA
 //    armados por los redactores (si estan en la carpeta temporal; los genera tests/test_redactor_numeracion_documentos.py).
-// Node puro (vm): sin navegador ni servidor. Uso: node tests/ui/omega-copia.test.cjs [urs.json] [hlra.json]
-const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert');
+// 4) Las piezas base estan en las dos copias y el tema se carga antes que template-base.js.
+// Node puro (vm): sin navegador ni servidor. Uso: node tests/ui/omega-copia.test.cjs [urs.json] [hlra.json] [frs.json]
+// Corre en la bateria desde tests/test_omega_copia.py.
+const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto');
 const A = path.join(__dirname, '..', '..', 'js', 'validation-suite');
 const O = path.join(__dirname, '..', '..', 'suite-revision-firmas', 'static', 'js', 'validation-suite');
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
 
-// Diferencias que NO son «Omega esta viejo»: se explican aca; si una deja de diferir, la prueba pide sacarla de la lista.
+// UNICA lista de diferencias admitidas (tests/docs/copia-firmas-identica.test.cjs la importa de aca). Cada una con su razon; si una
+// deja de diferir, la prueba pide sacarla. La `huella` resume las lineas que difieren: un cambio hecho en las dos copias no la mueve,
+// uno hecho en una sola si, y entonces hay que revisarlo antes de actualizarla (la prueba dice el valor nuevo).
+const PENDIENTE = 'pendiente de decisión del dueño: Omega va adelante. ';
 const EXCEPCIONES = {
-  'core/shared-renderers.js': 'Omega agrega la nota de la huella del PDF sellado (pdfHashEnRegistro): solo se activa con ese campo, que Alfa no manda',
-  'core/template-base.js': 'Omega agrega el caso LIBRO_FIRMAS (sin historial ni matriz vacios): solo se activa con type LIBRO_FIRMAS',
-  'templates/libro-firmas.js': 'el Libro de Firmas lo arma solo Omega: codigo legible del proyecto y portada propia',
-  'ui/book-preview.js': 'version recortada para Omega (solo el nucleo de carga y vista previa del Libro de Firmas, sin el menu del Libro de Validacion)',
-  'core/book-builder.js': 'Omega conserva la version anterior del Libro: la de Alfa asume el preparador de imagenes de logica-modular.js, que Omega no trae; sincronizarla agrandaria el Libro de Firmas. Solo arma el Libro, no los documentos de las rondas',
+  'core/shared-renderers.js': { huella: 'f076cb30226b', razon: PENDIENTE + 'Agrega la nota «la huella de este PDF consta en el registro» (pdfHashEnRegistro, que Alfa no manda)' },
+  'core/template-base.js': { huella: 'd21262fa931c', razon: PENDIENTE + 'Con type LIBRO_FIRMAS omite el control de cambios y la matriz de aprobaciones vacíos' },
+  'templates/libro-firmas.js': { huella: '2ef37f7606e5', razon: PENDIENTE + 'En wrapSignatureBookAsDoc (lo llama solo el dashboard de Omega) no imprime el id interno como Código de Inventario; con código agrega «ID interno del proyecto»' },
+  'core/book-builder.js': { huella: 'c0e6bf794ed8', razon: 'manejo de imágenes a propósito: Omega deduplica todas porque no tiene el preparador de js/logica-modular.js que Alfa asume; copiar el de Alfa agrandaría el Libro 1. Además le faltan (atraso, espera decisión del dueño) sanitizarGlifos en modo capítulo y no precalcular saltos en capítulos con capturas' },
+  // Recorte: se compara solo el archivo de Omega; los cambios del menu del Libro de Alfa no le llegan.
+  'ui/book-preview.js': { huella: 'b70b339c3c6f', soloOmega: true, razon: 'recorte a propósito: solo carga y vista previa, sin menú del Libro, modal de portada, carpeta de proyecto ni datos vivos' },
 };
+if (require.main !== module) { module.exports = { EXCEPCIONES }; return; }
+
 const SOLO_OMEGA = {
   'templates/_test.js': 'renderer de prueba TEST que las tres paginas de Omega cargan en su lista de scripts (candidato a retirar aparte)',
 };
@@ -28,20 +36,55 @@ function listar(dir, base = dir, out = []) {
   }
   return out;
 }
-const leer = (d, r) => fs.readFileSync(path.join(d, r));
+// sin distinguir fin de linea (CRLF o LF segun la maquina)
+const leer = (d, r) => fs.readFileSync(path.join(d, r), 'utf8').replace(/\r\n/g, '\n');
+
+// Lineas quitadas (-) y agregadas (+) de a hacia b, por la subsecuencia comun mas larga.
+function diferencias(a, b) {
+  const x = a.split('\n'), y = b.split('\n');
+  const L = Array.from({ length: x.length + 1 }, () => new Int32Array(y.length + 1));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; i < x.length || j < y.length;) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; }
+    else if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) out.push('-' + x[i++]);
+    else out.push('+' + y[j++]);
+  }
+  return out.join('\n');
+}
+const huella = (r, e) => crypto.createHash('sha256').update(e.soloOmega ? leer(O, r) : diferencias(leer(A, r), leer(O, r))).digest('hex').slice(0, 12);
 
 const tests = [];
 const t = (n, f) => tests.push([n, f]);
 
 t('los archivos compartidos son iguales en las dos copias, salvo las excepciones justificadas', () => {
   const fa = new Set(listar(A)), fo = listar(O);
-  const distintos = fo.filter((r) => fa.has(r) && !leer(A, r).equals(leer(O, r)) && !(r in EXCEPCIONES));
+  const distintos = fo.filter((r) => fa.has(r) && leer(A, r) !== leer(O, r) && !(r in EXCEPCIONES));
   assert.deepStrictEqual(distintos, [], 'la copia de Omega difiere de la de Alfa (sincronizar o justificar en EXCEPCIONES): ' + distintos.join(', '));
 });
 t('cada excepcion sigue siendo una diferencia real y existe en las dos copias', () => {
   for (const r of Object.keys(EXCEPCIONES)) {
     assert.ok(fs.existsSync(path.join(A, r)) && fs.existsSync(path.join(O, r)), r + ': falta en alguna copia');
-    assert.ok(!leer(A, r).equals(leer(O, r)), r + ': ya es igual, sacarlo de EXCEPCIONES');
+    assert.ok(leer(A, r) !== leer(O, r), r + ': ya es igual, sacarlo de EXCEPCIONES');
+  }
+});
+for (const [r, e] of Object.entries(EXCEPCIONES)) {
+  t(`la diferencia admitida no cambio: ${r}`, () => {
+    const h = huella(r, e);
+    assert.strictEqual(h, e.huella, `${r}: cambio la diferencia entre las copias. Revisarla (llevar el cambio a la otra copia o actualizar la razon) y poner huella '${h}'`);
+  });
+}
+t('las piezas base estan en las dos copias', () => {
+  for (const r of ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js']) {
+    assert.ok(fs.existsSync(path.join(A, r)) && fs.existsSync(path.join(O, r)), r + ': falta en alguna copia');
+  }
+});
+t('cada pagina carga tema-documentos.js antes de template-base.js', () => {
+  const raiz = path.join(__dirname, '..', '..');
+  const paginas = ['index.html', ...['approval.html', 'dashboard.html', 'review.html'].map((h) => 'suite-revision-firmas/static/' + h)];
+  for (const p of paginas) {
+    const s = leer(raiz, p), a = s.indexOf('core/tema-documentos.js');
+    assert.ok(a > 0 && s.indexOf('core/template-base.js') > a, p + ': orden de carga');
   }
 });
 t('lo que solo esta en Omega esta declarado', () => {
