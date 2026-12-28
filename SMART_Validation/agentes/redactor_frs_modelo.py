@@ -16,15 +16,21 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.11", "R-FRS-VER-0.32"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.12", "R-FRS-VER-0.33"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
 URS_MAX, ORIGENES_MAX = 5, 3
+# Un URS que no se resuelve con una funcion del sistema se cierra con un destino: lo propone el modelo y lo confirma una persona.
+CLASE_SIN_FUNCION = "sin_funcion"
+DESTINOS = {"procedimiento": "Procedimiento operativo", "infraestructura": "Infraestructura (se evalúa en el IRA)",
+            "proveedor": "Proveedor (acuerdo de servicio o documentación)"}
+_CLAVES_DESTINO = frozenset(("urs", "destino"))
+_CLAVES_CAMPOS_DESTINO = frozenset(("urs_origen", "destino"))
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
-                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs")
+                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
@@ -91,10 +97,13 @@ def esquema_salida() -> dict:
                       "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad})
     origen_citado = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad, "cita": cad})
     punto = _obj({"texto": cad, "hecho": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen_citado"}}})
+    sin_funcion = _obj({"urs": cad, "destino": {"type": "string", "enum": list(DESTINOS)}})
     return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}},
+                                             "sin_funcion": {"type": "array", "items": {"$ref": "#/$defs/sin_funcion"}},
                                              "contradicciones": {"type": "array", "items": {"$ref": "#/$defs/contradiccion"}}},
-            "required": ["requisitos", "contradicciones"], "additionalProperties": False,
-            "$defs": {"origen": origen, "origen_citado": origen_citado, "requisito": requisito, "contradiccion": punto}}
+            "required": ["requisitos", "sin_funcion", "contradicciones"], "additionalProperties": False,
+            "$defs": {"origen": origen, "origen_citado": origen_citado, "requisito": requisito, "sin_funcion": sin_funcion,
+                      "contradiccion": punto}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -716,6 +725,27 @@ def _fusionar_urs(item: dict, urs_ids: list) -> None:
             actuales.append(u)
 
 
+def _destinos(entradas: list, items: list, vinculos: list, tanda: dict, paquete: dict, descartados: dict) -> list:
+    """Los items de `sin_funcion` que valen: un URS de la tanda, una sola vez, y que ningun requisito funcional de la respuesta cubra (si
+    lo cubre, gana la cobertura). El texto del item es el del URS guardado: del modelo solo entran el id y el destino, de lista cerrada."""
+    cubiertos = {u for i in items + [v["item"] for v in vinculos] if i["clase"] == "funcional" for u in i["campos"]["urs_origen"]}
+    por_id, vistos, out = fu_urs.por_id(paquete["urs"]), set(), []
+    for e in entradas:
+        if (not isinstance(e, dict) or set(e) != _CLAVES_DESTINO or not isinstance(e["urs"], str)
+                or not isinstance(e["destino"], str) or e["destino"] not in DESTINOS):
+            motivo = "forma"
+        else:
+            motivo = _motivo_urs([e["urs"]], tanda, paquete)
+            motivo = motivo or ("destino_con_funcion" if e["urs"] in cubiertos else "duplicado" if e["urs"] in vistos else None)
+        if motivo is not None:
+            descartados[motivo] = descartados.get(motivo, 0) + 1
+            continue
+        vistos.add(e["urs"])
+        out.append({"tanda": tanda["id"], "clase": CLASE_SIN_FUNCION, "grupo": tanda["grupo"], "texto": _plano(por_id[e["urs"]]["texto"]),
+                    "origenes": [], "campos": {"urs_origen": [e["urs"]], "destino": e["destino"]}})
+    return out
+
+
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
     """{"forma_ok", "items": [item canonico sin id], "documento": {}, "descartados": {motivo: n}}. Un requisito descartado cuenta un
     solo motivo (el primero que falla). `forma_ok` es False solo si la salida entera no se puede leer (dispara el reintento)."""
@@ -724,8 +754,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = json.loads(texto) if isinstance(texto, (str, bytes)) else texto
     except (ValueError, RecursionError):
         return vacio
-    if (not isinstance(crudo, dict) or set(crudo) not in ({"requisitos", "contradicciones"}, {"requisitos"}, {"requisitos", "puntos_abiertos"})
-            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("contradicciones", []), list)):
+    if (not isinstance(crudo, dict)
+            or set(crudo) - {"sin_funcion"} not in ({"requisitos", "contradicciones"}, {"requisitos"}, {"requisitos", "puntos_abiertos"})
+            or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("contradicciones", []), list)
+            or not isinstance(crudo.get("sin_funcion", []), list)):
         return vacio
     descartados: dict = {}
     ctx = tf.contexto_de_tanda(tanda, paquete)
@@ -748,6 +780,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         items.append(_item_de(r, tanda))
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
+    items += _destinos(crudo.get("sin_funcion", []), items, vinculos, tanda, paquete, descartados)
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
     for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
@@ -777,6 +810,8 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     if item.get("clase") in af.CLASES_DE_PUNTO:
         ctx = tf.contexto_de_tanda(tanda, paquete)
         return _motivo_punto(texto, item.get("origenes") or [], ctx, paquete)
+    if item.get("clase") == CLASE_SIN_FUNCION:          # es el texto del URS: no se edita aca
+        return "forma"
     if not isinstance(texto, str) or ld._tiene_control(texto):
         return "forma"
     t = _plano(texto)
@@ -799,10 +834,17 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
 def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
     lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
-    vistos = [(_plano(p), None) for p in previos or [] if isinstance(p, str)]
+    textos = [_plano(p) for p in previos or [] if isinstance(p, str)]
+    for f in previas or []:          # el texto de una fila de destino es el del URS: no cuenta como requisito ya redactado
+        if f.get("clase") == CLASE_SIN_FUNCION and _plano(f.get("texto") or "") in textos:
+            textos.remove(_plano(f.get("texto") or ""))
+    vistos = [(t, None) for t in textos]
     conjuntos = {frozenset(af.claves_de_origen(f.get("origenes"))) for f in previas or [] if f.get("clase") in af.CLASES_DE_PUNTO}
     aceptados, n = [], 0
     for it in items:
+        if it["clase"] == CLASE_SIN_FUNCION:
+            aceptados.append(it)
+            continue
         if it["clase"] in af.CLASES_DE_PUNTO:          # el mismo conjunto de fuentes es la misma contradiccion, aunque cambie la redaccion o la tanda
             clave = frozenset(af.claves_de_origen(it.get("origenes")))
             if clave and clave in conjuntos:
@@ -854,3 +896,16 @@ def campos_ok(c) -> bool:
     return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS and all(isinstance(c[k], str) for k in ("protocolo", "rotulo", "notificacion"))
             and isinstance(c["urs_origen"], list) and 1 <= len(c["urs_origen"]) <= URS_MAX
             and all(isinstance(x, str) and fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs_origen"]) and len(set(c["urs_origen"])) == len(c["urs_origen"]))
+
+
+def campos_destino_ok(c) -> bool:
+    """Forma exacta de `campos` de una fila de destino: un solo URS y un destino de la lista cerrada."""
+    return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS_DESTINO and isinstance(c["destino"], str) and c["destino"] in DESTINOS
+            and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
+            and isinstance(c["urs_origen"][0], str) and bool(fu_urs.RE_ID_URS.fullmatch(c["urs_origen"][0])))
+
+
+def destino_de(item: dict):
+    """El destino vigente de una fila: el que confirmo la persona o, si todavia no, el que propuso el modelo."""
+    d = (item.get("confirmado") or {}).get("destino") or (item.get("campos") or {}).get("destino")
+    return d if d in DESTINOS else None

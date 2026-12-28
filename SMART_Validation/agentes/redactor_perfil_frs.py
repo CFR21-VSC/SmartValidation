@@ -1,18 +1,23 @@
 """Perfil de FRS: el modelo redacta requisitos sueltos (funcionales, de interfaz, de desempeno, de error) con el URS de origen que
 cada uno traza; el codigo hereda tipo (M/D) y criticidad del URS, numera, arma el documento y calcula la cobertura. La persona decide
-cada item (aceptar, editar o descartar) y eso confirma su trazado: el perfil no pide campos a confirmar. Nada de este modulo toca la
+cada item (aceptar, editar o descartar) y eso confirma su trazado; el unico campo a confirmar es el destino de un URS sin funcion. Nada de este modulo toca la
 base ni la red.
 
 Item canonico: clase funcional|interfaz|desempeno|error; campos exactos {"urs_origen": [URS-...], "protocolo", "rotulo", "notificacion"}.
+Un URS sin funcion del sistema es la clase sin_funcion ({"urs_origen": [URS], "destino"}): la persona confirma el destino.
 """
 from . import redactor_frs_documento as dfr, redactor_frs_fuentes as ff, redactor_frs_modelo as mod, redactor_frs_tandas as tn
 from . import redactor_afirmaciones as af, redactor_base_modelo as bm
 from . import redactor_frs_autoverificar as autov, redactor_urs_documento as udoc
-from .redactor_base_perfil import ErrorPerfil, Perfil, aplica_por_categoria
+from .redactor_base_perfil import CampoConfirmar, ErrorPerfil, Perfil, aplica_por_categoria
 
 TIPO = "FRS"
 MENSAJES = {"frs_existente": "El proyecto ya tiene un FRS: en esta versión no se vuelve a redactar.",
             "frs_ambiguo": "El proyecto tiene más de un FRS: no se puede elegir cuál usar."}
+
+
+CAMPOS_ITEM = (CampoConfirmar("destino", "Destino", "opcion", tuple(mod.DESTINOS), clases=(mod.CLASE_SIN_FUNCION,),
+                              mensaje="El destino no es válido."),)
 
 
 def campos_de_item(item: dict) -> dict:
@@ -21,7 +26,8 @@ def campos_de_item(item: dict) -> dict:
         if c not in (None, {}):
             raise ErrorPerfil("campos")
         return {}
-    if not mod.campos_ok(c):
+    valida = mod.campos_destino_ok if isinstance(item, dict) and item.get("clase") == mod.CLASE_SIN_FUNCION else mod.campos_ok
+    if not valida(c):
         raise ErrorPerfil("campos")
     return dict(c)
 
@@ -137,7 +143,7 @@ PERFIL = Perfil(
     documentos_arriba=("URS", "HLRA"), frenan_al_guardar=("URS",), documentos_vecinos=(),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
     largos={**{c: (20, 300) for c in mod.CLASES}, **{c: (af.PUNTO_MIN, 300) for c in af.CLASES_DE_PUNTO}}, texto_max=300, mensajes=MENSAJES,
-    campos_item=(), campos_documento=lambda paquete=None: (),
+    campos_item=CAMPOS_ITEM, campos_documento=lambda paquete=None: (),
     campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
     fuentes=ff.reunir, base_de=base_de, tandas=particionar, verificar_particion=tn.verificar_particion,

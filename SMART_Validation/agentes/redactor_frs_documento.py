@@ -146,6 +146,20 @@ def urs_cubiertos(items: list) -> set:
     return {u for i in _vivos(items) if i.get("clase") in ("funcional", "interfaz") for u in (i.get("campos") or {}).get("urs_origen") or []}
 
 
+def _con_destino(items: list, urs: dict) -> list:
+    """[{id, tipo, criticidad, destino}] de las filas de destino vigentes, en el orden del URS y sin repetir."""
+    por_id, visto = fu_urs.por_id(urs), {}
+    for i in _vivos(items):
+        if i.get("clase") != mod.CLASE_SIN_FUNCION:
+            continue
+        destino = mod.destino_de(i)
+        for u in (i.get("campos") or {}).get("urs_origen") or []:
+            if destino and u in por_id:
+                visto.setdefault(u, destino)
+    return [{"id": u, "tipo": por_id[u]["tipo"], "criticidad": por_id[u]["criticidad"], "destino": visto[u]}
+            for u in _ordenar_urs(list(visto), urs)]
+
+
 def _urs_en_punto_abierto(sin: list, items: list, paquete: dict) -> list:
     """Los URS sin FRS cuya fuente de manual es la de un punto abierto (los del URS guardado o los que este FRS redacto). Se compara en forma
     canonica (item, sigla + seccion + pagina), no por el texto de la columna: el URS escribe «MAN §4.2 (pág. 3)» y el FRS «MAN-X-001 v1 §4.2 pág. 3»."""
@@ -167,7 +181,9 @@ def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> 
     en `total_sin_frs`. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
     urs = paquete["urs"]
     cubiertos = urs_cubiertos(items)
-    sin = [r for r in urs.get("requisitos") or [] if r["id"] not in cubiertos]
+    con_destino = [d for d in _con_destino(items, urs) if d["id"] not in cubiertos]      # si ademas tiene un requisito, cuenta como cubierto
+    declarados = {d["id"] for d in con_destino}
+    sin = [r for r in urs.get("requisitos") or [] if r["id"] not in cubiertos and r["id"] not in declarados]
     en_punto = _urs_en_punto_abierto(sin, items, paquete)
     if aparte_puntos:           # lo que ve la persona: un tema que quedo como punto abierto no es un requisito olvidado
         sin = [r for r in sin if r not in en_punto]
@@ -182,7 +198,15 @@ def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> 
             "urs_obligatorios_sin_frs": sum(1 for r in sin if r["tipo"] == "M"),
             "urs_nf_sin_frs": sum(1 for r in sin if r["clase"] == "no_funcional"),
             "interfaces_sin_frs": _interfaces_sin_frs(vivos, paquete),
-            "frs_sin_origen_documental": sum(1 for i in con_id if not i.get("origenes"))}
+            "frs_sin_origen_documental": sum(1 for i in con_id if not i.get("origenes")),
+            "urs_con_destino": con_destino if tope is None else con_destino[:tope], "total_con_destino": len(con_destino),
+            **_sin_fuente(vivos, tope)}
+
+
+def _sin_fuente(vivos: list, tope=None) -> dict:
+    """Los requisitos funcionales sin origen documental (repiten el URS): los ids de URS de cada uno, para que la persona los complete."""
+    sin = [list((i.get("campos") or {}).get("urs_origen") or []) for i in vivos if i.get("clase") == "funcional" and not i.get("origenes")]
+    return {"requisitos_sin_fuente": sin if tope is None else sin[:tope], "total_requisitos_sin_fuente": len(sin)}
 
 
 def _nombra(item: dict, ref: str, nombre: str) -> bool:
@@ -207,6 +231,7 @@ TITULO_INTERFAZ = "REQUERIMIENTOS DE INTERFAZ"
 TITULO_DESEMPENO = "REQUERIMIENTOS DE PERFORMANCE"
 TITULO_ERRORES = "MANEJO DE ERRORES Y EXCEPCIONES"
 TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
+TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
 _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
 _CLAVES_PAQUETE = ("code", "systemName", "systemVersion", "systemSubtitle", "client", "qmsLabel", "year")
@@ -292,13 +317,16 @@ def _tabla(titulo: str, columnas: list, widths: list, filas: list, intro: str = 
     return t
 
 
-def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = ()) -> list:
+def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = (), hay_destinos: bool = False) -> list:
     """El primer criterio dice en su columna de verificacion lo que es cierto hoy: si algun URS en alcance quedo sin FRS, lo nombra."""
     verif = "Matriz de Trazabilidad URS↔FRS"
     if sin_frs:
         ids = [r["id"] for r in sin_frs]
         verif = (f"Pendiente: {len(ids)} URS en alcance sin FRS ({_rangos_urs(ids)}). Matriz de Trazabilidad URS↔FRS")
-    filas = [("Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado", verif),
+    cada = "Cada URS en alcance, funcional o no funcional, tiene al menos 1 FRS con identificador propio asociado"
+    if hay_destinos:
+        cada += " o un destino declarado fuera del FRS"
+    filas = [(cada, verif),
              ("Cada FRS es verificable mediante un test case en el POQ", "Trazabilidad FRS↔TC en MTR"),
              ("Cada FRS describe QUÉ debe hacer el sistema (no CÓMO)", "Revisión de redacción"),
              ("Cada FRS de criticidad CRÍTICA tiene criterios de aceptación cuantitativos", "Revisión Process Owner + QA")]
@@ -374,7 +402,12 @@ def _documentos_citados(items: list, paquete: dict) -> list:
     return [d for d in paquete.get("documentos") or [] if d.get("documento_id") in docs or any(x["ref"] in refs for x in d["items"])]
 
 
-def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=()) -> list:
+def _fila_destino(d: dict) -> list:
+    return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
+            _celda_crit(d["criticidad"]), mod.DESTINOS[d["destino"]]]
+
+
+def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=()) -> list:
     urs, gamp4 = paquete["urs"], str(paquete["gamp"]) == "4"
     ficha = paquete.get("ficha") or {}
     funcionales = [i for i in ordenados if i["clase"] == "funcional"]
@@ -382,7 +415,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     grupos = list(dict.fromkeys(i["grupo"].strip() or "Otras funciones" for i in funcionales))
     desempeno = _ordenados_por_tanda(items, "desempeno")
     errores = _ordenados_por_tanda(items, "error")
-    total_urs, cubiertos = cob["total_urs"], cob["total_urs"] - len(cob["urs_sin_frs"])
+    total_urs, cubiertos = cob["total_urs"], cob["total_urs"] - len(cob["urs_sin_frs"]) - len(cob["urs_con_destino"])
     nf = sum(1 for r in urs["requisitos"] if r["clase"] == "no_funcional")
     n_total = n_f + n_if
     codigo_urs = f"{urs['codigo']} v{urs['version']}".strip()
@@ -457,9 +490,12 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         secs.append(_tabla(TITULO_ERRORES, ["Tipo de error", "Comportamiento esperado", "Notificación"], [140, 200, 115],
                            [[e["campos"]["rotulo"], e["texto"], e["campos"]["notificacion"]] for e in errores],
                            intro="Comportamiento esperado del sistema ante condiciones de error."))
+    if destinos:          # todos los declarados, tambien el que ademas tiene un requisito: la autoverificacion lo lee de aca
+        secs.append(_tabla(TITULO_SIN_FUNCION, ["URS", "Tipo", "Criticidad", "Destino"], [80, 40, 75, 260], [_fila_destino(d) for d in destinos],
+                           intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
-    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"])))
+    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("hlra") or {}).get("existe"):
         referencias.append(["HLRA del paquete de validación", nombres_documentos.es("HLRA")])
@@ -485,8 +521,17 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     for i in items:
         if isinstance(i, dict) and isinstance(i.get("campos"), dict):
             i["campos"] = mod.campos_vigentes(i)         # lo que la persona corrigio en protocolo, rotulo o notificacion
-    _validar(items)
     urs = paquete["urs"]
+    filas_destino = [i for i in items if isinstance(i, dict) and i.get("clase") == mod.CLASE_SIN_FUNCION]
+    items = [i for i in items if i not in filas_destino]
+    _validar(items)
+    conocidos = fu_urs.por_id(urs)
+    for i in filas_destino:
+        if not mod.campos_destino_ok(i.get("campos")) or mod.destino_de(i) is None:
+            raise ErrorDocumento("item_invalido")
+        if i["campos"]["urs_origen"][0] not in conocidos:
+            raise ErrorDocumento("urs_inexistente")
+    destinos = _con_destino(filas_destino, urs)
     ocupados = set()
     for prefijo in ("FRS", "FRS-IF"):
         ocupados |= set(((inventario or {}).get(prefijo) or {}).get("existing") or [])
@@ -501,7 +546,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
            "year": None}
     pkg.update(meta.get("package") or {})
     nombre = pkg.get("systemName") or (paquete.get("sistema") or {}).get("nombre") or "el sistema"
-    cob = cobertura_de(items, paquete)
+    cob = cobertura_de(items + filas_destino, paquete)
     roles = ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
     if str(paquete["gamp"]) == "4":
         roles.append("Proveedor (Vendor)")
@@ -517,7 +562,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""} for r in roles],
         "trazabilidad": {"recibeDe": ["URS"], "alimentaA": ["DS", "POQ", "MTR"]},
-        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos)}
+        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos, destinos)}
     return {"documento": doc, "ids": ids}
 
 

@@ -58,7 +58,7 @@ def como_punto(i):
 
 def test_el_frs_no_crea_puntos_abiertos_solo_contradicciones_no_declaradas():
     esq = mod.esquema_salida()
-    assert "puntos_abiertos" not in esq["properties"] and "contradicciones" in esq["properties"] and esq["required"] == ["requisitos", "contradicciones"]
+    assert "puntos_abiertos" not in esq["properties"] and "contradicciones" in esq["properties"] and esq["required"] == ["requisitos", "sin_funcion", "contradicciones"]
     v = ver({**tfd.salida_frs("T01"), "puntos_abiertos": [punto()]}, T01)       # una respuesta con la clave vieja: no crea ningun punto
     assert not any(i["clase"] in (af.CLASE_PUNTO, af.CLASE_CONTRADICCION) for i in v["items"]) or v["forma_ok"] is False
     assert af.CLASE_CONTRADICCION == "contradiccion_no_declarada" and af.CLASE_CONTRADICCION in pf.PERFIL.largos

@@ -149,7 +149,7 @@ def salidas_por_tanda():
 
 def salida_frs(tanda="T01", **cambios):
     """La salida del modelo (dict) para una tanda del escenario; `cambios` pisa claves (p. ej. requisitos=[...])."""
-    s = {"requisitos": salidas_por_tanda()[tanda]}
+    s = {"requisitos": salidas_por_tanda()[tanda], "sin_funcion": []}
     s.update(cambios)
     return s
 
@@ -165,7 +165,7 @@ def guion_frs():
         for r in reqs:
             for o in r["origenes"]:
                 o["ref"] = marca.get(o["ref"], o["ref"])
-        salidas.append({"requisitos": reqs})
+        salidas.append({"requisitos": reqs, "sin_funcion": []})
     return salidas
 
 

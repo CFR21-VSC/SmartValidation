@@ -168,6 +168,13 @@ def _items_con_error():
     return tf.items_escenario() + [{**nuevo[0], "id": "filaerr", "orden": 9, "estado": "aceptado"}]
 
 
+def _items_con_destino():
+    """El escenario con el URS de accesos cerrado sin FRS (agrega la tabla de destinos antes de los criterios)."""
+    destino = {"id": "filadest", "tanda": "T02", "orden": 0, "clase": "sin_funcion", "grupo": "Accesos", "texto": "texto del URS", "origenes": [],
+               "campos": {"urs_origen": ["URS-003"], "destino": "proveedor"}, "confirmado": {"destino": "proveedor"}, "estado": "aceptado"}
+    return [i for i in tf.items_escenario() if i["tanda"] != "T02"] + [destino]
+
+
 def casos_frs():
     sin_if = [i for i in tf.items_escenario() if i["clase"] != "interfaz"]
     solo_func = [i for i in tf.items_escenario() if i["clase"] == "funcional"]
@@ -175,6 +182,7 @@ def casos_frs():
     return {"gamp4_completo": tf.armar()["documento"], "gamp5_completo": tf.armar(paquete=p5)["documento"],
             "sin_interfaces": tf.armar(items=sin_if)["documento"], "con_errores": tf.armar(items=_items_con_error())["documento"],
             "solo_funcionales": tf.armar(items=solo_func)["documento"],
+            "con_destinos": tf.armar(items=_items_con_destino())["documento"],
             "con_puntos_abiertos": tf.armar(puntos=[{"texto": "Las fuentes difieren sobre el motivo que exige la baja de una muestra",
                                                     "origenes": [{"tipo": "manual", "ref": "d1:i1"}, {"tipo": "manual", "ref": "d1:i2"}]}])["documento"]}
 
@@ -183,11 +191,12 @@ def casos_frs():
 def test_frs_los_subtitulos_cuelgan_de_su_seccion(nombre):
     doc = casos_frs()[nombre]
     por = verificar(doc)
-    assert por[2] == [1, 2] and por[6] == [1, 2, 3, 4]       # Registro de muestras, Accesos, Auditoría y Desempeño (los URS no funcionales)
+    sin_accesos = nombre == "con_destinos"             # esa variante cierra sin FRS el unico URS del grupo «Accesos»
+    assert por[2] == [1, 2] and por[6] == list(range(1, 4 if sin_accesos else 5))       # Registro de muestras, Accesos, Auditoría y Desempeño (los URS no funcionales)
     assert nu.numero_por_titulo(doc, fdo.TITULO_FUNCIONALES) == 6
     texto = json.dumps(doc, ensure_ascii=False)
     assert "\x00" not in texto and "\\u0000" not in texto
-    assert "6.1 Registro de muestras" in texto and "6.4 Desempeño" in texto
+    assert "6.1 Registro de muestras" in texto and f"6.{3 if sin_accesos else 4} Desempeño" in texto
 
 
 def test_frs_las_secciones_opcionales_corren_la_numeracion_sin_saltos():

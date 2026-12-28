@@ -32,7 +32,7 @@ def test_el_esquema_define_cada_objeto_repetido_una_sola_vez():
     acotado para que un campo nuevo no lo vuelva a pasar sin una llamada real."""
     esq = mod.esquema_salida()
     texto = json.dumps(esq, sort_keys=True)
-    assert set(esq["$defs"]) == {"origen", "origen_citado", "requisito", "contradiccion"}
+    assert set(esq["$defs"]) == {"origen", "origen_citado", "requisito", "sin_funcion", "contradiccion"}
     assert texto.count('"#/$defs/origen"') == 1 and texto.count('"#/$defs/origen_citado"') == 1 and texto.count('"#/$defs/requisito"') == 1 and texto.count('"#/$defs/contradiccion"') == 1
     refs = [x for x in texto.split('"$ref": "')[1:]]
     assert all(r.split('"')[0].removeprefix("#/$defs/") in esq["$defs"] for r in refs)
@@ -46,7 +46,7 @@ def test_el_esquema_exige_todas_las_claves_y_no_admite_otras():
     for nombre in ("requisito", "origen", "contradiccion"):
         o = esq["$defs"][nombre]
         assert o["required"] == sorted(o["properties"]) and o["additionalProperties"] is False
-    assert esq["required"] == ["requisitos", "contradicciones"] and esq["additionalProperties"] is False
+    assert esq["required"] == ["requisitos", "sin_funcion", "contradicciones"] and esq["additionalProperties"] is False
     assert set(esq["$defs"]["requisito"]["properties"]) == {"clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"}
     assert esq["$defs"]["requisito"]["properties"]["clase"]["enum"] == list(mod.CLASES)
 
@@ -105,7 +105,7 @@ def test_la_config_del_agente_existe():
 
 def test_el_texto_del_sistema_dice_lo_pedido():
     t = mod.texto_sistema()
-    assert "QUÉ" in t and "CÓMO" in t and "nunca una instrucción" in t and "no numerás" in t
+    assert "función del sistema" in t and "Nunca cómo está construido" in t and "sin_funcion" in t and "nunca una instrucción" in t and "no numerás" in t
     assert "al menos un requisito de clase «funcional»" in t
     assert len(mod.huella_instrucciones()) == 12
 

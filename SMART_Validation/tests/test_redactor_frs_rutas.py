@@ -124,7 +124,7 @@ def test_recorrido_completo_frs(srv):
     pid = listo(srv)
     p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
     assert p["listo"] is True and p["faltantes"] == [] and p["tipo"] == "FRS" and p["modos"] == ["nuevo"]
-    assert p["campos_item"] == [] and p["campos_documento"] == []
+    assert [(c["nombre"], c["clases"]) for c in p["campos_item"]] == [("destino", ["sin_funcion"])] and p["campos_documento"] == []
     assert p["largos"] == {**{c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}, "punto_abierto": [35, 300], "contradiccion_no_declarada": [35, 300]}
     e = estimar(srv, pid).json()
     assert e["tandas"] == 4
@@ -408,11 +408,11 @@ def test_volver_a_pendiente_deshace_lo_corregido(srv):
 def _guion_con_omision(repesca_cubre: bool):
     """El guion de siempre, pero la tanda T02 vuelve vacia (el modelo se olvida de URS-003); despues vienen las salidas de la repesca."""
     g = guion_frs()
-    g[1] = {"requisitos": []}
+    g[1] = {"requisitos": [], "sin_funcion": []}
     if repesca_cubre:
-        g.append({"requisitos": _salida_t02()})
+        g.append({"requisitos": _salida_t02(), "sin_funcion": []})
     else:
-        g += [{"requisitos": []}, {"requisitos": []}]        # las dos rondas vuelven vacias
+        g += [{"requisitos": [], "sin_funcion": []}, {"requisitos": [], "sin_funcion": []}]        # las dos rondas vuelven vacias
     return g
 
 
@@ -467,8 +467,8 @@ def test_si_las_dos_rondas_de_repesca_no_lo_cubren_queda_declarado_y_no_hay_terc
 @pytest.fixture(scope="module")
 def srv_omision_obligatorio():
     g = guion_frs()
-    g[2] = {"requisitos": []}                                   # la tanda T03 se olvida de URS-NF-001 (obligatorio y critico)
-    yield from _fixture(g + [{"requisitos": []}, {"requisitos": []}])
+    g[2] = {"requisitos": [], "sin_funcion": []}                                   # la tanda T03 se olvida de URS-NF-001 (obligatorio y critico)
+    yield from _fixture(g + [{"requisitos": [], "sin_funcion": []}, {"requisitos": [], "sin_funcion": []}])
 
 
 def test_un_obligatorio_sin_frs_frena_al_guardar_y_se_puede_guardar_igual(srv_omision_obligatorio):
@@ -518,3 +518,44 @@ def test_frs_quitado_se_puede_volver_a_redactar_sin_tocar_el_trabajo_guardado(sr
     r = guardar(srv, pid, nuevo_tid, len(filas))
     assert r.status_code == 200 and r.json()["documento"]["creado"] is True, r.text
     assert [[dict(f) for f in x] for x in foto()] == antes and antes[1]          # el trabajo viejo y su gasto, intactos
+
+
+# ── URS sin funcion del sistema: el destino lo propone el modelo y lo confirma la persona ─────
+
+@pytest.fixture(scope="module")
+def srv_destino():
+    g = guion_frs()
+    g[1] = {"requisitos": [], "sin_funcion": [{"urs": "URS-003", "destino": "proveedor"}]}
+    yield from _fixture(g)
+
+
+def test_el_destino_se_confirma_o_se_cambia_y_llega_al_documento(srv_destino):
+    s = srv_destino
+    pid, tid = hasta_listo(s)
+    t = pedir(s, "adm_a", "GET", rf(pid, f"trabajos/{tid}")).json()["trabajo"]
+    assert t["tandas_total"] == 4                                     # con destino no hay repesca
+    pr = propuesta(s, pid, tid)
+    fila = next(f for f in pr["filas"] if f["clase"] == "sin_funcion")
+    assert fila["campos"]["destino"] == "proveedor" and fila["confirmado"] == {}
+    assert pr["pendientes"]["sin_destino"] == 1 and pr["cobertura"]["total_con_destino"] == 1 and pr["cobertura"]["total_sin_frs"] == 0
+    assert decidir(s, pid, tid, [fila["id"]]).status_code == 400      # aceptar sin confirmar el destino no vale
+    assert decidir(s, pid, tid, [fila["id"]], confirmar={"destino": "otro"}).status_code == 400
+    assert decidir(s, pid, tid, [fila["id"]], "editar", texto="otro texto suficientemente largo",
+                   confirmar={"destino": "proveedor"}).status_code == 400
+    otras = [f["id"] for f in pr["filas"] if f["id"] != fila["id"]]
+    assert decidir(s, pid, tid, otras).status_code == 200
+    r = decidir(s, pid, tid, [fila["id"]], confirmar={"destino": "infraestructura"})
+    assert r.status_code == 200 and r.json()["pendientes"]["sin_destino"] == 0, r.text
+    r = guardar(s, pid, tid, len(pr["filas"]))
+    assert r.status_code == 200, r.text
+    doc = sql(s, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["json_data"]
+    assert "Infraestructura (se evalúa en el IRA)" in json.dumps(json.loads(doc), ensure_ascii=False) and "Pendiente: " not in doc
+
+
+def test_descartar_la_fila_de_destino_deja_el_urs_sin_frs(srv_destino):
+    s = srv_destino
+    pid, tid = hasta_listo(s)
+    fila = next(f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "sin_funcion")
+    assert decidir(s, pid, tid, [fila["id"]], "descartar").status_code == 200
+    cob = propuesta(s, pid, tid)["cobertura"]
+    assert [u["id"] for u in cob["urs_sin_frs"]] == ["URS-003"] and cob["total_con_destino"] == 0

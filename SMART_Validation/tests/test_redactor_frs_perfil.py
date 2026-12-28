@@ -123,7 +123,7 @@ def test_versiones_del_perfil_son_las_del_modulo():
 
 def test_los_mensajes_propios_y_sin_campos_a_confirmar():
     assert set(pf.PERFIL.mensajes) == {"frs_existente", "frs_ambiguo"}
-    assert pf.PERFIL.campos_item == () and pf.PERFIL.campos_documento(PAQUETE) == () and pf.PERFIL.modos == ("nuevo",)
+    assert [c.nombre for c in pf.PERFIL.campos_item] == ["destino"] and pf.PERFIL.campos_documento(PAQUETE) == () and pf.PERFIL.modos == ("nuevo",)
     assert pf.PERFIL.frenan_al_guardar == ("URS",) and pf.PERFIL.documentos_arriba == ("URS", "HLRA")
 
 

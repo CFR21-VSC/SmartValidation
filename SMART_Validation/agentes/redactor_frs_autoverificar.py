@@ -17,8 +17,8 @@ CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion"))
 # `cita` es texto copiado de la fuente (cita_no_literal lo verifica contra ella) y `hecho` es el dato en disputa en pocas palabras: ninguno de los
 # dos llega a un item ni al documento, solo sirven para aceptar o descartar la contradiccion (el hecho debe figurar en todas las citas literales);
 # lo que si se publica de la contradiccion, su `texto`, ya pasa por el control de terminos como el de cualquier item.
-CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho"))
-CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
+CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho", "urs", "destino"))
+CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "sin_funcion", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
                                       "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
 
@@ -153,6 +153,16 @@ def _en_alcance(ctx) -> set:
     return {i for i, d in urs_guardado(ctx).items() if d["en_alcance"]}
 
 
+T_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
+
+
+def _con_destino(ctx) -> set:
+    """Los URS que el documento declara fuera del FRS (la tabla de destinos)."""
+    g = generico()
+    return {g._texto_celda(f[0]).upper() for s, _c in _tablas(ctx, titulo=T_SIN_FUNCION) for f in s.get("filas") or []
+            if isinstance(f, list) and f}
+
+
 # ── 6. calculos ──────────────────────────────────────────────────────────────
 
 def calculos(ctx):
@@ -185,6 +195,9 @@ def calculos(ctx):
                 for u in _RE_URS.findall(g._texto_celda(f[2]).upper()):
                     if u not in alcance:
                         out.append(("urs_fuera_de_alcance", u))
+    for u in sorted(_con_destino(ctx)):
+        if u in urs and u not in alcance:
+            out.append(("urs_fuera_de_alcance", u))
     d = ctx["doc"].get("document") or {}
     esperado = f"{(urs_doc(ctx).get('document') or {}).get('code', '')} v{(urs_doc(ctx).get('document') or {}).get('version', '')}".strip()
     if (d.get("extras") or {}).get("Documento base (URS)") != esperado:
@@ -216,7 +229,8 @@ def completitud(ctx):
     out, g = [], generico()
     alcance = _en_alcance(ctx)
     citados = _citados_en_origen(ctx)
-    sin = sorted(alcance - citados)
+    destinos = _con_destino(ctx)
+    sin = sorted(alcance - citados - destinos)
     declarados = set()
     for s, cont in _tablas(ctx, titulo=T_CRIT):
         for f in s.get("filas") or []:
@@ -235,6 +249,11 @@ def completitud(ctx):
     out += [("urs_obligatorio_sin_frs", u) for u in graves[:MAX_OBLIGATORIOS_LISTADOS]]
     if len(graves) > MAX_OBLIGATORIOS_LISTADOS:
         out.append(("urs_obligatorio_sin_frs_resto", "0"))
+    for u in sorted(destinos & citados):
+        out.append(("destino_y_frs_a_la_vez", u))
+    for u in sorted(destinos & alcance):
+        if urs[u]["crit"] == "CRITICO":          # cerrarlo sin funcion del sistema lo decide la persona a conciencia
+            out.append(("critico_sin_funcion", u))
     for u in sorted(declarados & citados):
         out.append(("cobertura_declarada_falsa", u))
     ids_fila = {i for i, _u, _f, _c in _filas_frs(ctx)}
@@ -276,7 +295,7 @@ AFIRMACIONES = (
     Afirmacion("urs_fuera_de_alcance_total", r"^(\d+) requisito\(s\) de usuario fuera del alcance del URS de referencia",
                lambda ctx, s: (sum(1 for d in urs_guardado(ctx).values() if not d["en_alcance"]),)),
     Afirmacion("pendientes_total", r"^Pendiente: (\d+) URS en alcance sin FRS",
-               lambda ctx, s: (len(_en_alcance(ctx) - _citados_en_origen(ctx)),)),
+               lambda ctx, s: (len(_en_alcance(ctx) - _citados_en_origen(ctx) - _con_destino(ctx)),)),
     Afirmacion("interfaces_total", r"^Interfaces con otros sistemas: (\d+) requerimiento\(s\) de interfaz\.$", lambda ctx, s: (_n_frs(ctx)[1],)),
 )
 
