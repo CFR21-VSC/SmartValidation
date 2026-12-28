@@ -9,6 +9,7 @@ desempeño y de errores se omiten si no hay ninguna fila. Los errores llevan un 
 import copy
 import re
 
+from . import nombres_documentos
 from . import numeracion_secciones, redactor_afirmaciones as af, redactor_frs_modelo as mod, redactor_frs_urs as fu_urs
 from .redactor_urs_documento import (AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS, _criticidad_de_celda, _lista_texto, _norm,
                                      _RE_PREFIJO_GRUPO, _txt)
@@ -305,7 +306,7 @@ def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = ()) -> list:
         filas.append(("Las interfaces externas (FRS-IF-XXX) tienen protocolo y frecuencia definidos", f"Sección {_IF}"))
     if gamp4:
         filas.append(("El proveedor confirma la capacidad del producto para implementar todos los FRS", "Acta de revisión técnica con el proveedor"))
-    filas.append(("FRS aprobado antes de iniciar la generación del Design Specification (DS)", "Firmas finales"))
+    filas.append((f"FRS aprobado antes de iniciar la generación de la {nombres_documentos.es('DS')} (DS)", "Firmas finales"))
     return [[str(n), c, v] for n, (c, v) in enumerate(filas, 1)]
 
 
@@ -408,7 +409,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         ["QA / Revisor Regulatorio", "Validar que los FRS de cumplimiento cubran los requisitos regulatorios aplicables."]]
     if gamp4:
         responsabilidades.append(["Proveedor (Vendor)", "Confirmar la capacidad del producto para implementar cada FRS."])
-    definiciones = [["FRS (Functional Requirement Specification)", "Requerimiento técnico verificable que describe una función específica del sistema."],
+    definiciones = [[f"FRS ({nombres_documentos.es('FRS')})", "Requerimiento técnico verificable que describe una función específica del sistema."],
                     ["URS-FRS Trazabilidad", "Vínculo bidireccional entre cada URS y los FRS que lo implementan."],
                     ["Configuración GxP", "Parámetros configurables del sistema que afectan funciones relevantes para GxP."]]
     if gamp4:
@@ -461,7 +462,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"])))
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("hlra") or {}).get("existe"):
-        referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
+        referencias.append(["HLRA del paquete de validación", nombres_documentos.es("HLRA")])
     referencias += [[d["codigo"] + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
                     for d in _documentos_citados(list(items) + list(puntos), paquete)]
     referencias += [["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"],

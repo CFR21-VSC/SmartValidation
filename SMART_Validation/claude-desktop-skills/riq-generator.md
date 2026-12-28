@@ -26,7 +26,7 @@ Generador del documento **RIQ (Reporte de Calificación IQ — Liberación de Et
 
 ## Diferencia clave Informe (IIQ) vs Reporte (RIQ)
 
-| | IIQ — Informe | RIQ — Reporte de Liberación |
+| | IIQ — Informe | RIQ — Reporte de Decisión |
 |---|---|---|
 | Longitud | 40-60 páginas (detalle técnico) | 5-10 páginas (ejecutivo) |
 | Audiencia | Validador, Process Owner | Sponsor / Director / Gerente QA |

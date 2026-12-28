@@ -49,37 +49,14 @@
     ];
     const AEX_TYPES = ['AEX'];
 
-    const PHASE_LABELS = {
-        // Va primero en PHASE_ORDER -- conformidad legal de firma electrónica antes de
-        // entrar al ciclo documental (pedido del usuario 2026-09-20). Insertado por
-        // get_book_package (book.py) solo cuando hay al menos una firma real en el
-        // proyecto -- ver wrap_signature_book_as_document.
-        'LIBRO_FIRMAS': 'Libro de Firmas',
-        'HLRA': 'Análisis de Riesgo de Alto Nivel',
-        'VP': 'Plan de Validación',
-        'URS': 'User Requirements Specification',
-        'FRS': 'Functional Requirements Specification',
-        'DS': 'Design Specification',
-        'RA': 'Risk Assessment Funcional',
-        'IRA': 'Infrastructure Risk Assessment',
-        'RRM': 'Risk Reduction Matrix',
-        'MTR': 'Matriz de Trazabilidad',
-        'PIQ': 'Protocolo de Calificación de Instalación',
-        'IIQ': 'Informe de Calificación de Instalación',
-        'RIQ': 'Reporte de Liberación IQ',
-        'POQ': 'Protocolo de Calificación Operacional',
-        'IOQ': 'Informe de Calificación Operacional',
-        'NCR': 'Reporte de No Conformidades y CAPA',
-        'ROQ': 'Reporte de Liberación OQ',
-        'PPQ': 'Protocolo de Calificación de Desempeño',
-        'IPQ': 'Informe de Calificación de Desempeño',
-        'RPQ': 'Reporte de Liberación PQ',
-        'AEX': 'Anexo de Ejecución (Evidencias)',
-        'EVRA': 'Evaluación de Riesgo de Planilla de Cálculo',
-        'EVPROT': 'Protocolo de Validación de Planilla de Cálculo',
-        'EVIR': 'Informe de Validación de Planilla de Cálculo',
-        'VSR': 'Reporte Maestro de Validación'
-    };
+    // Nombres de la lista unica (core/nombres-documentos.js, que se carga antes).
+    const NOMBRES = global.SV_NOMBRES_DOCUMENTOS;
+    if (!NOMBRES) throw new Error('[book-builder] nombres-documentos.js no esta cargado (debe ir antes de book-builder.js)');
+    const nombreDe = (sigla) => NOMBRES[sigla].es;
+    const PHASE_LABELS = Object.fromEntries(Object.keys(NOMBRES).map((sigla) => [sigla, nombreDe(sigla)]));
+    // Va primero en PHASE_ORDER: conformidad legal de firma electrónica antes de entrar al ciclo documental (no es un documento
+    // con sigla; lo agrega la Suite de Firmas o el gestor solo cuando corresponde).
+    PHASE_LABELS.LIBRO_FIRMAS = 'Libro de Firmas';
 
     // ====================================================================
     // HELPERS — extracción de info de cada doc
@@ -654,33 +631,33 @@
         });
 
         const terminos = [
-            ['AEX', 'Anexo de Ejecución — evidencias capturadas durante la ejecución de un protocolo (capturas, fecha y hora, resultado de cada caso).'],
+            ['AEX', nombreDe('AEX') + ' — evidencias capturadas durante la ejecución de un protocolo (capturas, fecha y hora, resultado de cada caso).'],
             ['CAPA', 'Corrective and Preventive Action — acción correctiva (resuelve el problema observado) y preventiva (evita que se repita).'],
             ['Categoría GAMP', 'Clasificación del software según GAMP 5 (Cat. 1 infraestructura, 3 estándar configurable, 4 configurable, 5 custom). Define el rigor de validación aplicable.'],
             ['CSA', 'Computer Software Assurance — enfoque FDA 2022 que sustituye CSV. Aplica rigor de validación proporcional al riesgo del software.'],
-            ['DS', 'Design Specification — documento técnico que describe cómo se diseña el sistema para cumplir la FRS.'],
+            ['DS', nombreDe('DS') + ' — documento técnico que describe cómo se diseña el sistema para cumplir la FRS.'],
             ['EVRA / EVPROT / EVIR', 'Validación de planillas de cálculo: Evaluación de Riesgo, Protocolo de Validación e Informe de Validación de la planilla.'],
-            ['FRS', 'Functional Requirements Specification — documento que detalla las funciones específicas que el sistema debe ejecutar para cumplir la URS.'],
+            ['FRS', nombreDe('FRS') + ' — documento que detalla las funciones específicas que el sistema debe ejecutar para cumplir la URS.'],
             ['GAMP 5', 'Good Automated Manufacturing Practice (Second Edition 2022). Marco de referencia para validación de sistemas computarizados GxP.'],
             ['GxP', 'Conjunto de "Buenas Prácticas" regulatorias (GMP, GLP, GCP, etc.) aplicables al sector farmacéutico.'],
-            ['HLRA', 'High Level Risk Assessment — análisis de riesgo inicial que define el alcance y rigor del ciclo de validación.'],
-            ['IIQ', 'Informe de Calificación de Instalación — reporte de ejecución del PIQ.'],
-            ['IOQ', 'Informe de Calificación Operacional — reporte de ejecución del POQ.'],
-            ['IPQ', 'Informe de Calificación de Desempeño — reporte de ejecución del PPQ.'],
-            ['IRA', 'Infrastructure Risk Assessment — análisis de riesgo de la infraestructura sobre la que corre el sistema.'],
-            ['MTR', 'Matriz de Trazabilidad — vínculos URS ↔ RA ↔ TC ↔ Resultado a lo largo del ciclo.'],
+            ['HLRA', nombreDe('HLRA') + ' — análisis de riesgo inicial que define el alcance y rigor del ciclo de validación.'],
+            ['IIQ', nombreDe('IIQ') + ' — reporte de ejecución del PIQ.'],
+            ['IOQ', nombreDe('IOQ') + ' — reporte de ejecución del POQ.'],
+            ['IPQ', nombreDe('IPQ') + ' — reporte de ejecución del PPQ.'],
+            ['IRA', nombreDe('IRA') + ' — análisis de riesgo de la infraestructura sobre la que corre el sistema.'],
+            ['MTR', nombreDe('MTR') + ' — vínculos URS ↔ RA ↔ TC ↔ Resultado a lo largo del ciclo.'],
             ['NC', 'No Conformidad — desviación identificada durante la ejecución que requiere análisis y CAPA.'],
-            ['NCR', 'Non-Conformance Report — documento que consolida NCs identificadas, análisis de causa raíz y plan CAPA.'],
+            ['NCR', nombreDe('NCR') + ' — documento que consolida NCs identificadas, análisis de causa raíz y plan CAPA.'],
             ['PIQ / POQ / PPQ', 'Protocolos de Calificación de Instalación / Operacional / Desempeño. Definen los TCs a ejecutar en cada fase.'],
             ['PQ', 'Performance Qualification — fase final del ciclo. Verifica que el sistema opera en producción según lo esperado.'],
-            ['RA', 'Risk Assessment funcional — análisis de riesgo de cada función del sistema. Origina los TCs críticos.'],
-            ['RIQ / ROQ / RPQ', 'Reportes de Liberación de cada fase (IQ/OQ/PQ). Documento ejecutivo de cierre que un sponsor firma para autorizar el avance.'],
-            ['RRM', 'Risk Reduction Matrix — matriz de mitigaciones aplicadas a los riesgos identificados en RA.'],
+            ['RA', nombreDe('RA') + ' — análisis de riesgo de cada función del sistema. Origina los TCs críticos.'],
+            ['RIQ / ROQ / RPQ', 'Reportes de Decisión de cada fase (IQ/OQ/PQ). Documento ejecutivo de cierre que un sponsor firma para autorizar el avance.'],
+            ['RRM', nombreDe('RRM') + ' — cumplimiento punto por punto de cada norma que aplica al sistema.'],
             ['TC', 'Test Case — caso de prueba con procedimiento, criterio de aceptación y resultado esperado.'],
-            ['URS', 'User Requirements Specification — documento que describe los requerimientos del usuario al sistema.'],
+            ['URS', nombreDe('URS') + ' — documento que describe los requerimientos del usuario al sistema.'],
             ['Validación', 'Demostración documentada de que el sistema cumple sus requerimientos especificados de forma consistente.'],
-            ['VP', 'Validation Plan — plan que describe el alcance, metodología y entregables del ciclo de validación.'],
-            ['VSR', 'Validation Summary Report — reporte maestro que consolida el ciclo completo en un solo documento.']
+            ['VP', nombreDe('VP') + ' — plan que describe el alcance, metodología y entregables del ciclo de validación.'],
+            ['VSR', nombreDe('VSR') + ' — documento que consolida el ciclo completo en un solo documento.']
         ];
 
         const body = [

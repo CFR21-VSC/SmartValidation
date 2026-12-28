@@ -16,6 +16,7 @@ import re
 import sys
 import threading
 
+from . import nombres_documentos
 from . import numeracion_secciones, redactor_afirmaciones as af, redactor_urs_documento as udoc
 
 RAZONES = ("indice_invalido", "categoria_sin_matriz", "sin_funciones", "tema_desconocido", "norma_no_confirmada",
@@ -57,7 +58,11 @@ class ErrorDocumento(ValueError):
 
 def matriz() -> dict:
     with open(_RUTA_MATRIZ, encoding="utf-8") as f:
-        return json.load(f)
+        m = json.load(f)
+    for d in m["documentos"]:          # el nombre de cada documento sale de la lista unica
+        d["titulo"] = nombres_documentos.es(d["sigla"])
+        d["etiqueta"] = f"{d['sigla']} — {d['titulo']}"
+    return m
 
 
 def _temas() -> dict:
@@ -212,7 +217,7 @@ def _terminos_propios(funciones: list, ids: dict, paquete: dict) -> list:
 def _sec_definiciones(gamp: str, cat: dict, propios: list = ()) -> dict:
     return {"tipo": "tabla", "titulo": "DEFINICIONES", "columnas": ["Término", "Definición"], "widths": [110, 345], "filas": [
         ["GAMP 5", "Good Automated Manufacturing Practice — guía de validación de sistemas computarizados basada en riesgo"],
-        ["HLRA", "High Level Risk Assessment — análisis de criticidad y calificación del sistema"],
+        ["HLRA", f"{nombres_documentos.es('HLRA')} — análisis de criticidad y calificación del sistema"],
         ["IRO", "Índice de Riesgo Operativo — S × P × D con la escala de riesgo única; resultado BAJO, MEDIO o ALTO"],
         [f"GAMP {gamp}", f"{cat['nombre']} — {cat['definicion']}"],
         ["GxP", "Conjunto de regulaciones de buenas prácticas (manufactura, laboratorio, distribución) aplicables al sistema"],

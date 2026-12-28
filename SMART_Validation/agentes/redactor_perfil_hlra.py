@@ -11,6 +11,7 @@ La severidad de cada brecha y la criticidad de cada proceso y de cada funcion la
 """
 from datetime import datetime, timezone
 
+from . import nombres_documentos
 from . import redactor_base_modelo as bm, redactor_hlra_documento as doc, redactor_hlra_fuentes as fh, redactor_hlra_modelo as mod
 from . import redactor_hlra_autoverificar as autov, redactor_urs_documento as udoc, redactor_verif_hlra as vh
 from .redactor_base_perfil import CampoConfirmar, Derivado, ErrorPerfil, Perfil, aplica_por_categoria
@@ -172,7 +173,7 @@ def campos_documento(paquete=None) -> tuple:
     if gamp == "3":          # en 4 y 5 el PPQ (con IPQ y RPQ) es obligatorio sin pregunta: lo fija la matriz
         campos.append(CampoConfirmar("juicio_ppq", "Protocolo, informe y reporte de PQ", "opcion", doc.ESTADOS_JUICIO))
     if gamp == "4":
-        campos.append(CampoConfirmar("juicio_ds", "Especificación de diseño (DS)", "opcion", doc.ESTADOS_JUICIO))
+        campos.append(CampoConfirmar("juicio_ds", f"{nombres_documentos.es('DS')} (DS)", "opcion", doc.ESTADOS_JUICIO))
     return tuple(campos)
 
 

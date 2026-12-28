@@ -128,7 +128,7 @@ async function memoriaLibreGb() {
     // ── PA. Requisitos, redacción y revisión ───────────────────────────────────────────────────────────────────
     await redactar(A1);
     ok((await p.locator('.sv-redactar-doc--activo .sv-redactar-doc__nombre').innerText()) === 'VP', '1. el selector ofrece el VP y abre con él elegido');
-    ok(/Plan de validación/.test(await p.locator('.sv-redactar-doc[data-doc="VP"]').innerText()), '1. el selector lo nombra «Plan de validación»');
+    ok(/Plan de Validación/.test(await p.locator('.sv-redactar-doc[data-doc="VP"]').innerText()), '1. el selector lo nombra «Plan de Validación»');
     const req = await p.locator('.sv-redactor-panel').first().innerText();
     ok(/HLRA guardado del proyecto/.test(req) && /Categoría GAMP decidida, igual a la del HLRA/.test(req) && /El proyecto todavía no tiene VP/.test(req)
       && (await p.locator('.sv-redactor-req-previo--falta').count()) === 0, '1. «Requisitos previos» muestra HLRA, categoría y que no hay VP, sin faltantes');

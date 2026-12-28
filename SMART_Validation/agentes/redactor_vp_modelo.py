@@ -11,6 +11,7 @@ import re
 from types import SimpleNamespace
 
 from . import config, lector_descripcion as ld, redactor_base_modelo as bm, redactor_hlra_modelo as hm, redactor_urs_modelo as um, versiones
+from . import nombres_documentos
 from . import redactor_afirmaciones as af, redactor_vp_fuentes as fv
 
 AGENTE, TIPO = "redactor_vp", "VP"
@@ -36,7 +37,10 @@ _RUTA_CATALOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redac
 
 def catalogo() -> dict:
     with open(_RUTA_CATALOGO, encoding="utf-8") as f:
-        return json.load(f)
+        cat = json.load(f)
+    # «{SIGLA}» al principio de una definicion es el nombre del documento en la lista unica
+    cat["definiciones"] = [[t, d.replace("{%s}" % t, nombres_documentos.es(t)) if "{" in d else d] for t, d in cat["definiciones"]]
+    return cat
 
 
 def texto_sistema() -> str:

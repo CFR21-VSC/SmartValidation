@@ -82,7 +82,7 @@ async function crearProyecto(base, nombre, sistema) {
     ok((await texto('RA-001')).includes('En revisión'), '(estado) RA-001 En revisión');
     ok((await texto('FRS-001')).includes('Borrador'), '(estado) FRS-001 Borrador (Firmas no lo recibió)');
     ok((await texto('URS-001')).includes('Sin dato de Omega') && (await texto('URS-002')).includes('Sin dato de Omega'), '(estado) dos URS: Sin dato de Omega (Firmas identifica por tipo)');
-    ok((await texto('URS-001')).includes('Especificación de requisitos de usuario') && (await texto('URS-001')).includes('Requisitos de usuario principales'), '(tipo y título) sigla, nombre legible y título');
+    ok((await texto('URS-001')).includes('Especificación de Requerimientos de Usuario') && (await texto('URS-001')).includes('Requisitos de usuario principales'), '(tipo y título) sigla, nombre legible y título');
     ok(/\b5\b/.test(await texto('URS-001')) && /\b4\b/.test(await texto('VP-001')), '(versión) muestra la rev: URS-001 = 5, VP-001 = 4');
     ok((await texto('VP-001')).includes('lucia') && /\d\d\/\d\d\/\d{4} \d\d:\d\d/.test(await texto('VP-001')), '(última modificación) fecha y quién');
     ok(await p.locator('table.sv-tabla tbody button').count() === 7, '(abrir) un botón "Abrir" por fila');

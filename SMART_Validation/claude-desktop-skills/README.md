@@ -65,7 +65,7 @@ Este modo usa un proyecto de Claude Desktop con Knowledge estático (skills) + J
 | [`frs-generator.md`](./frs-generator.md) | ✅ Listo | FRS — Functional Requirements Specification |
 | [`ds-generator.md`](./ds-generator.md) | ✅ Listo | DS — Design Specification |
 | [`ra-generator.md`](./ra-generator.md) | ✅ Listo | RA — Risk Analysis (operativo, FMEA) |
-| [`ira-generator.md`](./ira-generator.md) | ✅ Listo | IRA — Infrastructure Risk Analysis (componentes) |
+| [`ira-generator.md`](./ira-generator.md) | ✅ Listo | IRA — Infrastructure Risk Assessment (componentes) |
 | [`rrm-generator.md`](./rrm-generator.md) | ✅ Listo | RRM — Regulatory Requirements Matrix (mapeo normativo) |
 | [`mtr-generator.md`](./mtr-generator.md) | ✅ Listo | MTR — Requirements Traceability Matrix (con validación interna automática) |
 | [`piq-generator.md`](./piq-generator.md) | ✅ Listo | PIQ — Protocolo IQ (enfoque CSA, criterios consolidados) |

@@ -183,7 +183,7 @@ async function elegirYAceptar(art) {
         if ((await filas.nth(k).locator('.sv-pildora:has-text("Aceptado")').count()) === 0) await elegirYAceptar(filas.nth(k));
       }
     }
-    await p.locator('select[aria-label="Especificación de diseño (DS)"]').selectOption('Opcional');
+    await p.locator('select[aria-label="Especificación de Diseño (DS)"]').selectOption('Opcional');
     for (const sel of await p.locator('.sv-redactar-doc-panel select').all()) if ((await sel.inputValue()) === '') await sel.selectOption({ index: 1 });
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar HLRA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 20000 });

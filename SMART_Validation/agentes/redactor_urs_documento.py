@@ -15,6 +15,7 @@ import sys
 import threading
 import unicodedata
 
+from . import nombres_documentos
 from . import mapeador_refs as refs_mapa, numeracion_secciones, redactor_afirmaciones as af
 
 CRITICIDAD_COLOR = {"CRITICO": "#C0392B", "ALTO": "#E67E22", "MEDIO": "#717D8A"}
@@ -578,7 +579,7 @@ def _secciones_nuevas(requisitos: list, paquete: dict, ids: dict, meta: dict, no
 
     referencias = [[f"{d['codigo']}" + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
                    for d in paquete["documentos"]]
-    referencias += [["HLRA del paquete de validación", "High Level Risk Assessment"]]
+    referencias += [["HLRA del paquete de validación", nombres_documentos.es("HLRA")]]
     if paquete.get("vp") is not None:
         referencias.append(["VP del paquete de validación", "Plan de Validación"])
     referencias += [["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"], ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],

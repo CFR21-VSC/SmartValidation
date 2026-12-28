@@ -1,33 +1,10 @@
 // Datos de la pantalla Documentos y del Resumen: nombres de tipo, estado legible y agrupaciones.
 // Modulo puro: sin DOM y sin importaciones del navegador.
 import { ORDEN_CICLO, compararTipos } from './orden-documentos.js';
+import '../js/validation-suite/core/nombres-documentos.js';
 
-export const NOMBRES_TIPO = {
-  HLRA: 'Evaluación de riesgo de alto nivel',
-  VP: 'Plan de validación',
-  URS: 'Especificación de requisitos de usuario',
-  FRS: 'Especificación de requisitos funcionales',
-  DS: 'Especificación de diseño',
-  RA: 'Análisis de riesgos',
-  IRA: 'Análisis de riesgos de infraestructura',
-  RRM: 'Matriz de requerimientos regulatorios',
-  MTR: 'Matriz maestra de trazabilidad',
-  PIQ: 'Protocolo de calificación de instalación',
-  IIQ: 'Informe de calificación de instalación',
-  RIQ: 'Reporte de decisión IQ',
-  POQ: 'Protocolo de calificación operacional',
-  IOQ: 'Informe de calificación operacional',
-  NCR: 'Reporte de no conformidades',
-  ROQ: 'Reporte de decisión OQ',
-  PPQ: 'Protocolo de calificación de desempeño',
-  IPQ: 'Informe de calificación de desempeño',
-  RPQ: 'Reporte de decisión PQ',
-  VSR: 'Informe de resumen de validación',
-  AEX: 'Anexo de evidencias de ejecución',
-  EVRA: 'Evaluación de riesgo de planilla',
-  EVPROT: 'Protocolo de validación de planilla',
-  EVIR: 'Informe de validación de planilla'
-};
+// Los nombres salen de la lista unica (nombres-documentos.json y su copia para el navegador).
+export const NOMBRES_TIPO = Object.fromEntries(Object.entries(globalThis.SV_NOMBRES_DOCUMENTOS).map(([sigla, n]) => [sigla, n.es]));
 
 export function nombreTipo(tipo) {
   return NOMBRES_TIPO[String(tipo == null ? '' : tipo).toUpperCase()] || '';

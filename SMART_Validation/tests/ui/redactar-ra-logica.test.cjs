@@ -9,8 +9,11 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_redra_'));
-  fs.writeFileSync(path.join(tmp, 'redactar-logica.mjs'), fs.readFileSync(path.join(UI, 'redactar-logica.js'), 'utf8'));
-  const L = await import(pathToFileURL(path.join(tmp, 'redactar-logica.mjs')).href);
+  const NOMBRES = path.join('js', 'validation-suite', 'core', 'nombres-documentos.js');     // la lista que importa el módulo
+  for (const d of ['ui', path.dirname(NOMBRES)]) fs.mkdirSync(path.join(tmp, d), { recursive: true });
+  fs.copyFileSync(path.join(UI, '..', NOMBRES), path.join(tmp, NOMBRES));
+  fs.writeFileSync(path.join(tmp, 'ui', 'redactar-logica.mjs'), fs.readFileSync(path.join(UI, 'redactar-logica.js'), 'utf8'));
+  const L = await import(pathToFileURL(path.join(tmp, 'ui', 'redactar-logica.mjs')).href);
   fs.rmSync(tmp, { recursive: true, force: true });
   let fallos = 0;
   const caso = (n, fn) => { try { fn(); console.log('OK   ' + n); } catch (e) { console.log('FALLA ' + n + ': ' + e.message); fallos++; } };

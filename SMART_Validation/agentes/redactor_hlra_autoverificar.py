@@ -1,8 +1,6 @@
 """Autoverificacion del HLRA: lo que este tipo declara a la base comun (redactor_base_autoverificar). Recalcula el indice y el nivel con
 `riesgo.clasificar_riesgo` desde los factores escritos en el documento, y compara los estados de los 20 documentos con la matriz por
 categoria y con lo que la persona confirmo."""
-import json
-import os
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, riesgo
@@ -16,14 +14,13 @@ CAMPOS_TEXTO_ACTOR = CAMPOS_TEXTO - {"control"}      # el control de una brecha 
 CAMPOS_NO_TEXTO = frozenset(("criticidad", "criticidad_propuesta", "verif_oq", "severidad", "tema", "contradiccion", "factor", "nivel", "referencia"))
 CLAVES_DE_ESTRUCTURA = frozenset(("alcance_incluido", "alcance_excluido", "procesos", "funciones", "brechas", "contexto", "indice", "estrategia",
                                   "conclusion", "texto", "origenes", "proceso", "funcion", "descripcion", "S", "P", "D", "valor", "justificacion", "tipo", "ref"))
-_MATRIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_hlra_matriz.json")
 _ROTULO = {"CRITICO": "Crítica", "ALTO": "Alta", "MEDIO": "Media"}
 _RE_IRO = re.compile(r"(\d+) × (\d+) × (\d+) = (\d+)")
 
 
 def _matriz():
-    with open(_MATRIZ, encoding="utf-8") as f:
-        return json.load(f)
+    from . import redactor_hlra_documento as hd
+    return hd.matriz()          # con la etiqueta de cada documento tomada de la lista unica
 
 
 def _secs(ctx, tipo=None, titulo=None):

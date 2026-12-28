@@ -199,7 +199,7 @@ Resumen de los hallazgos del HLRA que guían este VP. **Datos extraídos del HLR
     ["6", "PIQ-<CODE>", "Protocolo de Calificación de Instalación", "<responsable>"],
     ["7", "POQ-<CODE>", "Protocolo de Calificación Operacional", "<responsable>"],
     ["8", "RRM-<CODE>", "Regulatory Requirements Matrix", "<responsable>"],
-    ["9", "MTR-<CODE>", "Master Traceability Report", "<responsable>"],
+    ["9", "MTR-<CODE>", "Matriz de Trazabilidad", "<responsable>"],
     ["10", "RIQ-<CODE>", "Reporte de Decisión IQ", "<responsable>"],
     ["11", "ROQ-<CODE>", "Reporte de Decisión OQ", "<responsable>"],
     ["12", "NCR-<CODE>", "Non-Conformance Reports", "<responsable>"],

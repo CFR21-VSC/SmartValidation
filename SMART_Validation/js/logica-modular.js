@@ -3679,17 +3679,8 @@ const TOMOS_CONFIG = [
       docs: ['AEX','EVRA','EVPROT','EVIR'] },
 ];
 
-const DOC_LABELS = {
-    HLRA:'High Level Risk Assessment', VP:'Plan de Validación',
-    URS:'User Requirements Spec.', FRS:'Functional Requirements Spec.',
-    DS:'Design Specification', RA:'Risk Analysis (FMEA)',
-    IRA:'Impact & Risk Analysis', RRM:'Risk Reduction Measures',
-    MTR:'Master Test Report', PIQ:'Protocolo IQ', IIQ:'Informe IQ',
-    RIQ:'Reporte / Decisión IQ', POQ:'Protocolo OQ', IOQ:'Informe OQ',
-    ROQ:'Reporte / Decisión OQ', PPQ:'Protocolo PQ', IPQ:'Informe PQ',
-    RPQ:'Reporte / Decisión PQ', NCR:'Non-Conformance Report',
-    VSR:'Validation Summary Report',
-};
+// Los nombres salen de la lista unica (js/validation-suite/core/nombres-documentos.js, que se carga antes que este archivo).
+const DOC_LABELS = Object.fromEntries(Object.entries((typeof window !== 'undefined' && window.SV_NOMBRES_DOCUMENTOS) || {}).map(([sigla, n]) => [sigla, n.es]));
 
 const DOSSIER_STATUS_CFG = {
     pendiente:   { label:'Pendiente',   bg:'var(--sv-fondo)', border:'var(--sv-linea)', color:'var(--sv-texto-suave)', dot:'○' },

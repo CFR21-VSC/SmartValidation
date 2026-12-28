@@ -230,7 +230,7 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     }
     ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: con todo decidido, sigue bloqueado por las confirmaciones del documento');
     const m1 = await p.locator('.sv-redactor-motivos').innerText();
-    ok(!/sin decidir/.test(m1) && /falta confirmar «Severidad \(S\)»/.test(m1) && /Especificación de diseño/.test(m1), 'HLRA: ahora los pendientes son solo los del documento');
+    ok(!/sin decidir/.test(m1) && /falta confirmar «Severidad \(S\)»/.test(m1) && /Especificación de Diseño/.test(m1), 'HLRA: ahora los pendientes son solo los del documento');
     // editar la conclusión: corto se rechaza en pantalla
     const filaConc = grupo('Conclusión').first().locator('.sv-redactor-req').first();
     await filaConc.locator('button:has-text("Editar")').click();
@@ -250,9 +250,9 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => !/falta confirmar «Severidad \(S\)»/.test((document.querySelector('.sv-redactor-motivos') || { textContent: '' }).textContent), null, { timeout: 15000 });
     const m2 = await p.locator('.sv-redactor-motivos').innerText();
-    ok(!/Protocolo, informe y reporte de PQ/.test(m2) && /Especificación de diseño/.test(m2), 'HLRA: confirmar lo sugerido deja pendiente solo el juicio de DS (el PPQ ya es Obligatorio por defecto en GAMP 4), que no trae sugerencia');
+    ok(!/Protocolo, informe y reporte de PQ/.test(m2) && /Especificación de Diseño/.test(m2), 'HLRA: confirmar lo sugerido deja pendiente solo el juicio de DS (el PPQ ya es Obligatorio por defecto en GAMP 4), que no trae sugerencia');
     ok(await p.locator('button:has-text("Guardar HLRA")').isDisabled(), 'HLRA: sigue bloqueado hasta que se elija el juicio');
-    await p.locator('select[aria-label="Especificación de diseño (DS)"]').selectOption('Opcional');
+    await p.locator('select[aria-label="Especificación de Diseño (DS)"]').selectOption('Opcional');
     await p.click('button:has-text("Confirmar los datos del documento")');
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar HLRA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     ok(await p.locator('button:has-text("Guardar HLRA")').isEnabled(), 'HLRA: con todo confirmado, Guardar HLRA se habilita');

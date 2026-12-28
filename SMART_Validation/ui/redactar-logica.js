@@ -2,6 +2,7 @@
 // de uno a otro (requisitos previos, campos a confirmar, textos) sale de lo que manda el servidor y de la tabla DOCUMENTOS de acá abajo.
 // Los textos son fijos: un código del servidor que no esté en las listas cerradas nunca se muestra crudo (puede traer texto de las
 // fuentes); se usa el mensaje genérico.
+import '../js/validation-suite/core/nombres-documentos.js';
 
 export const PASOS = ['requisitos', 'estimar', 'avance', 'revision', 'guardar'];
 export const ROTULO_PASO = { requisitos: 'Requisitos previos', estimar: 'Estimar y confirmar', avance: 'Avance', revision: 'Revisar la propuesta', guardar: 'Guardar' };
@@ -214,11 +215,7 @@ export function resumenTanda(p) {
 }
 
 export const ROTULO_DOC = { URS: 'URS', FRS: 'FRS', DS: 'DS', RA: 'RA', HLRA: 'HLRA', IRA: 'IRA', VP: 'VP' };
-export const NOMBRE_DOC = {
-  URS: 'Especificación de requerimientos de usuario', FRS: 'Especificación de requerimientos funcionales', DS: 'Especificación de diseño',
-  RA: 'Análisis de riesgos', HLRA: 'Análisis de riesgos de alto nivel', IRA: 'Análisis de riesgos de infraestructura',
-  VP: 'Plan de validación'
-};
+export const NOMBRE_DOC = Object.fromEntries(Object.keys(ROTULO_DOC).map((t) => [t, globalThis.SV_NOMBRES_DOCUMENTOS[t].es]));
 const COLOR = { URS: 'requi', FRS: 'requi', DS: 'requi', RA: 'riski', HLRA: 'riski', IRA: 'riski', VP: 'riski' };   // quién lo redacta (para el dibujo)
 export const personajeDe = (tipo) => (Object.hasOwn(COLOR, tipo) ? COLOR[tipo] : null);
 

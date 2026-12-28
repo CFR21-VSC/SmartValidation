@@ -6,18 +6,18 @@
     ["IQ — Installation Qualification", "Calificación de instalación: verifica que el sistema esté instalado o provisto como se especificó."],
     ["OQ — Operational Qualification", "Calificación operacional: verifica que las funciones del sistema operen como se especificó."],
     ["PQ — Performance Qualification", "Calificación de desempeño: verifica el comportamiento del sistema en las condiciones de uso del proceso."],
-    ["URS", "User Requirements Specification: requerimientos de usuario del sistema."],
+    ["URS", "{URS}: requerimientos de usuario del sistema."],
     ["TC — Test Case", "Caso de prueba con pasos, criterio de aceptación y evidencia."],
     ["GAMP 5", "Good Automated Manufacturing Practice: guía de validación de sistemas computarizados basada en riesgo."],
     ["NC — No Conformidad", "Incumplimiento de un criterio de aceptación detectado durante la ejecución."],
     ["CAPA", "Corrective and Preventive Action: acciones correctivas y preventivas."],
     ["Desviación", "Incumplimiento de un procedimiento aprobado."],
-    ["RRM", "Regulatory Requirements Matrix: matriz de requerimientos regulatorios, con el cumplimiento punto por punto de cada norma."],
+    ["RRM", "{RRM}: documenta el cumplimiento punto por punto de cada norma."],
     ["IRO", "Índice de Riesgo Operativo: calculado en el HLRA con la escala de riesgo única (S × P × D)."],
-    ["IRA", "Infrastructure Risk Assessment: análisis de riesgo de los componentes de infraestructura."],
-    ["NCR", "Non-Conformance Report: gestión de las no conformidades detectadas en la ejecución."],
+    ["IRA", "{IRA}: evalúa los componentes de infraestructura."],
+    ["NCR", "{NCR}: gestión de las no conformidades detectadas en la ejecución."],
     ["RIQ/ROQ", "Reporte de Decisión IQ/OQ: dictamen de cierre de cada fase de calificación."],
-    ["VSR", "Validation Summary Report: informe final de dictamen y cierre del ciclo de validación."]
+    ["VSR", "{VSR}: informe final de dictamen y cierre del ciclo de validación."]
   ],
   "responsabilidades": [
     {"rol": "Project Manager / Validador", "texto": "Conducir el proyecto de validación, redactar los documentos del paquete y dar seguimiento al cronograma."},

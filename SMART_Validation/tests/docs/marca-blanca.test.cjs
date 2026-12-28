@@ -48,7 +48,7 @@ async function correr(raiz, nombre) {
     const P = h.page || h.P;
     if (raiz === 'firmas') {
       const dir = path.join(M.SV, 'suite-revision-firmas', 'static', 'js', 'validation-suite');
-      for (const f of ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js']) await P.addScriptTag({ path: path.join(dir, f) });
+      for (const f of ['core/tema-documentos.js', 'core/nombres-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js']) await P.addScriptTag({ path: path.join(dir, f) });
     }
     await P.addScriptTag({ path: path.join(M.SV, raiz === 'firmas' ? 'suite-revision-firmas/static/js/validation-suite' : 'js/validation-suite', 'templates', 'libro-firmas.js') });
     const docs = L.documentosDeMuestra(['URS', 'VP', 'RA', 'PIQ', 'NCR'], ['URS']);

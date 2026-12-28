@@ -10,6 +10,7 @@ llevan un codigo cerrado y nunca repiten texto de los riesgos.
 import copy
 import re
 
+from . import nombres_documentos
 from . import redactor_base_autoverificar as ab, redactor_frs_documento as fdoc, redactor_frs_urs as fu_urs, redactor_ra_calculo as ca
 from . import numeracion_secciones, redactor_ra_modelo as rm, redactor_ra_tandas as tr
 from .redactor_urs_documento import _lista_texto
@@ -315,7 +316,7 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
     if (paquete.get("frs") or {}).get("existe"):
         referencias.append(["FRS del paquete de validación", "Especificación de Requerimientos Funcionales"])
     if (paquete.get("hlra") or {}).get("existe"):
-        referencias.append(["HLRA del paquete de validación", "High Level Risk Assessment"])
+        referencias.append(["HLRA del paquete de validación", nombres_documentos.es("HLRA")])
     referencias += [[d["codigo"] + (f" v{d['version']}" if d.get("version") else ""), d.get("titulo") or "Documento fuente del sistema"]
                     for d in _documentos_citados(riesgos, paquete)]
     referencias += [["ICH Q9(R1)", "Quality Risk Management"], ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],

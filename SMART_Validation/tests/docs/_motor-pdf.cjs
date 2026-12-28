@@ -8,7 +8,7 @@ const { chromium } = require('../_playwright.cjs');
 const SV = path.resolve(__dirname, '..', '..');
 const SCRIPTS = [
   'lib/pdfmake.min.js', 'lib/vfs_fonts.js',
-  'js/validation-suite/core/tema-documentos.js', 'js/validation-suite/core/template-base.js', 'js/validation-suite/core/shared-renderers.js',
+  'js/validation-suite/core/tema-documentos.js', 'js/validation-suite/core/nombres-documentos.js', 'js/validation-suite/core/template-base.js', 'js/validation-suite/core/shared-renderers.js',
   'js/validation-suite/core/document-renderer.js',
   'js/validation-suite/templates/hlra.js', 'js/validation-suite/templates/vp.js', 'js/validation-suite/templates/urs.js',
   'js/validation-suite/templates/frs.js', 'js/validation-suite/templates/ds.js', 'js/validation-suite/templates/ra.js',

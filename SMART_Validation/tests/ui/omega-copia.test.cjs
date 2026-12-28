@@ -71,7 +71,7 @@ for (const [r, e] of Object.entries(EXCEPCIONES)) {
   });
 }
 t('las piezas base estan en las dos copias', () => {
-  for (const r of ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js']) {
+  for (const r of ['core/tema-documentos.js', 'core/template-base.js', 'core/shared-renderers.js', 'core/document-renderer.js', 'core/book-builder.js', 'core/nombres-documentos.js', 'core/nombres-documentos.json']) {
     assert.ok(fs.existsSync(path.join(A, r)) && fs.existsSync(path.join(O, r)), r + ': falta en alguna copia');
   }
 });
