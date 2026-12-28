@@ -6,6 +6,7 @@ definiciones, la referencia al HLRA, las severidades, los criterios y las refere
 escribe la persona: lo que falta sale como «Pendiente de definir», nunca inventado.
 """
 import copy
+import re
 
 from . import redactor_afirmaciones as af, redactor_vp_modelo as mod
 
@@ -174,7 +175,8 @@ def _sub_calificacion(paquete, cat: dict, n: int) -> list:
 
 def _sec_nc(cat: dict, n: int) -> list:
     return [{"tipo": "texto", "titulo": "GESTIÓN DE DESVIACIONES Y NO CONFORMIDADES",
-             "bloques": [{"texto": "Todo incumplimiento de un criterio de aceptación se registra como no conformidad y se clasifica."}]},
+             "bloques": [{"texto": "Todo incumplimiento de un criterio de aceptación se registra como no conformidad y se clasifica."},
+                         {"texto": cat["nota_severidades"]}]},
             {"tipo": "subseccion", "titulo": f"{n}.1 Clasificación de severidad"},
             _tabla("", ["Severidad", "Definición", "Acción requerida"], [80, 215, 160],
                    [[_centrada(s, color), d, a] for s, color, d, a in cat["severidades_nc"]]),
@@ -197,6 +199,8 @@ def _sec_criterios(paquete, cat: dict) -> list:
     for criterio, verificacion, condicion in cat["criterios_aceptacion"]:
         if (condicion == "pq" and not hay_pq(paquete)) or (condicion == "brechas" and not paquete["hlra"]["gaps"]):
             continue
+        # «{pq:…}» es el tramo de la lista de documentos que solo va si el proyecto tiene PQ
+        verificacion = re.sub(r"\{pq:([^}]*)\}", r"\1" if hay_pq(paquete) else "", verificacion)
         filas.append([str(len(filas) + 1), criterio, verificacion.replace("{c}", codigo)])
     # el titulo va en una seccion propia delante del cartel: si lo llevara la tabla, el cartel saldria arriba, dentro de la seccion anterior
     return [{"tipo": "texto", "titulo": "CRITERIOS DE ACEPTACIÓN GENERALES", "bloques": []},

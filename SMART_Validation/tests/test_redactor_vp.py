@@ -165,6 +165,18 @@ def test_documento_gamp3_sin_pq_ni_frs():
     assert hallazgos(p, doc, v["items"]) == []
 
 
+@pytest.mark.parametrize("gamp,docs_pq", [("4", True), ("3", False)])
+def test_criterios_sin_porcentajes_y_documentos_segun_pq(gamp, docs_pq):
+    p = paquete(gamp)
+    doc = armar(p, redactado(p)["items"])
+    assert "%" not in texto_de(doc)
+    k = next(i for i, s in enumerate(doc["secciones"]) if s.get("titulo") == "CRITERIOS DE ACEPTACIÓN GENERALES")
+    verificacion = " ".join(f[2] for f in doc["secciones"][k + 2]["filas"])
+    codigo = vd.codigo_paquete(p)
+    assert "{" not in verificacion and f"Informes IIQ/IOQ{'/IPQ' if docs_pq else ''}-{codigo}" in verificacion
+    assert any(x in verificacion for x in ("PPQ", "IPQ", "RPQ")) is docs_pq
+
+
 def test_lo_que_completa_la_persona_entra_en_el_documento():
     p = paquete()
     v = redactado(p)

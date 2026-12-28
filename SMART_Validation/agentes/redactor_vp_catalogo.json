@@ -96,9 +96,10 @@
           ["Carga habitual", "Uso concurrente propio de la operación", "No se observan demoras que afecten el proceso"],
           ["Recuperación", "Continuidad ante una interrupción y restauración", "No se pierden datos GxP"]]
   },
-  "criterio_iq": "100% de casos de prueba con resultado PASA o PASA CON OBSERVACIONES. Cualquier NO PASA detiene la ejecución y abre una NC.",
-  "criterio_oq": "Al menos 95% de casos de prueba con resultado PASA o PASA CON OBSERVACIONES, sin NCs críticas abiertas y con las NCs mayores cerradas con CAPA.",
-  "criterio_pq": "Todos los flujos definidos con resultado PASA o PASA CON OBSERVACIONES, sin NCs críticas abiertas.",
+  "criterio_iq": "La etapa IQ se da por cumplida cuando todos los casos de prueba del protocolo aprobado están ejecutados con su resultado registrado, cada resultado que no cumple su criterio tiene una no conformidad registrada e investigada, y no queda ninguna no conformidad crítica ni mayor abierta. El paso a la etapa siguiente con no conformidades sin cerrar solo se admite como aprobación condicional, con una evaluación documentada de que no impactan en la etapa siguiente (EU GMP Anexo 15, 2.8 y 2.10).",
+  "criterio_oq": "La etapa OQ se da por cumplida cuando todos los casos de prueba del protocolo aprobado están ejecutados con su resultado registrado, cada resultado que no cumple su criterio tiene una no conformidad registrada e investigada, y no queda ninguna no conformidad crítica ni mayor abierta. El paso a la etapa siguiente con no conformidades sin cerrar solo se admite como aprobación condicional, con una evaluación documentada de que no impactan en la etapa siguiente (EU GMP Anexo 15, 2.8 y 2.10). Las pruebas cubren los límites de parámetros, los límites de datos y el manejo de errores, con profundidad según el riesgo (EU GMP Anexo 11, 1 y 4.7).",
+  "criterio_pq": "La etapa PQ se da por cumplida cuando todos los casos de prueba del protocolo aprobado están ejecutados con su resultado registrado, cada resultado que no cumple su criterio tiene una no conformidad registrada e investigada, y no queda ninguna no conformidad crítica ni mayor abierta. El paso a la etapa siguiente con no conformidades sin cerrar solo se admite como aprobación condicional, con una evaluación documentada de que no impactan en la etapa siguiente (EU GMP Anexo 15, 2.8 y 2.10).",
+  "nota_severidades": "La clasificación en cuatro niveles es la convención interna de este plan; las normas piden clasificar por severidad sin fijar la cantidad de niveles.",
   "severidades_nc": [
     ["CRÍTICA", "#C0392B", "Afecta la integridad de los datos GxP, la autenticación o la seguridad del paciente. Bloqueante.", "Detener la ejecución, investigar la causa raíz, CAPA y re-testing antes de liberar."],
     ["MAYOR", "#E67E22", "Afecta una función importante que no es crítica.", "CAPA con plazo definido y re-testing del caso afectado."],
@@ -109,14 +110,15 @@
   "cambios_durante": ["Todo cambio al sistema durante la validación se registra y se evalúa su impacto antes de aplicarlo.", "Un cambio que afecte un caso de prueba ejecutado obliga a repetirlo.", "Un cambio de alcance de este Plan se formaliza con una nueva versión o una adenda."],
   "cambios_despues": [["Cambio menor sin impacto GxP", "Registro y evaluación de impacto"], ["Cambio con impacto en funciones GxP", "Control de cambios, análisis de riesgo y pruebas de regresión"], ["Cambio de versión mayor o de infraestructura", "Control de cambios y evaluación de revalidación"]],
   "criterios_aceptacion": [
-    ["IQ: 100% de casos de prueba con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IIQ-{c} / Reporte RIQ-{c}", ""],
-    ["OQ: al menos 95% de casos de prueba con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IOQ-{c} / Reporte ROQ-{c}", ""],
-    ["PQ: flujos definidos con resultado PASA (incluye PASA CON OBSERVACIONES)", "Informe IPQ-{c} / Reporte RPQ-{c}", "pq"],
-    ["Sin NCs críticas abiertas al momento del cierre", "Registro de NCs en los reportes de decisión", ""],
-    ["Todas las NCs mayores cerradas con CAPA aprobada", "Sección de NCs del VSR", ""],
-    ["Cada requerimiento de usuario trazado a un caso de prueba con resultado PASA", "Matriz de trazabilidad en el VSR", ""],
+    ["Cada caso de prueba tiene su resultado esperado definido antes de ejecutarse y su resultado registrado de modo que permite decidir objetivamente si pasa o no pasa (FDA, General Principles of Software Validation; EU GMP Anexo 15, 2.8)", "Protocolos PIQ/POQ{pq:/PPQ}-{c}", ""],
+    ["Todos los casos de prueba de los protocolos aprobados están ejecutados y sus resultados resumidos contra los criterios de aceptación (EU GMP Anexo 15, 2.9)", "Informes IIQ/IOQ{pq:/IPQ}-{c}", ""],
+    ["Todo resultado que no cumple su criterio está registrado como no conformidad e investigado, y su impacto en la validación está tratado en el informe (EU GMP Anexo 15, 2.8; EU GMP Anexo 11, 4.2)", "NCR-{c}", ""],
+    ["Todo cambio a un protocolo aprobado durante la ejecución, incluido un criterio de aceptación, está documentado como desvío y justificado (EU GMP Anexo 15, 2.7 y 2.9)", "Informes de cada etapa", ""],
+    ["No queda ninguna no conformidad crítica ni mayor abierta; lo que queda sin resolver tiene una justificación de riesgo de por qué no afecta el uso previsto (FDA, General Principles of Software Validation; FDA, Computer Software Assurance)", "Reportes RIQ/ROQ{pq:/RPQ}-{c} y VSR-{c}", ""],
+    ["El paso de cada etapa a la siguiente está autorizado formalmente por el responsable; la aprobación condicional lleva una evaluación documentada de que lo pendiente no impacta en la etapa siguiente (EU GMP Anexo 15, 2.10)", "Reportes RIQ/ROQ{pq:/RPQ}-{c}", ""],
+    ["Cada requerimiento de usuario está trazado a un caso de prueba con resultado conforme", "Matriz de trazabilidad MTR-{c}", ""],
     ["Las brechas documentadas en el HLRA tienen un control compensatorio aceptado", "RRM-{c}", "brechas"],
-    ["VSR firmado por el Process Owner y el Gerente de QA", "VSR-{c}", ""]
+    ["El informe final declara la aceptabilidad del sistema para su uso previsto, incluida la resolución de lo encontrado, con quién ejecutó, la fecha y la firma de aprobación (FDA, Computer Software Assurance; EU GMP Anexo 15, 2.9)", "VSR-{c}", ""]
   ],
-  "referencias": [["ANMAT 4159/2023 Anexo 6", "Guía de Buenas Prácticas de Sistemas Informatizados"], ["GAMP 5 — 2da Ed. 2022", "Risk-Based Approach to Compliant GxP Computerized Systems (ISPE)"], ["ICH Q9 R1 (2023)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures (FDA)"], ["EU Annex 11", "Computerised Systems (EMA, revisión 2011)"]]
+  "referencias": [["ANMAT 4159/2023 Anexo 6", "Guía de Buenas Prácticas de Sistemas Informatizados"], ["GAMP 5 — 2da Ed. 2022", "Risk-Based Approach to Compliant GxP Computerized Systems (ISPE)"], ["ICH Q9 R1 (2023)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures (FDA)"], ["EU Annex 11", "Computerised Systems (EMA, revisión 2011)"], ["EU GMP Anexo 15 (2015)", "Qualification and Validation"], ["FDA (2002)", "General Principles of Software Validation"], ["FDA", "Computer Software Assurance for Production and Quality System Software"]]
 }
