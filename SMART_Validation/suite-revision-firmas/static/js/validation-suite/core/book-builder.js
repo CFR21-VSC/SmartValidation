@@ -1411,8 +1411,8 @@
         }
 
         // ─── BLOQUES: cada uno abre con su caratula azul y sigue con sus documentos (Tomo I: ciclo; Tomo II: anexos) ───
-        // opts._capitulo: arma SOLO ese capítulo (para acomodar sus páginas por separado, ver precalcularSaltos).
-        // opts._saltos: { 'book-doc-0': [...] } saltos de página ya resueltos para cada capítulo.
+        // opts._capitulo: arma SOLO ese capitulo (para acomodar sus paginas por separado, ver precalcularSaltos).
+        // opts._saltos: { 'book-doc-0': { niveles, antes } } saltos de pagina ya resueltos de cada capitulo.
         const nodosCapitulo = (doc, clave) => {
             const nodos = conAncla(renderDocContent(doc), clave);
             if (opts._saltos && opts._saltos[clave]) aplicarSaltos(nodos, opts._saltos[clave]);
@@ -1428,9 +1428,10 @@
             });
         });
 
-        // Modo capítulo: solo el contenido, con la misma hoja y la misma regla de títulos que el libro (sin encabezado ni pie:
-        // no cambian el área de contenido).
+        // Modo capitulo: solo el contenido, con la misma hoja y la misma regla de titulos que el libro (sin encabezado ni pie:
+        // no cambian el area de contenido). Pasa por la misma sustitucion de glifos que el libro.
         if (opts._capitulo) {
+            if (typeof VS.sanitizarGlifos === 'function') VS.sanitizarGlifos(content);
             return {
                 pageSize: 'A4', pageOrientation: 'portrait', pageMargins: tb.PAGE_MARGINS, tableLayouts: T.layouts, content: content,
                 defaultStyle: { fontSize: T.tamano.cuerpo, color: tb.VS_COLORS.text, lineHeight: 1.3 },
@@ -1635,16 +1636,6 @@
         return docDef;
     }
 
-    /**
-     * Genera el libro de validación.
-     * @param {Array} packageDocs
-     * @param {Object} [opts] - {
-     *     periodoCiclo, fileName, dictamenes, compiladoPor,
-     *     tomo: undefined | 1 | 2,   // filtro por tomo
-     *     openInNewTab: bool,         // abrir en pestaña nueva
-     *     openInline: bool            // mostrar en iframe del bookPreview
-     *   }
-     */
     // pdfMake 0.2.x da un nombre NUEVO a cada imagen en línea (data:image/...;base64) que encuentra: el logo del
     // encabezado, repetido en cada página (y medido varias veces), se incrustaba una vez por aparición. En un libro de
     // cientos de páginas eran ~10 000 copias del mismo logo (570 MB de PDF, el doble en memoria al descargarlo y armar el
@@ -1683,12 +1674,12 @@
         return docDef;
     }
 
-    // pdfMake resuelve cada salto de página por título huérfano (pageBreakBefore devuelve true) volviendo a medir y
-    // acomodar el documento ENTERO: en un libro de cientos de páginas son decenas de repeticiones de cientos de páginas
-    // (el tiempo crece con el cuadrado del tamaño). La 1ra pasada ya los resolvió y los dejó marcados (pageBreak:
-    // 'before') en los nodos de SU documento: la 2da, que se arma igual, los recibe ya puestos y se acomoda de una vez.
-    // Los títulos se emparejan por orden de aparición y, si las dos listas no coinciden exactamente, no se toca nada
-    // (la 2da pasada resuelve sus saltos sola, como antes).
+    // pdfMake resuelve cada salto de pagina por titulo huerfano (pageBreakBefore devuelve true) volviendo a medir y acomodar el
+    // documento ENTERO: en un libro de cientos de paginas son decenas de repeticiones de cientos de paginas (el tiempo crece con
+    // el cuadrado del tamano: 105 s para 227 paginas). La 1ra pasada ya los resolvio y los dejo marcados (pageBreak: 'before')
+    // en los nodos de SU documento: la 2da, que se arma igual, los recibe ya puestos y se acomoda de una vez. Los titulos se
+    // emparejan por orden de aparicion y, si las dos listas no coinciden exactamente, no se toca nada (la 2da pasada resuelve
+    // sus saltos sola, como antes).
     function titulosEnOrden(nodo, lista, visto, nivel) {
         if (!nodo || typeof nodo !== 'object' || nivel > 60 || visto.has(nodo)) return lista;
         visto.add(nodo);
@@ -1715,7 +1706,18 @@
         } catch (_) { return 0; }
     }
 
-    // Saltos ya resueltos de un capítulo: lista de { nivel, id } por título, en orden, y cuáles llevan salto antes.
+    function tieneCapturas(nodo, visto, nivel) {
+        if (!nodo || typeof nodo !== 'object' || nivel > 60 || visto.has(nodo)) return false;
+        visto.add(nodo);
+        if (!Array.isArray(nodo) && nodo.evidenciaAex) return true;
+        for (const k of Object.keys(nodo)) {
+            const v = nodo[k];
+            if (v && typeof v === 'object' && tieneCapturas(v, visto, nivel + 1)) return true;
+        }
+        return false;
+    }
+
+    // Saltos ya resueltos de un capitulo: { niveles, antes } = nivel de cada titulo, en orden, y cuales llevan salto antes.
     function aplicarSaltos(nodos, saltos) {
         try {
             const t = titulosEnOrden(nodos, [], new WeakSet(), 0);
@@ -1727,10 +1729,10 @@
         } catch (_) { return 0; }
     }
 
-    // Cada documento del libro arranca en página nueva y termina con salto de página: lo que pasa adentro (qué títulos
-    // quedarían huérfanos al pie) no depende de los demás. Se acomoda cada capítulo SOLO (el costo pasa de crecer con el
-    // cuadrado del libro entero a crecer con el cuadrado del capítulo más largo) y sus saltos se dejan puestos para el
-    // libro completo. Si algo no coincide, pdfMake sigue resolviendo los saltos que falten por su cuenta: solo se pierde tiempo.
+    // Cada documento del libro arranca en pagina nueva y termina con salto de pagina: lo que pasa adentro (que titulos quedarian
+    // huerfanos al pie) no depende de los demas. Se acomoda cada capitulo SOLO (el costo pasa de crecer con el cuadrado del libro
+    // entero a crecer con el cuadrado del capitulo mas largo) y sus saltos se dejan puestos para el libro completo. Si algo no
+    // coincide, pdfMake sigue resolviendo los saltos que falten por su cuenta: solo se pierde tiempo.
     async function precalcularSaltos(packageDocs, opts, avisar) {
         const orden = sortPackageDocs(packageDocs);
         const tomo1 = (opts.tomo === 2) ? [] : orden.tomo1;
@@ -1740,6 +1742,9 @@
         for (let i = 0; i < claves.length; i++) {
             await avisar('Acomodando las páginas: documento ' + (i + 1) + ' de ' + claves.length + '…');
             const def = buildDocDefinition(packageDocs, Object.assign({}, opts, { _capitulo: claves[i] }));
+            // Un capitulo con capturas de evidencia (el anexo de ejecucion: una por pagina) no tiene el problema: su costo es el de las
+            // imagenes, no el de los titulos, y acomodarlo aparte seria sumarle una pasada entera con todas las capturas.
+            if (tieneCapturas(def.content, new WeakSet(), 0)) continue;
             await new Promise((resolve, reject) => {
                 try {
                     const r = pdfMake.createPdf(def).getBuffer(() => resolve());
@@ -1793,8 +1798,8 @@
         return pdfDoc;
     }
 
-    // Cede el hilo hasta que el navegador pinte (pdfMake arma el PDF de forma síncrona: sin esto el texto de avance
-    // que se acaba de poner no llega a verse antes de que la pestaña quede ocupada).
+    // Cede el hilo hasta que el navegador pinte (pdfMake arma el PDF de forma sincrona: sin esto el texto de avance que se
+    // acaba de poner no llega a verse antes de que la pestana quede ocupada).
     function cederParaPintar() {
         return new Promise((resolve) => {
             if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(resolve, 30));
@@ -1802,6 +1807,16 @@
         });
     }
 
+    /**
+     * Genera el libro de validación.
+     * @param {Array} packageDocs
+     * @param {Object} [opts] - {
+     *     periodoCiclo, fileName, dictamenes, compiladoPor,
+     *     tomo: undefined | 1 | 2,   // filtro por tomo
+     *     openInNewTab: bool,         // abrir en pestaña nueva
+     *     openInline: bool            // mostrar en iframe del bookPreview
+     *   }
+     */
     async function generate(packageDocs, opts) {
         opts = opts || {};
         if (!Array.isArray(packageDocs) || packageDocs.length === 0) {
@@ -1896,7 +1911,7 @@
                     pdfDoc.open();
                     resolve(null);
                 } else {
-                    // UNA sola generación: se arma el Blob y se descarga desde él. Antes se llamaba a download() y a getBlob()
+                    // UNA sola generacion: se arma el Blob y se descarga desde el. Antes se llamaba a download() y a getBlob()
                     // por separado: pdfMake armaba el PDF dos veces (el doble de tiempo y de memoria en un libro grande).
                     alFallar(pdfDoc.getBlob(blob => {
                         try {

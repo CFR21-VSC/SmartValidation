@@ -420,7 +420,9 @@
         const cambios = data.controlCambios || [];
         const ap = vsFilasAprobacion(data);
         const mostrarCambios = !(esLibroFirmas && cambios.length === 0);
-        const mostrarMatriz = !(esLibroFirmas && ap.filas.length === 0);
+        // La matriz solo se omite si tampoco hay cambios: el capitulo que arma el gestor siempre trae una fila de control de cambios
+        // y conserva su matriz (aunque este vacia); el de Firmas trae las dos vacias.
+        const mostrarMatriz = !(esLibroFirmas && ap.filas.length === 0 && cambios.length === 0);
         if (!mostrarCambios && !mostrarMatriz) return content;
 
         // ===== Seccion Control de Cambios =====

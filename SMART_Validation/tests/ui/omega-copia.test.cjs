@@ -14,12 +14,8 @@ const FIXTURES = path.join(__dirname, '..', 'fixtures');
 // UNICA lista de diferencias admitidas (tests/docs/copia-firmas-identica.test.cjs la importa de aca). Cada una con su razon; si una
 // deja de diferir, la prueba pide sacarla. La `huella` resume las lineas que difieren: un cambio hecho en las dos copias no la mueve,
 // uno hecho en una sola si, y entonces hay que revisarlo antes de actualizarla (la prueba dice el valor nuevo).
-const PENDIENTE = 'pendiente de decisión del dueño: Omega va adelante. ';
 const EXCEPCIONES = {
-  'core/shared-renderers.js': { huella: 'f076cb30226b', razon: PENDIENTE + 'Agrega la nota «la huella de este PDF consta en el registro» (pdfHashEnRegistro, que Alfa no manda)' },
-  'core/template-base.js': { huella: 'd21262fa931c', razon: PENDIENTE + 'Con type LIBRO_FIRMAS omite el control de cambios y la matriz de aprobaciones vacíos' },
-  'templates/libro-firmas.js': { huella: '2ef37f7606e5', razon: PENDIENTE + 'En wrapSignatureBookAsDoc (lo llama solo el dashboard de Omega) no imprime el id interno como Código de Inventario; con código agrega «ID interno del proyecto»' },
-  'core/book-builder.js': { huella: 'c0e6bf794ed8', razon: 'manejo de imágenes a propósito: Omega deduplica todas porque no tiene el preparador de js/logica-modular.js que Alfa asume; copiar el de Alfa agrandaría el Libro 1. Además le faltan (atraso, espera decisión del dueño) sanitizarGlifos en modo capítulo y no precalcular saltos en capítulos con capturas' },
+  'core/book-builder.js': { huella: '71933f301647', razon: 'manejo de imágenes a propósito: Omega deduplica todas, también las del contenido, porque no tiene el preparador de js/logica-modular.js que Alfa asume; copiar el de Alfa agrandaría el Libro 1' },
   // Recorte: se compara solo el archivo de Omega; los cambios del menu del Libro de Alfa no le llegan.
   'ui/book-preview.js': { huella: 'b70b339c3c6f', soloOmega: true, razon: 'recorte a propósito: solo carga y vista previa, sin menú del Libro, modal de portada, carpeta de proyecto ni datos vivos' },
 };

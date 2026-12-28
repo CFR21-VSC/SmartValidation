@@ -413,10 +413,22 @@
     function buildControlAndApprovalsPage(data) {
         const content = [];
 
+        // El Libro de Firmas es una proyección generada: no tiene historial de cambios ni matriz de
+        // roles propios. Si vienen vacíos se omiten las secciones (nada de filas «Sin ... registrado»);
+        // si ninguna tiene datos, no hay página 2.
+        const esLibroFirmas = data && data.type === 'LIBRO_FIRMAS';
+        const cambios = data.controlCambios || [];
+        const ap = vsFilasAprobacion(data);
+        const mostrarCambios = !(esLibroFirmas && cambios.length === 0);
+        // La matriz solo se omite si tampoco hay cambios: el capitulo que arma el gestor siempre trae una fila de control de cambios
+        // y conserva su matriz (aunque este vacia); el de Firmas trae las dos vacias.
+        const mostrarMatriz = !(esLibroFirmas && ap.filas.length === 0 && cambios.length === 0);
+        if (!mostrarCambios && !mostrarMatriz) return content;
+
         // ===== Seccion Control de Cambios =====
+        if (mostrarCambios) {
         content.push(sectionTitle('CONTROL DE CAMBIOS'));
 
-        const cambios = data.controlCambios || [];
         // El Libro de Firmas es un registro que se genera, no un documento versionado: su control de cambios no lleva columna de version.
         const conVersion = data.type !== 'LIBRO_FIRMAS';
         const cambiosBody = [
@@ -442,13 +454,14 @@
             layout: TEMA.layout('estandar'),
             margin: [0, 0, 0, 10]
         });
+        }
 
         // ===== Seccion Matriz de Aprobaciones =====
         // Es el único lugar del documento con los nombres de los aprobadores administrativos
         // (rol/nombre/fecha), separado de las firmas electrónicas reales del Libro de Firmas.
-        content.push(sectionTitle('MATRIZ DE APROBACIONES', { marginTop: 14 }));
+        if (mostrarMatriz) {
+        content.push(sectionTitle('MATRIZ DE APROBACIONES', { marginTop: mostrarCambios ? 14 : 0 }));
 
-        const ap = vsFilasAprobacion(data);
         const matrizBody = [
             ap.conFirma ? [vsTh('Rol'), vsTh('Nombre'), vsTh('Fecha'), vsTh('Firma')] : [vsTh('Rol'), vsTh('Nombre'), vsTh('Fecha')]
         ];
@@ -476,10 +489,11 @@
         content.push({
             table: { widths: vsScaleWidths(ap.conFirma ? [140, 140, 75, 120] : [200, 200, 115]), body: matrizBody, dontBreakRows: true, headerRows: 1 },
             layout: TEMA.layout('estandar'),
-            margin: [0, 0, 0, 0],
-            pageBreak: 'after'
+            margin: [0, 0, 0, 0]
         });
+        }
 
+        content[content.length - 1].pageBreak = 'after';
         return content;
     }
 
