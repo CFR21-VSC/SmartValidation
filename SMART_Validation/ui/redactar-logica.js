@@ -246,7 +246,7 @@ export function resumenTanda(p) {
   const n = Number.isInteger(p && p.requisitos) ? p.requisitos : 0;
   const nombre = typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda';
   if (r === 'redactado' && p.sin_aceptados === true) {         // el modelo devolvió elementos y el verificador los descartó a todos
-    const d = p.descartados && typeof p.descartados === 'object' ? Object.values(p.descartados).reduce((a, k) => a + (Number.isInteger(k) ? k : 0), 0) : 0;
+    const d = p.descartados && typeof p.descartados === 'object' ? Object.entries(p.descartados).reduce((a, [m, k]) => a + (m !== 'item_citado_sin_lugar' && Number.isInteger(k) ? k : 0), 0) : 0;
     return nombre + ': sin elementos aceptados (' + d + (d === 1 ? ' descartado)' : ' descartados)');
   }
   return nombre + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
@@ -994,6 +994,7 @@ const MOTIVOS = {
   demasiados_puntos: 'más puntos abiertos que el máximo por tanda',
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
+  item_citado_sin_lugar: 'aviso, no es un requisito: ítem del manual citado por un URS que no entró en la tanda por el tope de tamaño',
   desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».

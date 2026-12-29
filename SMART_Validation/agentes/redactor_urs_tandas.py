@@ -73,6 +73,11 @@ def _duenios(paquete: dict, usa: dict) -> dict:
     return duenios
 
 
+def grupo_de_modulo(modulo) -> str:
+    """El grupo del URS al que va un item por su modulo: lo «sin modulo» es «Otras funciones»."""
+    return GRUPO_OTRAS if (modulo or SIN_MODULO) == SIN_MODULO else modulo
+
+
 def _por_modulo(items: list, declarados: set, nf_items: list, partes: list, donde: dict) -> None:
     """Agrega a `partes` las tandas por modulo de `items` (como siempre); lo «sin modulo» declarado va a `nf_items`."""
     modulos, orden_modulos = {}, []
@@ -82,7 +87,7 @@ def _por_modulo(items: list, declarados: set, nf_items: list, partes: list, dond
             if i["ref"] in declarados:
                 nf_items.append(i)
                 continue
-            modulo = GRUPO_OTRAS
+            modulo = grupo_de_modulo(modulo)
         if modulo not in modulos:
             modulos[modulo] = []
             orden_modulos.append(modulo)
@@ -178,7 +183,7 @@ def particionar(paquete: dict, existentes=None) -> list:
             if i["ref"] in declarados:
                 nf_items.append(i)
                 continue
-            modulo = GRUPO_OTRAS
+            modulo = grupo_de_modulo(modulo)
         if modulo not in modulos:
             modulos[modulo] = []
             orden_modulos.append(modulo)

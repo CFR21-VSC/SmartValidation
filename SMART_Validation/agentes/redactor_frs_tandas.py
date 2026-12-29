@@ -139,14 +139,37 @@ def _reparto_interfaces(paquete: dict, tandas: list) -> dict:
     return reparto
 
 
-def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
-    """{"items": [refs «usa»], "pasos": [ids], "interfaces": [refs], "roles": bool, "hlra": [refs]}."""
+def _citados_por_los_urs(reqs: list, documentos: list) -> list:
+    """Los refs que citan los URS de la tanda, alternando entre URS: la primera cita de cada uno antes que la segunda de cualquiera, para que
+    con el tope ningun URS se quede con todo el lugar."""
+    colas = [fu_urs.items_de_fuente(r.get("fuente"), documentos) for r in reqs]
+    turnos = max((len(c) for c in colas), default=0)
+    return list(dict.fromkeys(c[n] for n in range(turnos) for c in colas if n < len(c)))
+
+
+def contexto_de_tanda(tanda: dict, paquete: dict, por_citas: bool = False) -> dict:
+    """{"items": [refs «usa»], "pasos": [ids], "interfaces": [refs], "roles": bool, "hlra": [refs], "citados_recortados": n}.
+    Con `por_citas` (lo pide el FRS), en una tanda funcional van primero los items que citan sus URS y, si sobra lugar, los de su modulo,
+    con «sin modulo» en «Otras funciones». Sin ella (el RA), solo el modulo tal cual."""
     reqs = urs_de_tanda(tanda, paquete)
     grupo = fu._norm(tanda.get("grupo"))
-    candidatos = [i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"
-                  and ((i.get("tipo") in TIPOS_NF) if tanda.get("clase") == "no_funcional" else fu._norm(i.get("modulo")) == grupo)]
-    items, suma = [], 0
-    for i in candidatos:
+    documentos = paquete.get("documentos") or []
+    usa = {i["ref"]: i for d in documentos for i in d["items"] if i.get("decision") == "usa"}
+    nf = tanda.get("clase") == "no_funcional"
+    modulo = ta.grupo_de_modulo if por_citas else (lambda m: m)
+    citas = _citados_por_los_urs(reqs, documentos) if por_citas and not nf else []
+    items, suma, recortados = [], 0, 0
+    for ref in citas:
+        n = ta._largo_item(usa[ref])
+        if suma + n > CONTEXTO_MAX_CAR:
+            recortados += 1
+            continue
+        items.append(ref)
+        suma += n
+    ya = set(citas)
+    for i in usa.values():
+        if i["ref"] in ya or not ((i.get("tipo") in TIPOS_NF) if nf else fu._norm(modulo(i.get("modulo"))) == grupo):
+            continue
         n = ta._largo_item(i)
         if suma + n > CONTEXTO_MAX_CAR:
             break
@@ -161,7 +184,7 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     interfaces = [i["ref"] for i in (paquete.get("ficha") or {}).get("interfaces") or [] if reparto.get(i["ref"]) == tanda.get("id")]
     criticas = [f["ref"] for f in (paquete.get("hlra") or {}).get("funciones") or [] if f.get("criticidad") == "CRITICO"]
     return {"items": items, "pasos": pasos, "interfaces": interfaces, "roles": bool((paquete.get("ficha") or {}).get("roles_usuarios")),
-            "hlra": criticas}
+            "hlra": criticas, "citados_recortados": recortados}
 
 
 def interfaces_sin_tanda(paquete: dict) -> list:

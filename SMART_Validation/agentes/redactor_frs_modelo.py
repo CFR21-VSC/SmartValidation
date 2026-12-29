@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.12", "R-FRS-VER-0.33"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.12", "R-FRS-VER-0.34"
 CLASES = ("funcional", "interfaz", "desempeno", "error")
 TIPOS_ORIGEN = ("manual", "mapa", "ficha")
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
@@ -30,7 +30,7 @@ _CLAVES_CAMPOS_DESTINO = frozenset(("urs_origen", "destino"))
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
-                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion")
+                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion", "item_citado_sin_lugar")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
 LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
@@ -120,7 +120,7 @@ def _attr(t) -> str:
 
 def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     """El mensaje de una tanda. No lleva tipo ni criticidad de los URS (los hereda el codigo)."""
-    ctx = tf.contexto_de_tanda(tanda, paquete)
+    ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
     s = paquete["sistema"]
     partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
               "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k)) + "\n</sistema>",
@@ -196,7 +196,6 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
     return json.dumps(v, ensure_ascii=False, sort_keys=True)
 
 
-_RE_PIEZA_MANUAL = re.compile(r"^(?P<sigla>.+?)(?: §(?P<sec>\d[\d.]*))?(?: \(pág\. (?P<p1>\d+)\)| pág\. (?P<p2>\d+))?$")
 _RE_PIEZA_DE_FUENTE = re.compile(r"^(?:Ficha: .+|Mapa .+|.+ §\S+(?: \(pág\. \d+\))?|.+ pág\. \d+)$")      # una cita de documento, ficha o mapa (no la normativa ni la carencia)
 
 
@@ -228,24 +227,15 @@ def _resolver_pieza(pieza: str, paquete: dict) -> tuple:
         return [], pieza, []
     if pieza.startswith("Ficha: "):
         return _resolver_ficha(pieza, paquete)
-    m = _RE_PIEZA_MANUAL.match(pieza)
-    mios = [d for d in docs if str(d.get("sigla")) == m.group("sigla")] if m else []
+    sigla, mios, sec, pag = fu_urs.leer_pieza_manual(pieza, docs)
     if not mios:
         return [], pieza, []
-    sec, pag = m.group("sec"), m.group("p1") or m.group("p2")
-    candidatos = []
-    for d in mios:
-        for it in d["items"]:
-            ms = udo._RE_SECCION.match(it.get("seccion") or "")
-            p = it.get("pagina")
-            p = str(p) if isinstance(p, int) and not isinstance(p, bool) else None
-            if (ms.group(1) if ms else None) == sec and p == pag:
-                candidatos.append(it["ref"])
+    candidatos = [it["ref"] for d in mios for it in d["items"] if fu_urs.seccion_y_pagina(it) == (sec, pag)]
     if len(candidatos) == 1:
         return [{"tipo": "manual", "ref": candidatos[0]}], None, []
     if len(mios) == 1:
         d = mios[0]
-        resto = pieza[len(m.group("sigla")):].replace(" (pág. ", " pág. ").rstrip(")")
+        resto = pieza[len(sigla):].replace(" (pág. ", " pág. ").rstrip(")")
         return [], str(d["codigo"]) + (f" v{d['version']}" if d.get("version") else "") + resto, [d["documento_id"]]
     return [], pieza, []
 
@@ -511,7 +501,7 @@ def _fuentes_del_punto_urs(fuente, paquete: dict) -> list:
         if refs:
             salida += [frozenset({(r["tipo"], r["ref"].partition(".")[0] if r["tipo"] == "ficha" else r["ref"]), ("txt", pieza)}) for r in refs]
             continue
-        m = _RE_PIEZA_MANUAL.match(pieza) if not pieza.startswith(("Mapa ", "Ficha: ")) else None
+        m = fu_urs._RE_PIEZA_MANUAL.match(pieza) if not pieza.startswith(("Mapa ", "Ficha: ")) else None
         claves = {("txt", pieza)}
         if m:
             claves.add(("txt", m.group("sigla"), m.group("sec"), m.group("p1") or m.group("p2")))
@@ -760,7 +750,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             or not isinstance(crudo.get("sin_funcion", []), list)):
         return vacio
     descartados: dict = {}
-    ctx = tf.contexto_de_tanda(tanda, paquete)
+    ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
     items, vistos, vinculos = [], {}, []
     for r in crudo["requisitos"]:
         motivo = _motivo(r, tanda, paquete, ctx)
@@ -801,6 +791,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         textos_puntos.append(_plano(p["texto"]))
         items.append({"tanda": tanda["id"], "clase": af.CLASE_CONTRADICCION, "grupo": tanda["grupo"], "texto": _plano(p["texto"]),
                       "origenes": orig, "campos": {}})
+    if ctx.get("citados_recortados"):       # items que citan los URS de la tanda y no entraron bajo el tope: que no pase en silencio
+        descartados["item_citado_sin_lugar"] = ctx["citados_recortados"]
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "vinculos": vinculos}
 
 
@@ -808,7 +800,7 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     """Largo, ausencia de ids y normas, valores tecnicos y cifras con origen (y, en un desempeño, la cifra): el motivo de descarte o
     None si el texto que edito la persona vale."""
     if item.get("clase") in af.CLASES_DE_PUNTO:
-        ctx = tf.contexto_de_tanda(tanda, paquete)
+        ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
         return _motivo_punto(texto, item.get("origenes") or [], ctx, paquete)
     if item.get("clase") == CLASE_SIN_FUNCION:          # es el texto del URS: no se edita aca
         return "forma"

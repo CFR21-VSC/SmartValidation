@@ -11,6 +11,44 @@ from . import mapeador_refs as refs, redactor_afirmaciones as af, redactor_urs_d
 RE_ID_URS = re.compile(r"URS(?:-NF)?-\d{3,4}", re.ASCII)
 RE_PASO_MAPA = re.compile(r"\bMapa\s+(P\d{1,3})\b", re.ASCII)   # legado: solo pasos sin prefijo
 _RE_GAMP = re.compile(r"GAMP\s*([345])\b", re.IGNORECASE)
+# una pieza de manual de la columna «Fuente»: «MAN §4.2 (pág. 37)», «MAN §4.2», «MAN pág. 37» o «MAN»
+_RE_PIEZA_MANUAL = re.compile(r"^(?P<sigla>.+?)(?: §(?P<sec>\d[\d.]*))?(?: \(pág\. (?P<p1>\d+)\)| pág\. (?P<p2>\d+))?$")
+
+
+def leer_pieza_manual(pieza: str, documentos: list) -> tuple:
+    """(sigla, [documentos de esa sigla], seccion|None, pagina|None) de una pieza de la columna «Fuente»; sin documento de esa sigla, la
+    lista va vacia."""
+    m = _RE_PIEZA_MANUAL.match(pieza)
+    if m is None:
+        return "", [], None, None
+    sigla = m.group("sigla")
+    return sigla, [d for d in documentos if str(d.get("sigla")) == sigla], m.group("sec"), m.group("p1") or m.group("p2")
+
+
+def seccion_y_pagina(item: dict) -> tuple:
+    """(seccion|None, pagina|None) de un item del levantamiento, como las escribe la columna «Fuente»."""
+    m = udo._RE_SECCION.match(item.get("seccion") or "")
+    p = item.get("pagina")
+    return (m.group(1) if m else None), (str(p) if isinstance(p, int) and not isinstance(p, bool) else None)
+
+
+def items_de_fuente(fuente, documentos: list) -> list:
+    """Los refs de todos los items «usa» que la columna «Fuente» de un URS puede estar citando (aunque sean varios): los que coinciden con la
+    seccion y la pagina de la cita, o con la que la cita traiga. Si ninguno coincide con las dos, los que coinciden con alguna. Una cita sin
+    seccion ni pagina, o que no es de un manual del paquete, no trae items."""
+    salida = []
+    for pieza in (x.strip() for x in str(fuente or "").split(" | ")):
+        if pieza.startswith(("Mapa ", "Ficha: ")):
+            continue
+        _sigla, mios, sec, pag = leer_pieza_manual(pieza, documentos)
+        if sec is None and pag is None:
+            continue
+        datos = [(i["ref"], seccion_y_pagina(i)) for d in mios for i in d["items"] if i.get("decision") == "usa"]
+        refs_ = [r for r, (s, p) in datos if (sec is None or s == sec) and (pag is None or p == pag)]
+        if not refs_ and sec is not None and pag is not None:
+            refs_ = [r for r, (s, p) in datos if s == sec or p == pag]
+        salida += [r for r in refs_ if r not in salida]
+    return salida
 
 
 def _pasos_citados(fuente: str) -> list:

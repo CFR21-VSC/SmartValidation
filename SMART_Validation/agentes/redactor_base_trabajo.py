@@ -21,6 +21,14 @@ from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_
 _EPS = 1e-6
 
 
+AVISOS_DE_CONTEXTO = ("item_citado_sin_lugar",)      # se cuentan junto a los descartes, pero no son elementos descartados
+
+
+def _sin_aceptados(ok: bool, res: dict) -> bool:
+    """El modelo devolvio elementos y el verificador los descarto a todos (no pasa en silencio)."""
+    return bool(ok and not res["items"] and sum(k for m, k in res["descartados"].items() if m not in AVISOS_DE_CONTEXTO) > 0)
+
+
 def unir_vinculos(vincular, vinculos, otras, actualizar):
     """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos[, origenes]) -> bool`; si no se pudo
     escribir (la fila ya no esta propuesta o el trabajo ya no es mio), esa fila deja de ser un destino y el funcional se conserva: un URS
@@ -406,7 +414,7 @@ class Trabajador:
             progreso.append({"tanda": tanda["id"], "resultado": res["resultado"], "requisitos": len(res["items"]),
                              "descartados": dict(res["descartados"]), "costo_usd": round(costo, 6),
                              "intentos": res["uso"].get("intentos", 0), "error": None if ok else cod,
-                             "sin_aceptados": bool(ok and not res["items"] and sum(res["descartados"].values()) > 0)})   # devolvio items y se descartaron todos: no pasa en silencio
+                             "sin_aceptados": _sin_aceptados(ok, res)})   # devolvio items y se descartaron todos: no pasa en silencio
             if ok and res.get("urs_descartados"):
                 progreso[-1]["urs_descartados"] = res["urs_descartados"]
             if ok and res.get("al_ira"):
