@@ -329,7 +329,8 @@ export const DOCUMENTOS = {
       levantamiento_faltante: 'No hay un levantamiento del manual: el FRS parte solo del URS.',
       mapa_faltante: 'No hay un mapa del proceso cerrado: el FRS se redacta sin ese contexto.',
       urs_repetidos: 'El URS tiene ids repetidos: se usa la primera aparición de cada uno.',
-      ficha_vacia: 'La ficha del sistema está casi vacía: las interfaces van a ser pocas.'
+      ficha_vacia: 'La ficha del sistema está casi vacía: las interfaces van a ser pocas.',
+      manual_sin_texto: 'El manual se leyó antes de que el texto quedara guardado: para que el FRS pueda citar las páginas, volvé a leerlo.'
     }
   }
 };
@@ -547,7 +548,9 @@ export function avisosDe(pre, tipo) {
   return a.map((c) => {
     const t = textoAviso(c, tipo);
     if (!t) return null;
-    const n = c === 'items_sin_decidir' && Number.isInteger(pre.sin_decidir) && pre.sin_decidir > 0 ? ' (' + pre.sin_decidir + ')' : '';
+    const sinTexto = pre.detalle && pre.detalle.manual_sin_texto ? pre.detalle.manual_sin_texto.n : 0;
+    const n = c === 'items_sin_decidir' && Number.isInteger(pre.sin_decidir) && pre.sin_decidir > 0 ? ' (' + pre.sin_decidir + ')'
+      : c === 'manual_sin_texto' && Number.isInteger(sinTexto) && sinTexto > 1 ? ' (' + sinTexto + ' manuales)' : '';
     return t.replace(/\.$/, '') + n + '.';
   }).filter(Boolean);
 }

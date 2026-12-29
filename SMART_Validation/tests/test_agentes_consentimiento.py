@@ -72,7 +72,7 @@ def test_version_vieja_no_es_vigente(db):
 
 
 def test_el_texto_es_version_3_cubre_mapa_ficha_y_funciones_y_termina_con_la_aclaracion_de_retiro():
-    assert proyecto.CONSENTIMIENTO_VERSION == "3"
+    assert proyecto.CONSENTIMIENTO_VERSION == "4"
     t = proyecto.CONSENTIMIENTO_TEXTO.lower()
     assert all(p in t for p in ("mapa", "ficha", "funciones", "hlra", "vp"))
     assert proyecto.CONSENTIMIENTO_TEXTO.endswith("Retirarlo impide nuevos envíos; lo ya hecho se conserva con su fundamento.")
@@ -83,7 +83,7 @@ def test_quien_acepto_la_version_2_debe_aceptar_de_nuevo(db):
                "ia_consent_version='2' WHERE id='p1'")
     assert proyecto.estado_consentimiento(db, "p1")["vigente"] is False         # el texto se amplio: la version 2 ya no vale
     assert proyecto.dar_consentimiento(db, "p1", "adm_a", "2") is False
-    assert proyecto.dar_consentimiento(db, "p1", "adm_a", "3") is True
+    assert proyecto.dar_consentimiento(db, "p1", "adm_a", "4") is True
 
 
 def test_quien_acepto_la_version_1_debe_aceptar_de_nuevo(db):
@@ -92,8 +92,17 @@ def test_quien_acepto_la_version_1_debe_aceptar_de_nuevo(db):
     e = proyecto.estado_consentimiento(db, "p1")
     assert e["dado"] is True and e["vigente"] is False
     assert proyecto.dar_consentimiento(db, "p1", "adm_a", "1") is False   # la version vieja ya no se acepta
-    assert proyecto.dar_consentimiento(db, "p1", "adm_a", "3") is True
+    assert proyecto.dar_consentimiento(db, "p1", "adm_a", "4") is True
     assert proyecto.estado_consentimiento(db, "p1")["vigente"] is True
+
+
+def test_quien_acepto_la_version_3_debe_aceptar_de_nuevo_porque_cambio_lo_que_se_guarda(db):
+    assert "el texto del manual queda guardado en el proyecto" in proyecto.CONSENTIMIENTO_TEXTO.lower()
+    db.execute("UPDATE projects SET ia_consent_usuario='adm_a', ia_consent_en='2026-01-01T00:00:00+00:00', "
+               "ia_consent_version='3' WHERE id='p1'")
+    e = proyecto.estado_consentimiento(db, "p1")
+    assert e["dado"] is True and e["vigente"] is False
+    assert proyecto.dar_consentimiento(db, "p1", "adm_a", "3") is False
 
 
 def test_dar_con_version_distinta_devuelve_false_y_no_guarda(db):

@@ -24,7 +24,7 @@ def main(argv):
     s = SimpleNamespace(db_path=db, ruta_guion=Path(guion), guion=t.GUION_OK)
     incompleto = "--incompleto" in banderas
     t.sembrar(s, pid, items=0 if incompleto else 3, mapa=not incompleto, categoria=not incompleto, hlra=not incompleto,
-              consentimiento=None if (incompleto or "--sin-consentimiento" in banderas) else "3", urs=False)
+              consentimiento=None if (incompleto or "--sin-consentimiento" in banderas) else "4", urs=False)
     if "--con-urs" in banderas:
         ahora = time.time()
         con = _con(db)

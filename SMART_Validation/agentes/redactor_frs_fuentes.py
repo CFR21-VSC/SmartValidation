@@ -14,7 +14,7 @@ FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin
              "frs_no_aplica_gamp", "hlra_no_aplica", "frs_existente", "urs_sin_dato", "gamp_distinto_del_urs")      # bloquean
 AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir",
           "urs_repetidos", "item_clave_repetida", "proceso_sin_mapa", "proceso_mapa_sin_cerrar", "proceso_mapa_ilegible",
-          "proceso_citado_no_incluible", "funcion_del_mapa_sin_item")                                         # solo informan
+          "proceso_citado_no_incluible", "funcion_del_mapa_sin_item", "manual_sin_texto")                     # solo informan
 MAX_IDS_DETALLE = 20
 GAMP_CON_FRS = ("4", "5")
 _RE_SANEAR = re.compile(r"[^A-Za-z0-9._\-]")
@@ -123,17 +123,21 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
         if aplica is not None and fu._norm(aplica.get("estado")) == "no aplica":
             faltantes.append("hlra_no_aplica")
     crudos = fu.items_por_documento(db, project_id)
-    documentos = []
+    documentos, sin_texto = [], 0
     for d in crudos:
+        paginas = _paginas(db, d["levantamiento_id"])
+        sin_texto += not paginas
         items = [i for i in d["items"] if i["decision"] == "usa"]
         if items:
             doc = {k: v for k, v in d.items() if k not in ("items", "declaraciones", "claves_repetidas")} | {"items": items}
-            paginas = _paginas(db, d["levantamiento_id"])
             if paginas:          # sin texto no hay clave: el paquete (y su huella) queda como siempre
                 doc["paginas"] = paginas
             documentos.append(doc)
     if not documentos:
         avisos.append("levantamiento_faltante")
+    if sin_texto:        # manual leido antes de que el texto se conservara: solo el conteo, nada de su contenido
+        avisos.append("manual_sin_texto")
+        detalle["manual_sin_texto"] = {"n": sin_texto}
     if any(d.get("claves_repetidas") for d in crudos):
         avisos.append("item_clave_repetida")
     sin_decidir = sum(1 for d in crudos for i in d["items"] if i["decision"] == "sin_decidir")

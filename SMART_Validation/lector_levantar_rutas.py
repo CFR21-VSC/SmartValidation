@@ -72,6 +72,7 @@ def al_arrancar(db, S) -> None:
         for lid, pid in lv.recuperar_al_arrancar(db):
             S._auditar(db, "sistema", "lector_levantamiento_recuperado", pid, None,
                        f"Levantamiento {lid} quedó a medias por un reinicio del servidor: pasó a parcial (o a cancelado si ya se había pedido).", None)
+        lv.purgar_textos(db)
         for lid, pid in lv.vencer_textos(db):
             S._auditar(db, "sistema", "lector_levantamiento_texto_vencido", pid, None,
                        f"Levantamiento {lid}: se borró el texto guardado (más de 7 días sin continuar).", None)
@@ -293,9 +294,12 @@ def estimar(h, S, user, pid, doc_id):
         hay = {k: (None if (x := previo(e)) is None or (k == "continuable" and not x["con_texto"]) else x["id"]) for k, e in
                (("en_marcha", lv.ACTIVOS), ("continuable", lv.CONTINUABLES), ("listo", ("listo",)))}
         sin_texto = sum(1 for p in prep["paginas"] if not p["texto"].strip())
+        # ya leido, pero sin el texto guardado: la pantalla ofrece guardarlo (iniciar), sin volver a pagar
+        falta = (hay["listo"] is not None and lv.vigente_de(db, pid, doc_id) == hay["listo"]
+                 and not lv.obtener(db, pid, hay["listo"])["con_texto"])
         return h._send_json(200, {"ok": True, **est, "tope_usd": tope, "saldo_usd": saldo, "modelo": modelo,
                                   "paginas": len(prep["paginas"]), "paginas_sin_texto": sin_texto,
-                                  "alcanza": saldo is not None and saldo >= est["estimado_usd"], "existente": hay})
+                                  "alcanza": saldo is not None and saldo >= est["estimado_usd"], "existente": hay, "falta_texto": falta})
     except ValueError:
         return h._send_json(400, {"ok": False, "campo": "documento", "error": "El código del documento no es válido."})
     except Exception as e:
@@ -331,6 +335,15 @@ def iniciar(h, S, user, pid, doc_id):
         est, tope, saldo, modelo, versiones, clave = _calcular(S, db, pid, prep)
         listo = lv.buscar_por_clave(db, pid, doc_id, clave, ("listo",))
         if listo is not None:
+            if not listo["con_texto"]:      # leido antes de que el texto se conservara: se guarda ahora, sin llamar al modelo
+                try:
+                    guardado = transaccion_proyecto(db, pid, lambda d: lv.guardar_texto_vigente(d, pid, listo["id"], prep["paginas"]))
+                except llec.ErrorLectura:
+                    return h._send_json(404, {"ok": False, "reason": "sin_acceso", "error": "Proyecto no encontrado"})
+                if guardado:
+                    _auditar(h, S, db, user, pid, "lector_levantamiento_texto_guardado",
+                             f"Levantamiento {listo['id']} del documento {doc_id}: texto guardado, sin volver a leer.")
+                    listo = lv.obtener(db, pid, listo["id"])
             return h._send_json(200, {"ok": True, "reutilizado": True, "levantamiento": resumen(listo)})
         for estados, razon, msg in ((lv.ACTIVOS, "levantamiento_en_curso", "Ya hay un levantamiento en marcha para este manual."),
                                     (lv.CONTINUABLES, "hay_parcial", "Este manual ya tiene un levantamiento a medias: se puede continuar sin volver a pagar lo leído.")):

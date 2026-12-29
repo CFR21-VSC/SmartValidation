@@ -110,7 +110,7 @@ def srv_parcial():
 
 
 # ------------------------------------------------------------------ datos del proyecto
-def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="3", urs=True, detalles=None):
+def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="4", urs=True, detalles=None):
     """Deja el proyecto listo para redactar: mapa cerrado, levantamiento con `items` funciones «usa», categoria, HLRA y VP."""
     con = _con(s.db_path)
     con.isolation_level = None
@@ -232,7 +232,7 @@ def test_consentimiento_de_version_vieja_no_vale_tras_subir_la_version(srv):
     pid = proyecto_listo(srv, consentimiento="2")
     r = crear(srv, pid, confirmo=1.0)
     assert r.status_code == 403 and r.json()["reason"] == "sin_consentimiento" and n_trabajos(srv, pid) == 0
-    assert proyecto.CONSENTIMIENTO_VERSION == "3"
+    assert proyecto.CONSENTIMIENTO_VERSION == "4"
 
 
 # ------------------------------------------------------------------ precondiciones y estimar

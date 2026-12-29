@@ -215,7 +215,7 @@ def test_camino_completo_con_orden_cobertura_y_sin_texto_libre(srv):
     filas = sql(srv, "SELECT tipo, estado FROM lector_lecturas WHERE project_id = ?", (pid,))
     assert sorted(f["tipo"] for f in filas) == ["depuracion", "levantamiento", "levantamiento", "levantamiento"]
     assert {f["estado"] for f in filas} == {"lista"}
-    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE project_id = ?", (pid,))[0]["n"] == 0
+    assert sql(srv, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE project_id = ?", (pid,))[0]["n"] == 1
     acciones = [a["action"] for a in auditoria(srv, pid)]
     assert {"lector_levantamiento_inicio", "lector_levantamiento_marcha", "lector_levantamiento_fin"} <= set(acciones)
     volcado = "\n".join(f"{a['action']} {a['detail']}" for a in auditoria(srv, pid)) + srv.output()
@@ -438,7 +438,7 @@ def test_error_a_mitad_parcial_y_reanudar_desde_el_primer_bloque_no_leido(srv_er
     assert fin["estado"] == "listo" and fin["bloques_hechos"] == 3
     res = resultado(s, pid, lid).json()
     assert [i["pagina"] for i in res["items"]] == [1, 2, 3]
-    assert sql(s, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE levantamiento_id = ?", (lid,))[0]["n"] == 0
+    assert sql(s, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE levantamiento_id = ?", (lid,))[0]["n"] == 1
     assert pedir(s, "adm_a", "POST", ruta(pid, f"levantamientos/{lid}/reanudar")).status_code == 409   # ya listo
     s.guion_ruta.write_text(json.dumps([bloque(1), {"_error": "limite"}]), encoding="utf-8")
 
@@ -511,7 +511,7 @@ def test_reinicio_a_mitad_deja_parcial_sin_relanzar_y_se_puede_continuar():
         import sqlite3
         con = sqlite3.connect(s.db_path, timeout=30)
         con.execute("UPDATE lector_levantamientos SET estado = 'en_curso', terminado_en = NULL WHERE id = ?", (lid2,))
-        con.execute("INSERT INTO lector_levantamiento_textos (levantamiento_id, project_id, paginas_z) VALUES (?, ?, 'x')", (lid2, pid))
+        con.execute("UPDATE lector_levantamiento_textos SET paginas_z = 'x' WHERE levantamiento_id = ?", (lid2,))
         con.commit()
         antes = con.execute("SELECT COUNT(*) FROM lector_lecturas").fetchone()[0]
         con.close()

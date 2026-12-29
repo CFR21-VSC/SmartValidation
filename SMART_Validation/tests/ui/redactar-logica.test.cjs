@@ -585,6 +585,13 @@ const UI = path.join(RAIZ, 'ui');
     for (const m of ['pagina_citada_sin_lugar', 'pagina_recortada', 'regla_sin_fuente', 'logica_con_regla']) assert.ok(!/otro motivo/.test(L.descartesPorMotivo({ [m]: 1 })[0].texto), m);
     assert.match(L.textoHallazgoAutoverificacion({ codigo: 'critico_con_logica_no_documentada', donde: 'URS-001' }), /ninguna fuente describe.*\(URS-001\)/);
   });
+  caso('FRS: el aviso de manual sin texto aparece con su conteo y desaparece cuando el servidor no lo manda', () => {
+    const t = L.avisosDe({ avisos: ['manual_sin_texto'], detalle: { manual_sin_texto: { n: 1 } } }, 'FRS');
+    assert.deepStrictEqual(t, ['El manual se leyó antes de que el texto quedara guardado: para que el FRS pueda citar las páginas, volvé a leerlo.']);
+    assert.match(L.avisosDe({ avisos: ['manual_sin_texto'], detalle: { manual_sin_texto: { n: 3 } } }, 'FRS')[0], /volvé a leerlo \(3 manuales\)\.$/);
+    assert.doesNotMatch(L.avisosDe({ avisos: ['manual_sin_texto'], detalle: { manual_sin_texto: { n: '<b>' } } }, 'FRS')[0], /</);
+    assert.deepStrictEqual(L.avisosDe({ avisos: [], detalle: {} }, 'FRS'), []);
+  });
   caso('FRS: la cobertura cuenta cálculos y lógica no documentada', () => {
     const d = L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, total_reglas: 2, total_logica_no_documentada: 1, urs_logica_no_documentada: [{ id: 'URS-002', tipo: 'M', criticidad: 'ALTO' }, { id: '<x>' }] });
     assert.match(d.resumen, /Cálculos y reglas: 2\. URS con lógica no documentada: 1\./);

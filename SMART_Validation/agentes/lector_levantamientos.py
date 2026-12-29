@@ -5,9 +5,12 @@ columnas leidas siempre por nombre. Tres tablas aditivas:
   lector_levantamientos            un levantamiento por (proyecto, documento, texto, versiones, modelo); estado, progreso por
                                    bloque, costo, resultado y depuracion. Un solo levantamiento ACTIVO (en_cola o en_curso)
                                    por documento: lo garantiza un indice unico parcial, no la memoria del proceso.
-  lector_levantamiento_textos      el texto de las paginas (comprimido) mientras el levantamiento se puede continuar. Se
-                                   borra al terminar bien (listo) o al cancelar. Es el unico lugar donde el servidor guarda
-                                   texto de un manual; el resto del lector solo guarda ids, paginas y huellas.
+  lector_levantamiento_textos      el texto de las paginas (comprimido). Se conserva mientras el levantamiento se puede
+                                   continuar y, cuando termina bien (listo), mientras sea el vigente de su documento: lo leen
+                                   los redactores para citar el manual. Se borra al cancelar, al reemplazarlo otro
+                                   levantamiento del mismo documento, si el documento se retira y con el proyecto. Es el unico
+                                   lugar donde el servidor guarda texto de un manual; el resto del lector solo guarda ids,
+                                   paginas y huellas. Ningun endpoint lo devuelve.
   lector_levantamiento_decisiones  lo que decide la persona por item, con quien y cuando.
 El dinero se reserva por bloque en el libro del lector (lector_lecturas, tipos levantamiento y depuracion), asi cuenta
 contra el mismo tope por proyecto que la propuesta de descripcion. Nada de este modulo imprime ni audita texto libre.
@@ -178,6 +181,43 @@ def borrar_texto(db, levantamiento_id: str) -> None:
     db.execute("DELETE FROM lector_levantamiento_textos WHERE levantamiento_id = ?", (levantamiento_id,))
 
 
+def vigente_de(db, project_id: str, documento_id: str):
+    """Id del levantamiento vigente de un documento (el `listo` mas reciente, el que leen los redactores) o None."""
+    f = db.execute("SELECT id FROM lector_levantamientos WHERE project_id = ? AND documento_id = ? AND estado = 'listo' "
+                   "ORDER BY creado_en DESC, id DESC LIMIT 1", (project_id, documento_id)).fetchone()
+    return None if f is None else f["id"]
+
+
+def _borrar_reemplazados(db, project_id: str, documento_id: str) -> None:
+    """Borra el texto de los levantamientos detenidos del documento que no son el vigente."""
+    db.execute("DELETE FROM lector_levantamiento_textos WHERE levantamiento_id IN (SELECT id FROM lector_levantamientos "
+               "WHERE project_id = ? AND documento_id = ? AND id <> ? AND estado NOT IN ('en_cola', 'en_curso'))",
+               (project_id, documento_id, vigente_de(db, project_id, documento_id) or ""))
+
+
+def purgar_textos(db) -> None:
+    """Red de seguridad (idempotente): no queda texto de un levantamiento cancelado, superado por un `listo` mas reciente del
+    mismo documento, ni de un documento retirado."""
+    db.execute(
+        "DELETE FROM lector_levantamiento_textos WHERE levantamiento_id IN (SELECT l.id FROM lector_levantamientos l "
+        "WHERE l.estado NOT IN ('en_cola', 'en_curso') AND (l.estado = 'cancelado' "
+        "OR EXISTS (SELECT 1 FROM lector_documentos d WHERE d.id = l.documento_id AND d.retirado_en IS NOT NULL) "
+        "OR EXISTS (SELECT 1 FROM lector_levantamientos n WHERE n.project_id = l.project_id AND n.documento_id = l.documento_id "
+        "AND n.estado = 'listo' AND (n.creado_en > l.creado_en OR (n.creado_en = l.creado_en AND n.id > l.id)))))")
+
+
+def guardar_texto_vigente(db, project_id: str, levantamiento_id: str, paginas: list[dict]) -> bool:
+    """Guarda el texto de un levantamiento `listo` vigente que no lo tiene (leido antes de que se conservara), si es el mismo
+    texto que se leyo (misma huella). No llama al modelo. True si lo guardo."""
+    lev = obtener(db, project_id, levantamiento_id)
+    if (lev is None or lev["estado"] != "listo" or lev["con_texto"] or lev["huella_texto"] != huella_paginas(paginas)
+            or vigente_de(db, project_id, lev["documento_id"]) != levantamiento_id):
+        return False
+    return db.execute("INSERT INTO lector_levantamiento_textos (levantamiento_id, project_id, paginas_z) VALUES (?, ?, ?) "
+                      "ON CONFLICT (levantamiento_id) DO NOTHING",
+                      (levantamiento_id, project_id, _comprimir(paginas))).rowcount == 1
+
+
 # ── Estimado ──────────────────────────────────────────────────────────────
 
 def estimar_total(codigo: str, paginas: list[dict], modelo: str, saldo_usd) -> dict:
@@ -309,10 +349,8 @@ def crear(db, project_id, documento_id, *, paginas: list[dict], clave: str, huel
         raise ErrorLevantamiento("levantamiento_en_curso", "Ya hay un levantamiento en marcha para este manual.") from None
     db.execute("INSERT INTO lector_levantamiento_textos (levantamiento_id, project_id, paginas_z) VALUES (?, ?, ?)",
                (lev_id, project_id, _comprimir(paginas)))
-    # Un solo texto guardado por manual: el de los levantamientos anteriores (no activos) ya no hace falta.
-    db.execute("DELETE FROM lector_levantamiento_textos WHERE levantamiento_id IN (SELECT id FROM lector_levantamientos "
-               "WHERE project_id = ? AND documento_id = ? AND id <> ? AND estado NOT IN ('en_cola', 'en_curso'))",
-               (project_id, documento_id, lev_id))
+    # El texto de los anteriores ya no hace falta, salvo el del vigente: sigue siendolo hasta que el nuevo termine bien.
+    _borrar_reemplazados(db, project_id, documento_id)
     return lev_id
 
 
@@ -419,8 +457,8 @@ def guardar_avance(db, levantamiento_id: str, *, bloques_total: int, bloques_hec
 
 def finalizar(db, levantamiento_id: str, *, estado: str, error_codigo: str | None, gastado_usd: float,
               depuracion: dict | None = None, duenio: str | None = None) -> bool:
-    """en_curso -> estado final. listo y cancelado borran el texto. False si ya no estaba en_curso (o no era de este
-    trabajador)."""
+    """en_curso -> estado final. cancelado borra el texto; listo lo conserva y borra el de los levantamientos que reemplaza.
+    False si ya no estaba en_curso (o no era de este trabajador)."""
     if estado not in ("listo", "parcial", "tope", "error", "cancelado"):
         raise ValueError("estado")
     t = ahora()
@@ -430,8 +468,11 @@ def finalizar(db, levantamiento_id: str, *, estado: str, error_codigo: str | Non
         "AND (? IS NULL OR duenio = ?)",
         (estado, error_codigo, float(gastado_usd), None if depuracion is None else json.dumps(depuracion, ensure_ascii=False),
          t, t, levantamiento_id, duenio, duenio))
-    if cur.rowcount == 1 and estado in ("listo", "cancelado"):
+    if cur.rowcount == 1 and estado == "cancelado":
         borrar_texto(db, levantamiento_id)
+    elif cur.rowcount == 1 and estado == "listo":
+        lev = obtener_por_id(db, levantamiento_id)
+        _borrar_reemplazados(db, lev["project_id"], lev["documento_id"])
     return cur.rowcount == 1
 
 

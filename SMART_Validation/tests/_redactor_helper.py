@@ -58,7 +58,7 @@ CONFIRMACIONES_GAMP4 = {"S": 4, "P": 2, "D": 2, "ctx_proceso": "Alta", "ctx_dato
                         "ctx_servicio": "Baja", "juicio_ds": "Opcional"}
 
 
-def sembrar_hlra(s, pid, *, descripcion=True, categoria="GAMP 4", gampi=True, consentimiento="3", levantamiento=True):
+def sembrar_hlra(s, pid, *, descripcion=True, categoria="GAMP 4", gampi=True, consentimiento="4", levantamiento=True):
     """Proyecto listo para el HLRA: descripcion, categoria decidida con corrida aceptada de Gampi, un levantamiento listo (3 funciones
     «usa») y consentimiento vigente. Reemplaza los marcadores de documento del guion por los ids reales."""
     con = _con(s.db_path)

@@ -130,3 +130,19 @@ def test_dos_manuales_a_la_vez_no_pasan_el_tope(url_base, pg):
     finally:
         s.stop()
         shutil.rmtree(d, ignore_errors=True)
+
+
+def test_el_texto_queda_al_terminar_se_puede_volver_a_guardar_y_la_limpieza_corre(srv_lev, pg):
+    pid = sembrar(pg)
+    doc = _doc(srv_lev, pid, "MAN-0001")
+    assert _iniciar(srv_lev, pid, doc)[0] == 202
+    _esperar_fin(pg, pid)
+    contar = "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE project_id = ?"
+    assert pg.uno(contar, (pid,))["n"] == 1
+    from agentes import lector_levantamientos as lv
+    lv.purgar_textos(pg)
+    assert pg.uno(contar, (pid,))["n"] == 1                       # el del vigente no se toca
+    pg.execute("DELETE FROM lector_levantamiento_textos WHERE project_id = ?", (pid,))
+    estado, j = _iniciar(srv_lev, pid, doc)                       # releer el mismo manual: lo guarda sin volver a pagar
+    assert estado == 200 and j["reutilizado"] is True and j["levantamiento"]["con_texto"] is True, j
+    assert pg.uno(contar, (pid,))["n"] == 1

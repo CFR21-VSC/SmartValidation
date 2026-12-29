@@ -320,6 +320,7 @@
         if (aviso) nodos.push(nodoAviso(aviso));
         nodos.push(el('p', 'lm-nota lv-intro', 'Reedi lee el manual completo, página por página, y arma la lista de lo que el manual declara: requerimientos del sistema, funciones, respaldo y restauración, y sectores, permisos, roles y perfiles. Después marcás qué se usa en el proceso.'));
         nodos.push(el('p', 'lm-nota', 'Cuesta unos centavos de dólar por manual; antes de empezar ves el costo y confirmás. El PDF no sale de tu computadora: Reedi recibe solo el texto.'));
+        nodos.push(el('p', 'lm-nota lv-conserva', 'El texto del manual queda guardado en el proyecto para que los redactores puedan citarlo. Se borra si cancelás la lectura, si reemplazás el documento o si se borra el proyecto.'));
         const docs = (S.datos.documentos || []).filter(function (d) { return !d.retirado && d.en_ficha; });
         const sinFicha = (S.datos.documentos || []).filter(function (d) { return !d.retirado && !d.en_ficha; });
         if (!docs.length) nodos.push(el('p', 'lm-vacio', 'No hay manuales listos para leer. Cargá uno desde «Leer un manual» y dalo de alta en la ficha.'));
@@ -428,6 +429,11 @@
         if (ex.listo) {
             nodos.push(el('p', 'lm-nota', 'Este mismo texto ya se levantó: no hace falta pagar de nuevo.'));
             fila.appendChild(boton('Ver el resultado', 'lm-btn-primario lv-ver-resultado', function () { vistaResultado(ex.listo); }));
+            if (est.falta_texto) {
+                nodos.push(el('p', 'lm-nota', 'El texto del manual no quedó guardado en esa lectura. Guardalo para que los redactores puedan citar sus páginas: no cuesta nada.'));
+                const g = boton('Guardar el texto y ver el resultado', 'lm-btn-secundario lv-guardar-texto', function () { iniciar(doc, cuerpo, est, g); });
+                fila.appendChild(g);
+            }
         } else if (ex.en_marcha) {
             nodos.push(el('p', 'lm-nota', 'Este manual ya se está leyendo.'));
             fila.appendChild(boton('Ver el avance', 'lm-btn-primario lv-ver-avance', function () { vistaAvance(ex.en_marcha); }));

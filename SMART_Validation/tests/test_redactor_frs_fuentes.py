@@ -113,7 +113,8 @@ def test_urs_en_alcance_sin_tipo_o_criticidad_frena_y_nombra_los_ids():
     d["secciones"][1]["filas"][-1][4] = {"text": "???"}
     r = reunir(mundo_frs_ok(), {"URS": d})
     assert r["ok"] is False and r["faltantes"] == ["urs_sin_dato"] and r["paquete"] is None
-    assert r["detalle"] == {"urs_sin_dato": {"ids": ["URS-005"], "otros": 0}}
+    assert r["detalle"]["urs_sin_dato"] == {"ids": ["URS-005"], "otros": 0}
+    assert r["detalle"]["manual_sin_texto"] == {"n": 1}      # el escenario no guarda texto: solo el conteo
     assert "hacer algo" not in json.dumps(r)                 # nombra el id, nunca el texto
     assert "urs_sin_dato" not in ff.AVISOS and "urs_sin_dato" in ff.FALTANTES
 

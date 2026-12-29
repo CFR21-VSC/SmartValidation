@@ -102,7 +102,8 @@ def live_server():
 
 # Las pruebas unitarias del libro de Reedi arman una base minima (sin agent_runs ni las tablas del mapeador): ahi el gasto
 # es solo el del libro. El total compartido entre agentes se prueba en test_gasto_proyecto y en las pruebas de rutas.
-_SOLO_LIBRO_DEL_LECTOR = ("test_lector_lecturas", "test_lector_levantar_trabajo", "test_lector_tanda_final")
+_SOLO_LIBRO_DEL_LECTOR = ("test_lector_lecturas", "test_lector_levantar_trabajo", "test_lector_tanda_final",
+                          "test_lector_conserva_texto")
 
 
 @pytest.fixture(autouse=True)

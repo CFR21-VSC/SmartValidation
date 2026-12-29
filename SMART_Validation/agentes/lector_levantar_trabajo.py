@@ -148,11 +148,12 @@ class Trabajador:
         return n
 
     def _mantenimiento(self) -> None:
-        """Una vez cada diez minutos: borra el texto guardado de lo que quedo a medias hace mas de 7 dias."""
+        """Una vez cada diez minutos: borra el texto que ya no corresponde y el de lo que quedo a medias hace mas de 7 dias."""
         if time.monotonic() - self._ultimo_mantenimiento < 600 and self._ultimo_mantenimiento:
             return
         self._ultimo_mantenimiento = time.monotonic()
         try:
+            lev_mod.purgar_textos(self._get_db())
             for lid, pid in lev_mod.vencer_textos(self._get_db()):
                 self._auditar(self._get_db(), "sistema", "lector_levantamiento_texto_vencido", pid,
                               f"Levantamiento {lid}: se borró el texto guardado (más de 7 días sin continuar).")

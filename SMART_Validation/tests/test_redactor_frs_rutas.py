@@ -398,7 +398,7 @@ def test_un_urs_en_alcance_sin_dato_frena_con_su_id_y_sin_gastar(srv):
     sembrar_documento(srv, pid, "URS", doc)
     antes = huella_de_gasto(srv, pid)
     p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
-    assert p["listo"] is False and p["faltantes"] == ["urs_sin_dato"] and p["detalle"] == {"urs_sin_dato": {"ids": ["URS-003"], "otros": 0}}
+    assert p["listo"] is False and p["faltantes"] == ["urs_sin_dato"] and p["detalle"]["urs_sin_dato"] == {"ids": ["URS-003"], "otros": 0}
     r = estimar(srv, pid)
     assert r.status_code == 409 and r.json()["faltantes"] == ["urs_sin_dato"] and r.json()["detalle"]["urs_sin_dato"]["ids"] == ["URS-003"]
     assert "bloquear la cuenta" not in r.text

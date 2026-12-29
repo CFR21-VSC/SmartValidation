@@ -97,13 +97,13 @@ def mundo(tmp_path, request):
     m.con.close()
 
 
-def test_camino_completo_listo_depurado_y_texto_borrado(mundo):
+def test_camino_completo_listo_depurado_y_texto_conservado(mundo):
     lid = mundo.crear()
     assert mundo.get(lid)["estado"] == "en_cola" and lv.cargar_texto(mundo.db, lid)
     assert mundo.correr() == "listo"
     lev = mundo.get(lid)
     assert lev["estado"] == "listo" and lev["bloques_hechos"] == 3 and lev["gastado_usd"] > 0 and lev["progreso"]
-    assert lv.cargar_texto(mundo.db, lid) is None            # el texto no queda guardado al terminar bien
+    assert lv.cargar_texto(mundo.db, lid) == paginas()       # el texto queda guardado para los redactores
     res = lv.cargar_resultado(mundo.db, P, lid)
     assert res["depuracion"]["resultado"] == "depurado"
     items = lv.items_de(res)
