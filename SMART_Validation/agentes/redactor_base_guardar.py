@@ -342,7 +342,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
             f"{len(filas)} requisito(s), {fuera} fuera de alcance. Ids: {muestra}.")
     salida = {"ok": True, "documento": {"code": r.get("code"), "rev": int(r["rev"]), "creado": bool(r.get("created"))},
               "agregados": len(filas), "ids": asignados, "fuera_de_alcance": fuera,
-              "avisos": _avisos_cruzados(db, perfil, pid, leer_documento)}
+              "avisos": _avisos_cruzados(db, perfil, pid, leer_documento)
+                        + (list(perfil.avisos_de_paquete(paquete)) if perfil.avisos_de_paquete is not None else [])}
     if registro_pendiente:
         salida["registro_fuentes_pendiente"] = True
     if aceptada:

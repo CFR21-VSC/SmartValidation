@@ -635,6 +635,11 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[3], true), ['volver', 'guardar_igual']);
     assert.strictEqual(L.rotuloCorreccion(v.hallazgos[1]), 'Aplicar corrección');
   });
+  caso('integridad de datos: el hallazgo nombra el tema y el aviso sin dato se muestra', () => {
+    const t = L.textoHallazgoAutoverificacion({ codigo: 'integridad_de_datos_sin_requisito', donde: 'pista_de_auditoria' });
+    assert.strictEqual(t, 'ningún requisito del URS trata la pista de auditoría');
+    assert.match(L.avisoDeDocumento('integridad_de_datos_sin_declarar', 'URS'), /quedó sin hacer/);
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

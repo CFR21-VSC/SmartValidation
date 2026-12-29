@@ -3,7 +3,7 @@ final (no desde `requirementsSummary` ni con las funciones del armador) y lee el
 import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, generico
-from . import redactor_afirmaciones as _af, redactor_procesos_verificar as _pv
+from . import redactor_afirmaciones as _af, redactor_procesos_verificar as _pv, redactor_urs_integridad as _int
 from . import redactor_procesos_verificar as _pv
 
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
@@ -198,6 +198,13 @@ def completitud(ctx):
     return out
 
 
+def integridad(ctx):
+    """Temas de integridad de datos que ningun requisito en alcance toca (solo si la ficha declara registros o firma electronica)."""
+    g = generico()
+    textos = [g._texto_celda(f[1]) for _i, f, fuera, _s in filas_req(ctx) if not fuera and len(f) > 1]
+    return [(_int.CODIGO, tema) for tema in _int.temas_faltantes(textos, ctx.get("paquete"))]
+
+
 def _por_seccion(ctx, sec):
     return sum(1 for _i, f, _x, s in filas_req(ctx) if s is sec)
 
@@ -221,6 +228,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("URS", None), ("URS-NF", None)),
     refs={"URS": None, "URS-NF": None, "GAP": "HLRA"},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.urs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, carencias, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.urs, integridad), completitud=(completitud,),
     menciones=((r"\bsección (\d+)", T_FUNC),), cita=CITA,
     ignorables=(r"^\d+$", r"al menos 1 TC|\d+ usuarios$", r"^[^:]{1,80}: \d+$", r"\d+% de los URS|al menos 1 test case|^1 test|\d+ años"))
