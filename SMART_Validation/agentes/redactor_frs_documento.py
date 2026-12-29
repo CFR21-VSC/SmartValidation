@@ -246,6 +246,12 @@ TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNC
 TITULO_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
 TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA A CONFIRMAR"
 ACCION_LOGICA = "Confirmar en el manual completo o verificar el comportamiento en la prueba OQ"
+INTRO_LOGICA = ("Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica no se encontró en las páginas "
+                "consultadas para ese requerimiento. Debe confirmarse en el manual completo o verificarse el comportamiento en la prueba OQ.")
+INTRO_DESCARTADA = ("Requerimientos de usuario que tratan de un cálculo o de una decisión y quedaron sin una regla verificada: su lógica no se "
+                    "encontró en las páginas consultadas o, donde la fila lo indica, la regla propuesta fue descartada por la verificación. "
+                    "Debe confirmarse en el manual completo o verificarse el comportamiento en la prueba OQ.")
+ACCION_DESCARTADA = "Se propuso una regla que la verificación descartó ({}). " + ACCION_LOGICA
 SIN_PAGINAS = "No recibió ninguna página del manual"
 SIN_REGISTRO_PAGINAS = "Sin registro de las páginas consultadas"      # filas guardadas antes de registrarlas
 TITULO_ORIGENES = "ORÍGENES POR REQUISITO"
@@ -468,13 +474,19 @@ def _pagina_consultada(ref: str, paquete: dict) -> str:
     return ref + (" (parcial)" if (tn.pagina_de(paquete, ref) or {}).get("recortada") else "")
 
 
-def _fila_logica(d: dict, paginas: dict, paquete: dict) -> list:
+def _descartadas_por_urs(filas_logica: list) -> dict:
+    """{urs: motivo} de las filas de logica vigentes cuyo URS tuvo una regla que la verificacion descarto."""
+    return {u: i["campos"]["descartada"] for i in _vivos(filas_logica) if "descartada" in i["campos"] for u in i["campos"]["urs_origen"]}
+
+
+def _fila_logica(d: dict, paginas: dict, paquete: dict, descartadas: dict) -> list:
     return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
             _celda_crit(d["criticidad"]),
-            (", ".join(_pagina_consultada(r, paquete) for r in paginas[d["id"]]) or SIN_PAGINAS) if d["id"] in paginas else SIN_REGISTRO_PAGINAS, ACCION_LOGICA]
+            (", ".join(_pagina_consultada(r, paquete) for r in paginas[d["id"]]) or SIN_PAGINAS) if d["id"] in paginas else SIN_REGISTRO_PAGINAS,
+            ACCION_DESCARTADA.format(descartadas[d["id"]]) if d["id"] in descartadas else ACCION_LOGICA]
 
 
-def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=(), paginas_logica=None) -> list:
+def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=(), paginas_logica=None, descartadas=None) -> list:
     urs, gamp4 = paquete["urs"], str(paquete["gamp"]) == "4"
     ficha = paquete.get("ficha") or {}
     funcionales = [i for i in ordenados if i["clase"] == "funcional"]
@@ -573,10 +585,8 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
                            intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))
     if cob["urs_logica_no_documentada"]:
         secs.append(_tabla(TITULO_LOGICA, ["URS", "Tipo", "Criticidad", "Páginas consultadas", "Acción"], [70, 30, 65, 125, 165],
-                           [_fila_logica(d, paginas_logica or {}, paquete) for d in cob["urs_logica_no_documentada"]], compact=True,
-                           intro="Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica no se encontró en las páginas "
-                                 "consultadas para ese requerimiento. Debe confirmarse en el manual completo o verificarse el comportamiento "
-                                 "en la prueba OQ."))
+                           [_fila_logica(d, paginas_logica or {}, paquete, descartadas or {}) for d in cob["urs_logica_no_documentada"]], compact=True,
+                           intro=INTRO_DESCARTADA if descartadas else INTRO_LOGICA))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))
@@ -655,7 +665,8 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""} for r in roles],
         "trazabilidad": {"recibeDe": ["URS"], "alimentaA": ["DS", "POQ", "MTR"]},
-        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos, destinos, _paginas_por_urs(filas_logica)),
+        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos, destinos, _paginas_por_urs(filas_logica),
+                                _descartadas_por_urs(filas_logica)),
         CLAVE_ORIGENES: {ids[i["id"]]: [{"tipo": o["tipo"], "ref": o["ref"]} for o in i["origenes"]] for i in ordenados}}
     return {"documento": doc, "ids": ids}
 

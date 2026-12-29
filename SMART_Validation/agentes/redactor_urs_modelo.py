@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.14", "R-URS-VER-0.31"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.14", "R-URS-VER-0.32"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -44,6 +44,7 @@ _CLAVES_REQ_BASE = frozenset(("clase", "grupo", "texto", "origenes", "tipo_propu
 _CLAVES_REQ = _CLAVES_REQ_BASE | {"carencia"}      # `carencia`: el requisito corrige algo que la fuente documenta como faltante o mal
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _RE_CIFRA = re.compile(r"\d+(?:[.,]\d+)*")
+_RE_HORA_DE_RELOJ = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 _RE_INFINITIVO = re.compile(r"[a-záéíóúñ]+(?:ar|er|ir|ír)\b")
 _RE_NEGACION_INICIAL = re.compile(r"^no\s+")
 # sustantivos y adjetivos comunes que terminan como un infinitivo pero no lo son
@@ -357,7 +358,13 @@ def figuras_de(texto) -> frozenset:
     «media hora» -> 0.5 h), con la unidad que les sigue normalizada (min/minutos, h/hs/horas, % / por ciento)."""
     if not isinstance(texto, str):
         return frozenset()
-    figuras = {(_num(m.group(0)), _unidad(texto, m.end())) for m in _RE_CIFRA.finditer(texto)}
+    minutos = {m.start(1) for m in _RE_HORA_DE_RELOJ.finditer(texto)}
+    figuras = set()
+    for m in _RE_CIFRA.finditer(texto):
+        u = _unidad(texto, m.end())
+        if m.start() in minutos and u not in _CANON_UNIDAD.values():      # tras una hora («00:00 promedia») la palabra no es su unidad
+            u = None
+        figuras.add((_num(m.group(0)), u))
     figuras.update(_palabras_numericas(_sin_acentos(texto.casefold())))
     return frozenset(figuras)
 
@@ -396,9 +403,10 @@ def _texto_del_origen(o: dict, paquete: dict) -> str:
         return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
     if o["tipo"] == "mapa":
         p = next(p for p in paquete["mapa"]["pasos"] if p["id"] == o["ref"])
-        d = p.get("decision") or {}
+        d = p.get("decision") if isinstance(p.get("decision"), dict) else {}
+        salidas = d.get("salidas") if isinstance(d.get("salidas"), list) else []
         partes = [p.get(k) for k in ("proceso", "quien", "donde", "dato")] + [d.get("pregunta")]
-        partes += [s.get("etiqueta") for s in d.get("salidas") or [] if isinstance(s, dict)]
+        partes += [s.get("etiqueta") for s in salidas if isinstance(s, dict)]
         return " ".join(x for x in partes if isinstance(x, str))
     v = _valor_ficha(paquete["ficha"], o["ref"])
     texto = _texto_de_ficha(v)

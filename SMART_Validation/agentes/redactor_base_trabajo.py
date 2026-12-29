@@ -467,6 +467,8 @@ class Trabajador:
                 progreso[-1]["urs_descartados"] = res["urs_descartados"]
             if ok and res.get("al_ira"):
                 progreso[-1]["al_ira"] = res["al_ira"]
+            if ok and res.get("reglas_descartadas"):
+                progreso[-1]["reglas_descartadas"] = res["reglas_descartadas"]      # solo URS y codigo del motivo
             if ok:
                 items = [{**it, "campos": perfil.campos_de_item(it)} for it in perfil.enriquecer(res["items"], paquete)]
                 if perfil.residual is not None:       # falla cerrado: nada baja por un control hasta que la segunda lectura lo sostenga
@@ -479,6 +481,8 @@ class Trabajador:
                     return "perdido"
                 hechas.add(tanda["id"])
                 self._retirar(trabajo, perfil, descartados, progreso[-1]["descartados"])
+                for fila_id, campos in perfil.anotar_descartes(alm.filas_de(db, tid), progreso):
+                    alm.actualizar_campos(db, tid, fila_id, campos, self._duenio)
             if not alm.guardar_avance(db, tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso,
                                       descartados=descartados, duenio=self._duenio):
                 return "perdido"

@@ -161,7 +161,7 @@ PERFIL = Perfil(
     texto_sistema=mod.texto_sistema, esquema_salida=mod.esquema_salida, texto_sistema_calificado=mod.texto_sistema_calificado,
     mensaje_usuario=mod.mensaje_usuario, estimar=mod.estimar,
     verificar=verificar, redactar_tanda=redactar_tanda, verificar_texto_editado=mod.verificar_texto_editado,
-    repetidos=mod.repetidos, vincular=mod.vincular, fusionar=mod.fusionar_reglas, anotar_tanda=mod.anotar_paginas, segunda_busqueda=mod.segunda_busqueda, retirar=mod.logica_ya_en_regla,
+    repetidos=mod.repetidos, vincular=mod.vincular, fusionar=mod.fusionar_reglas, anotar_tanda=mod.anotar_paginas, anotar_descartes=mod.anotar_descartes, segunda_busqueda=mod.segunda_busqueda, retirar=mod.logica_ya_en_regla,
     paquete_de_correccion=mod.paquete_de_correccion, repesca=repesca, rondas_repesca=2, repesca_informada=repesca_informada,
     campos_de_item=campos_de_item, fila_publica=fila_publica,
     armar=armar, autoverificacion=autov.DECLARACION, meta_de=dfr.meta_de, cobertura=cobertura, versiones_vigentes=mod.versiones_vigentes)

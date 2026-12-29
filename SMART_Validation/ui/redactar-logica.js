@@ -76,7 +76,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   urs_obligatorio_sin_frs: 'un URS obligatorio o crítico que quedó sin requisito',
   destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
   critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
-  critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión no se encontró en las páginas consultadas',
+  critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión no se encontró en las páginas consultadas o cuya regla propuesta descartó la verificación',
   logica_posible_en_otra_regla: 'un URS con lógica a confirmar que parece estar descrita en una regla del FRS que cita otro URS',
   acceso_a_procedimiento: 'un URS sobre control de acceso que se cierra con un procedimiento, sin una función del sistema',
   calculo_sin_regla: 'un URS de criticidad crítica que trata de un cálculo o de una decisión y no tiene regla ni figura en lógica a confirmar',
@@ -678,6 +678,8 @@ export function avisosDeConsolidacion(fila) {
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
   if (d && d.c === 'riesgo_sobre_alcance' && fila.estado === 'descartado') out.push('Se descartó porque su requisito solo delimita el alcance o el entorno y la falla trata de otra función. Si no es así, «Volver a pendiente» la recupera; revisá entonces la exclusión del requisito.');
   if (d && d.c === 'logica_ya_en_regla' && fila.estado === 'descartado') out.push('Salió de la lista de lógica a confirmar porque una regla del documento ya cita este requerimiento. Si no es así, «Volver a pendiente» la recupera.');
+  const m = fila && fila.clase === 'logica_no_documentada' && fila.campos ? fila.campos.descartada : null;
+  if (typeof m === 'string' && Object.hasOwn(MOTIVOS, m)) out.push('Se propuso una regla para este requerimiento y la verificación la descartó (' + m + ': ' + MOTIVOS[m] + '). Confirmá en el manual o verificalo en la prueba OQ.');
   return out;
 }
 // El riesgo que se conservó aunque cuelga solo de requisitos que delimitan el alcance o el entorno (lo calcula el servidor).

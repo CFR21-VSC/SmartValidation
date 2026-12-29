@@ -17,7 +17,7 @@ from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redact
 from . import config, lector_lecturas, redactor_frs_raices as rz
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.14", "R-FRS-VER-0.38"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.14", "R-FRS-VER-0.39"
 CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
 CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
@@ -902,6 +902,29 @@ def anotar_paginas(tanda: dict, paquete: dict, previas) -> list:
     return cambios
 
 
+def _descartadas_de(progreso) -> dict:
+    """{URS: motivo} de las reglas que la verificacion descarto en las tandas de un trabajo (el primer motivo de cada URS)."""
+    salida: dict = {}
+    for p in progreso or []:
+        for u, m in (p.get("reglas_descartadas") or {}).items():
+            salida.setdefault(u, m)
+    return salida
+
+
+def anotar_descartes(filas, progreso) -> list:
+    """[(id de fila, campos)]: las filas de «logica a confirmar» de un URS con una regla descartada en cualquier tanda, anterior o posterior
+    a la fila. No muta las entradas."""
+    por_urs, cambios = _descartadas_de(progreso), []
+    for f in filas:
+        c = f.get("campos") or {}
+        if f.get("clase") != CLASE_LOGICA or f.get("estado") == "descartado" or "descartada" in c:
+            continue
+        motivo = next((por_urs[u] for u in c.get("urs_origen") or [] if u in por_urs), None)
+        if motivo:
+            cambios.append((f["id"], {**c, "descartada": motivo}))
+    return cambios
+
+
 def pendientes_de_logica(filas, paquete: dict) -> list:
     """Los URS que van a la segunda busqueda: los que estan en «logica a confirmar» y los criticos que tratan de un calculo o de una decision
     sin regla, sin logica asentada y sin destino. Ninguno que ya cite una regla. Criticos primero; despues, el orden del URS."""
@@ -935,7 +958,8 @@ def paquete_de_correccion(paquete: dict, trabajo: dict) -> dict:
     """El paquete mas las paginas que consulto cada URS en el trabajo (tandas, repescas y segunda busqueda), para la correccion que agrega
     una fila de «logica a confirmar». No muta el paquete."""
     hechas = {p.get("tanda") for p in trabajo.get("progreso") or [] if p.get("resultado") == "redactado"}
-    return {**paquete, "consultas": tf.consultadas_por_urs(paquete, trabajo.get("plan") or [], hechas)}
+    return {**paquete, "consultas": tf.consultadas_por_urs(paquete, trabajo.get("plan") or [], hechas),
+            "descartadas": _descartadas_de(trabajo.get("progreso"))}
 
 
 def _misma_regla(a: dict, b: dict) -> bool:
@@ -965,6 +989,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         crudo = {**crudo, "requisitos": [r for r in crudo["requisitos"] if r not in ajenos], "sin_funcion": [], "contradicciones": []}
     ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
     items, vistos, vinculos = [], {}, []
+    reglas_descartadas: dict = {}       # {URS de la tanda: motivo}: su fila «a confirmar» no puede decir que no se encontro
     for r in crudo["requisitos"]:
         depurado = _detalle_con_fuente(r, paquete, ctx)
         sin_detalle, r = depurado is not r, depurado
@@ -991,11 +1016,18 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                 previos.append((_plano(r["texto"]), None))      # el item se completa abajo
         if motivo is not None:
             descartados[motivo] = descartados.get(motivo, 0) + 1
+            if isinstance(r, dict) and r.get("clase") == CLASE_REGLA and isinstance(r.get("urs_origen"), list):
+                for u in r["urs_origen"]:
+                    if u in (tanda.get("items") or []):
+                        reglas_descartadas.setdefault(u, motivo)
             continue
         items.append(_item_de(r, tanda))
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
     items += _destinos(crudo.get("sin_funcion", []), items, vinculos, tanda, paquete, descartados)
     items += _sin_logica(crudo.get(CLASE_LOGICA, []), items, tanda, paquete, descartados, ctx.get("paginas") or [])
+    for i in items:
+        if i["clase"] == CLASE_LOGICA and i["campos"]["urs_origen"][0] in reglas_descartadas:
+            i["campos"]["descartada"] = reglas_descartadas[i["campos"]["urs_origen"][0]]
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
     for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
@@ -1021,7 +1053,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     for motivo, clave in (("pagina_citada_sin_lugar", "paginas_sin_lugar"), ("pagina_recortada", "paginas_recortadas")):
         if ctx.get(clave):
             descartados[motivo] = ctx[clave]
-    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "vinculos": vinculos}
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "vinculos": vinculos,
+            "reglas_descartadas": reglas_descartadas}
 
 
 def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
@@ -1169,13 +1202,16 @@ def campos_destino_ok(c) -> bool:
 
 def campos_logica_ok(c) -> bool:
     """Forma exacta de `campos` de una fila de logica no documentada: un solo URS y, desde que se registran, las referencias «SIGLA:pN» de las
-    paginas que recibio su tanda (las filas guardadas antes no las traen)."""
+    paginas que recibio su tanda (las filas guardadas antes no las traen). `descartada` es el codigo del motivo por el que la verificacion
+    descarto una regla propuesta para ese URS."""
     if not isinstance(c, dict):
         return False
     paginas = c.get("paginas", [])
     if not isinstance(paginas, list) or not all(isinstance(x, str) and tf._RE_REF_PAGINA.fullmatch(x) for x in paginas):
         return False
-    return (set(c) - {"paginas"} == _CLAVES_CAMPOS_LOGICA and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
+    if "descartada" in c and not (isinstance(c["descartada"], str) and c["descartada"] in MOTIVOS_DESCARTE):
+        return False
+    return (set(c) - {"paginas", "descartada"} == _CLAVES_CAMPOS_LOGICA and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
             and isinstance(c["urs_origen"][0], str) and bool(fu_urs.RE_ID_URS.fullmatch(c["urs_origen"][0])))
 
 

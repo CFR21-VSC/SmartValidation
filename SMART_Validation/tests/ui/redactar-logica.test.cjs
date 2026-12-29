@@ -283,6 +283,12 @@ const UI = path.join(RAIZ, 'ui');
     assert.match(L.avisosDeConsolidacion({ estado: 'descartado', confirmado: { _consolidacion: { c: 'logica_ya_en_regla' } } })[0], /ya cita este requerimiento/);
     for (const d of L.descartesPorMotivo({ detalle_sin_fuente: 1, fuera_de_modo_logica: 1, logica_ya_en_regla: 1 })) assert.notStrictEqual(d.texto, 'otro motivo');
   });
+  caso('FRS: la fila a confirmar dice que la regla propuesta se descartó, con el código', () => {
+    const fila = { clase: 'logica_no_documentada', estado: 'propuesto', campos: { urs_origen: ['URS-002'], descartada: 'cifra_sin_origen' } };
+    assert.match(L.avisosDeConsolidacion(fila)[0], /la verificación la descartó \(cifra_sin_origen: cifra sin origen\)/);
+    assert.strictEqual(L.avisosDeConsolidacion({ ...fila, campos: { urs_origen: ['URS-002'] } }).length, 0);
+    assert.strictEqual(L.avisosDeConsolidacion({ ...fila, campos: { descartada: 'texto libre' } }).length, 0);
+  });
   caso('FRS: GAMP 3 no se ofrece («No aplica») y con GAMP 4 o 5 y un trabajo guardado dice «Guardado»', () => {
     const e = L.estadoDeDocumento({ tipo: 'FRS', aplica: { valor: 'no', motivo: 'categoria' } });
     assert.strictEqual(e.ofrece, false); assert.strictEqual(e.etiqueta, 'No aplica');

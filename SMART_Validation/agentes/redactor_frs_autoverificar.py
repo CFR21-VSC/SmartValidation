@@ -366,6 +366,8 @@ def _fila_de_logica(filas, urs_id, paquete):
         campos["paginas"] = list(consultas)
     elif any(f.get("tanda") == tanda["id"] for f in filas):
         campos["paginas"] = tn.contexto_de_tanda(tanda, paquete, por_citas=True)["paginas"]
+    if urs_id in (paquete.get("descartadas") or {}):
+        campos["descartada"] = paquete["descartadas"][urs_id]
     return {"id": f"agregada-{urs_id}", "tanda": tanda["id"], "orden": 0, "clase": fm.CLASE_LOGICA, "grupo": tanda["grupo"],
             "texto": fm._plano(r["texto"]), "origenes": [], "campos": campos, "estado": "aceptado", "confirmado": {}}
 

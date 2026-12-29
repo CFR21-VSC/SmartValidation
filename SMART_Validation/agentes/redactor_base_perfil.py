@@ -174,6 +174,10 @@ def _sin_segunda_busqueda(filas, paquete, plan, hechas):
     return []
 
 
+def _sin_descartes_anotados(filas, progreso) -> list:
+    return []
+
+
 def _nada_que_retirar(filas):
     return []
 
@@ -225,6 +229,7 @@ class Perfil:
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     fusionar: Callable = _sin_fusion       # (items, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     anotar_tanda: Callable = _sin_anotacion   # (tanda redactada, paquete, filas de otras tandas) -> [(id de fila, campos nuevos)]
+    anotar_descartes: Callable = _sin_descartes_anotados   # (filas del trabajo, progreso) -> [(id de fila, campos nuevos)]
     # busqueda optativa tras las repescas: (filas, paquete, plan, tandas hechas) -> tandas con `modo` (si no entran en el gasto o fallan,
     # el trabajo termina igual)
     segunda_busqueda: Callable = _sin_segunda_busqueda
