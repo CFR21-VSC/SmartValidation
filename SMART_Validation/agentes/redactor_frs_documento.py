@@ -245,6 +245,8 @@ TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
 TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
 TITULO_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
 TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA A CONFIRMAR"
+LEYENDA_REGLAS = ("Cada cálculo o regla se verifica contra la página citada antes de usarlo en una prueba, en especial exponentes, "
+                  "subíndices, símbolos y unidades, que pueden perderse al extraer el texto del manual.")
 ACCION_LOGICA = "Confirmar en el manual completo o verificar el comportamiento en la prueba OQ"
 INTRO_LOGICA = ("Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica no se encontró en las páginas "
                 "consultadas para ese requerimiento. Debe confirmarse en el manual completo o verificarse el comportamiento en la prueba OQ.")
@@ -579,7 +581,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     if reglas:
         secs.append(_tabla(TITULO_REGLAS, ["Nombre", "Entradas", "Regla", "Resultado", "URS", "Origen"], [70, 75, 130, 80, 50, 50],
                            [_fila_regla(r, urs, paquete) for r in reglas], compact=True,
-                           intro="Cálculos y reglas de decisión del sistema, tal como los describe la fuente citada en la columna «Origen»."))
+                           intro="Cálculos y reglas de decisión del sistema, tal como los describe la fuente citada en la columna «Origen». " + LEYENDA_REGLAS))
     if destinos:          # todos los declarados, tambien el que ademas tiene un requisito: la autoverificacion lo lee de aca
         secs.append(_tabla(TITULO_SIN_FUNCION, ["URS", "Tipo", "Criticidad", "Destino"], [80, 40, 75, 260], [_fila_destino(d) for d in destinos],
                            intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))

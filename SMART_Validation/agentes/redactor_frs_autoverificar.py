@@ -290,7 +290,7 @@ def completitud(ctx):
 
 LOGICA_EN_REGLA, ACCESO_A_PROCEDIMIENTO, CALCULO_SIN_REGLA = "logica_posible_en_otra_regla", "acceso_a_procedimiento", "calculo_sin_regla"
 # pasos ("item", referencia, clave, valor) que cambian las filas del trabajo para armar el documento (ver `corregir_filas`)
-VINCULAR_LOGICA, QUITAR_DESTINO, AGREGAR_LOGICA = "vincular_logica", "quitar_destino", "agregar_logica"
+QUITAR_DESTINO, AGREGAR_LOGICA = "quitar_destino", "agregar_logica"
 
 
 def _ofrecer(ctx, codigo, donde, a, ref, clave, valor=""):
@@ -302,24 +302,18 @@ def _filas_de_tabla(ctx, titulo):
 
 
 def _logica_en_otra_regla(ctx, urs) -> list:
-    """Un URS con logica a confirmar que trata de lo mismo que una regla del FRS que cita otro URS. Solo la regla mas afin."""
+    """Un URS con logica a confirmar que quiza trata de lo mismo que una regla del FRS que cita otro URS. Solo la regla mas afin. Es un
+    aviso: las palabras en comun no alcanzan para proponer que se vinculen, asi que no tiene correccion."""
     g, out = generico(), []
     reglas = [f for f in _filas_de_tabla(ctx, T_REGLAS) if len(f) > 4]
     if not reglas:
         return out
-    from . import redactor_frs_documento as dfr, redactor_frs_modelo as fm
-    items = dfr._ordenados_por_tanda([i for i in ctx["items"] if i.get("clase") == fm.CLASE_REGLA], fm.CLASE_REGLA)     # el orden de la tabla
     for u in sorted(_con_logica_pendiente(ctx) & set(urs)):
         candidatas = [(_rz.afinidad(urs[u].get("texto"), " ".join(g._texto_celda(c) for c in f[:4])), -k)
                       for k, f in enumerate(reglas, 1) if u not in _RE_URS.findall(g._texto_celda(f[4]).upper())]
         mejor, k = max(candidatas, default=(0, 0))
-        if not mejor:
-            continue
-        donde = f"{u}.regla-{-k}"
-        out.append((LOGICA_EN_REGLA, donde))
-        it = items[-k - 1] if -k <= len(items) else None
-        if it is not None and fm._union_urs(it["campos"]["urs_origen"], [u]) is not None:
-            _ofrecer(ctx, LOGICA_EN_REGLA, donde, "vincular a la regla", it["id"], VINCULAR_LOGICA, u)
+        if mejor:
+            out.append((LOGICA_EN_REGLA, f"{u}.regla-{-k}"))
     return out
 
 
@@ -380,15 +374,6 @@ def corregir_filas(filas, ref, clave, valor, paquete):
     def de(f, clase, urs_id):
         return f.get("clase") == clase and urs_id in ((f.get("campos") or {}).get("urs_origen") or [])
 
-    if clave == VINCULAR_LOGICA:
-        regla = next((f for f in filas if f.get("id") == ref and f.get("clase") == fm.CLASE_REGLA), None)
-        if regla is None or not any(de(f, fm.CLASE_LOGICA, valor) for f in filas):
-            return None
-        union = fm._union_urs(regla["campos"]["urs_origen"], [valor])
-        if union is None:
-            return None
-        nueva = {**regla, "campos": {**regla["campos"], "urs_origen": union}}
-        return [nueva if f is regla else f for f in filas if not de(f, fm.CLASE_LOGICA, valor)]
     if clave == QUITAR_DESTINO:
         return [f for f in filas if not de(f, fm.CLASE_SIN_FUNCION, ref)]
     if clave == AGREGAR_LOGICA:

@@ -15,9 +15,10 @@ sys.path.insert(0, AQUI)
 import test_redactor_frs_documento as tf  # noqa: E402
 import test_redactor_frs_logica as tl  # noqa: E402
 from _frs_helper import guion_frs, paquete_frs, req  # noqa: E402
+from _permisos_helper import _con  # noqa: E402
 from agentes import redactor_base_trabajo as trabajo, redactor_frs_documento as dfr, redactor_frs_modelo as mod  # noqa: E402
 from agentes import redactor_frs_tandas as ta, redactor_perfil_frs as pf  # noqa: E402
-from test_redactor_frs_rutas import aceptar_todo, guardar, hasta_listo, propuesta, sql  # noqa: E402
+from test_redactor_frs_rutas import aceptar_todo, crear, esperar, guardar, hasta_listo, listo, propuesta, sql  # noqa: E402
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
 UI = os.path.join(os.path.dirname(AQUI), "ui", "redactar-logica.js")
@@ -145,7 +146,7 @@ def test_la_regla_que_queda_suma_los_urs_de_la_descartada():
     previa, otra = _regla(["URS-001"]), req()
     items, cambios, n = mod.fusionar_reglas([_nueva(["URS-002", "URS-001"]), _nueva(["URS-003"])], [previa])
     assert items == [] and n == 2
-    assert cambios == [("f1", {**previa["campos"], "urs_origen": ["URS-001", "URS-002", "URS-003"]})]
+    assert cambios == [("f1", {**previa["campos"], "urs_origen": ["URS-001", "URS-002", "URS-003"]}, previa["origenes"], previa["texto"])]
     assert previa["campos"]["urs_origen"] == ["URS-001"]                       # no muta la entrada
     assert mod.fusionar_reglas([otra], [previa]) == ([otra], [], 0)
     assert pf.PERFIL.fusionar is mod.fusionar_reglas
@@ -160,7 +161,7 @@ def test_si_no_entran_los_urs_quedan_las_dos_reglas():
     assert nuevos == [a, b] and desc == {} and len(a["campos"]["urs_origen"]) == mod.URS_MAX - 1
     a, b = _nueva(["URS-001"]), _nueva(["URS-002"])
     nuevos, desc = mod.repetidos([a, b], [], [], [])
-    assert nuevos == [a] and desc == {"duplicado": 1} and a["campos"]["urs_origen"] == ["URS-001", "URS-002"]
+    assert nuevos == [a] and desc == {"regla_repetida_unida": 1} and a["campos"]["urs_origen"] == ["URS-001", "URS-002"]
 
 
 def test_una_regla_descartada_por_la_persona_no_recibe_urs():
@@ -183,8 +184,10 @@ def test_dentro_de_una_respuesta_tampoco_se_corta_la_union(monkeypatch):
 
 def _guion_reglas():
     salidas = guion_frs()
-    for k, urs, ref in ((0, "URS-001", "{DOC}:aaaa000000000002"), (1, "URS-003", "{DOC}:aaaa000000000003")):
-        salidas[k]["requisitos"].append(req("regla", "se arma el identificador con el prefijo del sector y un correlativo", (urs,),
+    base = "se arma el identificador con el prefijo del sector y un correlativo"
+    for k, urs, ref, texto in ((0, "URS-001", "{DOC}:aaaa000000000002", base),
+                               (1, "URS-003", "{DOC}:aaaa000000000003", base + " al dar de alta cada registro")):
+        salidas[k]["requisitos"].append(req("regla", texto, (urs,),
                                             [{"tipo": "manual", "ref": ref}], rotulo="Identificador de registro",
                                             entradas="prefijo del sector y correlativo", resultado="identificador único del registro"))
     return salidas
@@ -197,9 +200,19 @@ def srv_reglas():
 
 def test_entre_tandas_la_regla_conserva_los_urs_de_las_dos(srv_reglas):
     s = srv_reglas
-    pid, tid = hasta_listo(s)
+    pid = listo(s)
+    # dos items distintos del manual en la misma pagina: es el mismo lugar
+    dep = json.loads(sql(s, "SELECT depuracion_json FROM lector_levantamientos WHERE project_id = ?", (pid,))[0]["depuracion_json"])
+    dep["items"][2].update(pagina=dep["items"][1]["pagina"], paginas=[dep["items"][1]["pagina"]])
+    con = _con(s.db_path)
+    con.isolation_level = None
+    con.execute("UPDATE lector_levantamientos SET depuracion_json = ? WHERE project_id = ?", (json.dumps(dep), pid))
+    con.close()
+    tid = crear(s, pid)
+    assert esperar(s, pid, tid)["estado"] == "listo"
     reglas = [f for f in propuesta(s, pid, tid)["filas"] if f["clase"] == "regla"]
     assert [f["campos"]["urs_origen"] for f in reglas] == [["URS-001", "URS-003"]]
+    assert reglas[0]["texto"].endswith("al dar de alta cada registro")          # queda la mas completa, tambien en la fila que ya estaba
     filas = aceptar_todo(s, pid, tid)
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 200, r.text

@@ -77,7 +77,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
   critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
   critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión no se encontró en las páginas consultadas o cuya regla propuesta descartó la verificación',
-  logica_posible_en_otra_regla: 'un URS con lógica a confirmar que parece estar descrita en una regla del FRS que cita otro URS',
+  logica_posible_en_otra_regla: 'una posibilidad para que la revises, no una afirmación: un URS con lógica a confirmar podría estar descrita en una regla del FRS que cita otro URS',
   acceso_a_procedimiento: 'un URS sobre control de acceso que se cierra con un procedimiento, sin una función del sistema',
   calculo_sin_regla: 'un URS de criticidad crítica que trata de un cálculo o de una decisión y no tiene regla ni figura en lógica a confirmar',
   urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
@@ -181,7 +181,6 @@ export function rotuloCorreccion(h) {
 }
 // Lo que hace la corrección de los controles que cambian qué figura en el documento (el valor que manda el servidor no lleva tildes).
 const TEXTO_DE_CORRECCION = Object.freeze({
-  logica_posible_en_otra_regla: 'Se quita el URS de la lista de lógica a confirmar y se lo vincula a esa regla.',
   acceso_a_procedimiento: 'Se quita el destino: el URS vuelve a necesitar un requisito funcional.',
   calculo_sin_regla: 'Se agrega el URS a la lista de lógica a confirmar.'
 });
@@ -848,6 +847,12 @@ export function filaPendiente(f, campos) {
   return (Array.isArray(campos) ? campos : []).some((c) => seExigeA(c, f.clase, f.campos) && confirmadoDe(f, c.nombre) === null);
 }
 
+export const LEYENDA_REGLAS = 'Cada cálculo o regla se verifica contra la página citada antes de usarlo en una prueba, en especial exponentes, subíndices, símbolos y unidades, que pueden perderse al extraer el texto del manual.';
+// La leyenda que lleva el grupo de una clase en la pantalla de revisión; '' si no tiene.
+export function leyendaDeGrupo(clase) {
+  return clase === 'regla' ? LEYENDA_REGLAS : '';
+}
+
 // [{grupo, clase, tandas, filas, pendientes}] en el orden en que aparece cada grupo.
 export function agruparPropuesta(filas, campos) {
   const grupos = [], por = new Map();
@@ -1030,6 +1035,7 @@ const MOTIVOS = {
   item_citado_sin_lugar: 'aviso, no es un requisito: ítem del manual citado por un URS que no entró en la tanda por el tope de tamaño',
   pagina_citada_sin_lugar: 'aviso, no es un requisito: página del manual citada por un URS que no entró en la tanda por el tope de tamaño',
   pagina_recortada: 'aviso, no es un requisito: página del manual citada que entró recortada por el tope de tamaño',
+  regla_repetida_unida: 'una regla repetida que se unió a otra, con los URS de las dos',
   regla_sin_fuente: 'un cálculo o regla sin una página o un ítem que lo describa', logica_con_regla: 'una «lógica a confirmar» de un URS que ya tiene su cálculo o regla',
   fuera_de_modo_logica: 'en la segunda búsqueda de lógica, algo que no era un cálculo o regla ni una lógica a confirmar', logica_ya_en_regla: 'una «lógica a confirmar» de un URS que ya cita una regla',
   detalle_sin_fuente: 'aviso, no es un requisito: entradas o resultado que la fuente citada no respalda; se dejaron vacíos', desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'

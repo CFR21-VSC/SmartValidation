@@ -11,6 +11,7 @@ Se le inyectan las funciones del servidor (conexion, proveedor, auditoria, lectu
 sin servidor.
 """
 import threading
+from functools import partial
 import time
 import uuid
 
@@ -30,7 +31,7 @@ def _sin_aceptados(ok: bool, res: dict) -> bool:
 
 
 def unir_vinculos(vincular, vinculos, otras, actualizar):
-    """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos[, origenes]) -> bool`; si no se pudo
+    """(items a conservar, fusionados). Escribe el vinculo en la fila que lo recibe con `actualizar(fila_id, campos[, origenes, texto]) -> bool`; si no se pudo
     escribir (la fila ya no esta propuesta o el trabajo ya no es mio), esa fila deja de ser un destino y el funcional se conserva: un URS
     nunca queda sin FRS porque el vinculo no se guardo. Acotado: cada vuelta descarta al menos una fila."""
     restantes = list(otras)
@@ -434,20 +435,20 @@ class Trabajador:
                 otras = [f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
                 previos = [f["texto"] for f in otras]
 
-                def actualizar(fila_id, campos, origenes=None):
+                def actualizar(fila_id, campos, origenes=None, texto=None):
                     return alm.actualizar_campos(db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos,
-                                                 self._duenio, origenes=origenes)
+                                                 self._duenio, origenes=origenes, texto=texto)
                 for fila_id, campos in perfil.anotar_tanda(tanda, paquete, otras):
                     actualizar(fila_id, campos)
                 sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras, actualizar)
                 # lo que repite una fila de otra tanda le suma sus datos en vez de perderlos (mismo mecanismo: si no se puede escribir, se conserva)
-                propios, unidos = unir_vinculos(perfil.fusionar, res["items"], otras, actualizar)
+                propios, unidos = unir_vinculos(partial(perfil.fusionar, paquete=paquete), res["items"], otras, actualizar)
                 res["items"] = list(propios) + list(sueltos)
                 res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
                 if fusionados:
                     extra = {**extra, "duplica_interfaz": extra.get("duplica_interfaz", 0) + fusionados}
                 if unidos:
-                    extra = {**extra, "duplicado": extra.get("duplicado", 0) + unidos}
+                    extra = {**extra, perfil.motivo_fusion: extra.get(perfil.motivo_fusion, 0) + unidos}
                 res["descartados"] = dict(res["descartados"])
                 for motivo, k in extra.items():
                     res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k

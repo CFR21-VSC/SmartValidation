@@ -186,7 +186,7 @@ def _paquete_igual(paquete, trabajo):
     return paquete
 
 
-def _sin_fusion(items, previas=()):
+def _sin_fusion(items, previas=(), paquete=None):
     """Nada se fusiona con las filas de otras tandas: (items, [], 0)."""
     return list(items), [], 0
 
@@ -227,7 +227,8 @@ class Perfil:
     verificar_texto_editado: Callable = _ninguno   # (texto, item, tanda, paquete) -> motivo|None
     repetidos: Callable = _ninguno         # (items, previos, existentes, previas=filas de las otras tandas) -> (items, {motivo: n})
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
-    fusionar: Callable = _sin_fusion       # (items, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
+    fusionar: Callable = _sin_fusion       # (items, filas de otras tandas, paquete=) -> (items a conservar, [(id de fila, campos[, origenes, texto])], fusionados)
+    motivo_fusion: str = "duplicado"       # con que motivo se cuentan los que `fusionar` unio
     anotar_tanda: Callable = _sin_anotacion   # (tanda redactada, paquete, filas de otras tandas) -> [(id de fila, campos nuevos)]
     anotar_descartes: Callable = _sin_descartes_anotados   # (filas del trabajo, progreso) -> [(id de fila, campos nuevos)]
     # busqueda optativa tras las repescas: (filas, paquete, plan, tandas hechas) -> tandas con `modo` (si no entran en el gasto o fallan,

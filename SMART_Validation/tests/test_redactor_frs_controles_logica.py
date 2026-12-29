@@ -155,17 +155,11 @@ def test_la_logica_a_confirmar_no_manda_al_proveedor():
 
 # ── A2. logica posible en otra regla ─────────────────────────────────────────
 
-def test_la_logica_afin_a_una_regla_de_otro_urs_se_informa_y_se_puede_vincular():
+def test_la_logica_afin_a_una_regla_de_otro_urs_solo_se_avisa():
     items = BASE + [regla(), logica()]
-    paquete, hs, fixes, _doc, _todos = revisar(items)
-    assert hs == {(A2, "URS-002.regla-1")}
-    nuevas = corregir(paquete, items, fixes, (A2, "URS-002.regla-1"))
-    assert [i["id"] for i in nuevas] == ["f1", "f2", "f3", "g1"] and items[-1]["id"] == "l1"      # no muta la entrada
-    assert nuevas[-1]["campos"]["urs_origen"] == ["URS-001", "URS-002"] and items[-2]["campos"]["urs_origen"] == ["URS-001"]
-    assert av.aplicar_items(nuevas, fixes[(A2, "URS-002.regla-1")]["aplicar"], paquete, pf.PERFIL) == nuevas      # repetir no duplica
-    _p, hs2, _f, doc, _t = revisar(nuevas)
-    assert hs2 == set() and tabla(doc, dfr.TITULO_LOGICA) == []
-    assert celdas(tabla(doc, dfr.TITULO_REGLAS), 4) == ["URS-001 | URS-002"]
+    _p, hs, fixes, doc, _todos = revisar(items)
+    assert hs == {(A2, "URS-002.regla-1")} and not any(c == A2 for c, _d in fixes)
+    assert celdas(tabla(doc, dfr.TITULO_LOGICA), 0) == ["URS-002"] and celdas(tabla(doc, dfr.TITULO_REGLAS), 4) == ["URS-001"]
 
 
 def test_la_logica_sin_afinidad_o_de_un_urs_que_la_regla_ya_cita_no_se_informa():
@@ -174,12 +168,6 @@ def test_la_logica_sin_afinidad_o_de_un_urs_que_la_regla_ya_cita_no_se_informa()
     assert revisar(BASE + [logica()])[1] == set()
     textos = {**TEXTOS, "URS-002": "dar de baja una muestra con su motivo"}
     assert revisar(BASE + [regla(), logica()], urs_con(textos))[1] == set()
-
-
-def test_si_el_urs_no_entra_en_la_regla_solo_queda_guardar_igual(monkeypatch):
-    monkeypatch.setattr(mod, "URS_MAX", 1)
-    _p, hs, fixes, _d, _t = revisar(BASE + [regla(), logica()])
-    assert hs == {(A2, "URS-002.regla-1")} and (A2, "URS-002.regla-1") not in fixes
 
 
 # ── A3. acceso a procedimiento ───────────────────────────────────────────────
@@ -348,18 +336,19 @@ def test_aplicar_las_correcciones_escribe_una_vez_y_asienta_una_vez(srv):
     assert r.status_code == 422, r.text
     hallazgos = r.json()["hallazgos"]
     con = {h["codigo"]: h for h in hallazgos if "correccion" in h}
-    assert set(con) == NUEVOS, hallazgos
+    assert set(con) == NUEVOS - {A2} and A2 in {h["codigo"] for h in hallazgos}, hallazgos
     lista = [{"codigo": h["codigo"], "donde": h["donde"]} for h in con.values()]
     r = _guardar(s, pid, tid, total, corregir=lista)
     assert r.status_code == 422, r.text
     quedan = r.json()["hallazgos"]
-    assert [(h["codigo"], h["donde"]) for h in quedan] == [("critico_con_logica_no_documentada", "URS-NF-001")]
+    assert [(h["codigo"], h["donde"]) for h in quedan] == [(A2, "URS-002.regla-1"), ("critico_con_logica_no_documentada", "URS-NF-001")] \
+        or sorted((h["codigo"], h["donde"]) for h in quedan) == [("critico_con_logica_no_documentada", "URS-NF-001"), (A2, "URS-002.regla-1")]
     assert _guardado(s, pid) is None and _asientos(s, pid) == (0, 0)
     r = _guardar(s, pid, tid, total, corregir=lista, autoverificacion_aceptada=[{"codigo": h["codigo"], "donde": h["donde"]} for h in quedan])
     assert r.status_code == 200, r.text
     doc = _guardado(s, pid)
-    assert celdas(tabla(doc, dfr.TITULO_REGLAS), 4) == ["URS-001 | URS-002"]
-    assert celdas(tabla(doc, dfr.TITULO_LOGICA), 0) == ["URS-NF-001"] and tabla(doc, dfr.TITULO_SIN_FUNCION) == []
+    assert celdas(tabla(doc, dfr.TITULO_REGLAS), 4) == ["URS-001"]
+    assert celdas(tabla(doc, dfr.TITULO_LOGICA), 0) == ["URS-002", "URS-NF-001"] and tabla(doc, dfr.TITULO_SIN_FUNCION) == []
     assert _asientos(s, pid) == (1, 1)
     r = _guardar(s, pid, tid, total, corregir=lista)
     assert r.status_code == 409 and r.json()["reason"] == "ya_guardado"
@@ -382,14 +371,14 @@ def test_guardar_igual_deja_todo_como_estaba_y_registrado(srv):
 
 
 def test_una_correccion_destapada_por_otra_tambien_se_aplica():
-    """Al pasar un calculo a «a confirmar» puede aparecer su regla candidata: si la persona pide tambien esa correccion, se aplica."""
-    textos = {**TEXTOS, "URS-NF-001": "calcular el promedio de las réplicas de cada muestra"}
+    """Al quitar un destino puede aparecer el calculo sin regla: si la persona pide tambien esa correccion, se aplica."""
+    textos = {**TEXTOS, "URS-NF-001": "rechazar el acceso fuera del límite durante 5 años"}
     doc_urs = urs_con(textos)
-    items = BASE + [funcional("f4", ("URS-NF-002",)), funcional("f5", ("URS-003",)), regla()]
+    items = BASE[:2] + [funcional("f4", ("URS-NF-002",)), funcional("f5", ("URS-003",)), destino("URS-NF-001")]
     paquete, hs, fixes, _doc, _t = revisar(items, doc_urs)
-    assert hs == {(A4, "URS-NF-001")}
-    agregadas = corregir(paquete, items, fixes, (A4, "URS-NF-001"))
-    assert (A2, "URS-NF-001.regla-1") in revisar(agregadas, doc_urs)[1]
+    assert hs == {(A3, "URS-NF-001")}
+    quitado = corregir(paquete, items, fixes, (A3, "URS-NF-001"))
+    assert (A4, "URS-NF-001") in revisar(quitado, doc_urs)[1]
 
     class Db:
         pass
@@ -415,10 +404,14 @@ def test_una_correccion_destapada_por_otra_tambien_se_aplica():
                   analizar=lambda *a: {}, diferencias=lambda *a: {}, escribir=escribir,
                   auditar=lambda db, u, accion, p, texto: asientos.append(accion),
                   meta_de=lambda *a: tf.META)
-        lista = [(A4, "URS-NF-001"), (A2, "URS-NF-001.regla-1")]
-        r = gu.guardar(Db(), perfil, "p", "t1", "u", "ip", corregir=lista, **kw)
+        lista = [(A3, "URS-NF-001"), (A4, "URS-NF-001")]
+        antes = gu.guardar(Db(), perfil, "p", "t1", "u", "ip", corregir=lista, **kw)
+        quedan = [(h["codigo"], h["donde"]) for h in antes["hallazgos"]]
+        r = gu.guardar(Db(), perfil, "p", "t1", "u", "ip", corregir=lista, aceptados=quedan, **kw)
     finally:
         mp.undo()
+    # no queda ninguno de los dos que se pidieron corregir: solo lo que ya decidia la persona
+    assert sorted(c for c, _d in quedan) == ["critico_con_logica_no_documentada", "urs_obligatorio_sin_frs"]
     assert r["ok"], r
-    assert celdas(tabla(escrito["doc"], dfr.TITULO_REGLAS), 4) == ["URS-001 | URS-NF-001"] and tabla(escrito["doc"], dfr.TITULO_LOGICA) == []
+    assert celdas(tabla(escrito["doc"], dfr.TITULO_LOGICA), 0) == ["URS-NF-001"] and tabla(escrito["doc"], dfr.TITULO_SIN_FUNCION) == []
     assert asientos.count("redactor_frs_autoverificacion_corregida") == 1

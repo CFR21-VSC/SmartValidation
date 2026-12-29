@@ -185,7 +185,7 @@ def test_la_cifra_que_esta_solo_en_la_pagina_citada_pasa_y_sin_citarla_no():
 
 def test_dos_reglas_con_el_mismo_nombre_y_texto_son_una():
     v = ver([regla(), regla()])
-    assert [i["clase"] for i in v["items"]] == ["regla"] and v["descartados"] == {"duplicado": 1}
+    assert [i["clase"] for i in v["items"]] == ["regla"] and v["descartados"] == {"regla_repetida_unida": 1}
 
 
 def test_una_regla_no_se_descarta_por_parecerse_a_un_requisito_funcional():
@@ -194,7 +194,7 @@ def test_una_regla_no_se_descarta_por_parecerse_a_un_requisito_funcional():
     nuevos, desc = mod.repetidos([v["items"][1]], [v["items"][0]["texto"]], [], [v["items"][0]])
     assert len(nuevos) == 1 and desc == {}
     nuevos, desc = mod.repetidos([copy.deepcopy(v["items"][1])], [v["items"][1]["texto"]], [], [v["items"][1]])
-    assert nuevos == [] and desc == {"duplicado": 1}
+    assert nuevos == [] and desc == {"regla_repetida_unida": 1}
 
 
 @pytest.mark.parametrize("entrada,motivo", [

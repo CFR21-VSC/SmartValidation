@@ -17,7 +17,7 @@ from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redact
 from . import config, lector_lecturas, redactor_frs_raices as rz
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.14", "R-FRS-VER-0.39"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.14", "R-FRS-VER-0.40"
 CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
 CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
@@ -25,6 +25,15 @@ ORIGENES_DE_REGLA = ("pagina", "manual")          # sin una de estas fuentes no 
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
 LARGO_TEXTO_REGLA, LARGO_ENTRADAS, LARGO_RESULTADO = (20, 600), (10, 300), (10, 300)
 URS_MAX, ORIGENES_MAX = 8, 3
+# Dos reglas son la misma si salen del mismo lugar y dicen lo mismo. Ante la duda no se unen: perder una regla distinta es peor que repetir una.
+MOTIVO_REGLA_UNIDA = "regla_repetida_unida"
+REGLA_RAICES_COMUNES = 0.85            # de las raices del texto corto, cuantas tiene que tener el largo para darlo por contenido
+# lo que el texto normalizado pierde o las raices no ven, y cambia la regla
+_RE_SIMBOLOS = re.compile(r"[<>≤≥≠=+×÷*/^√±%]")
+_NEGACIONES = frozenset(("no", "sin", "nunca", "ni", "excepto", "salvo"))
+_OPERACIONES = ("promedi", "median", "desvi", "suma", "resta", "multipli", "divid", "divisi", "maxim", "minim", "acept", "rechaz", "aprob",
+                "aprueb", "mayor", "menor", "super", "inferi", "antes", "despues", "aument", "disminu", "bloque", "desbloque", "habilit",
+                "inhabilit")
 # Un URS que no se resuelve con una funcion del sistema se cierra con un destino: lo propone el modelo y lo confirma una persona.
 CLASE_SIN_FUNCION = "sin_funcion"
 DESTINOS = {"procedimiento": "Procedimiento operativo", "infraestructura": "Infraestructura (se evalúa en el IRA)",
@@ -39,7 +48,7 @@ MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexisten
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
                     "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion", "item_citado_sin_lugar", "regla_sin_fuente", "logica_con_regla", "pagina_citada_sin_lugar",
-                    "pagina_recortada", "fuera_de_modo_logica", "detalle_sin_fuente", "logica_ya_en_regla")
+                    "pagina_recortada", "fuera_de_modo_logica", "detalle_sin_fuente", "logica_ya_en_regla", "regla_repetida_unida")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones", CLASE_REGLA: "Cálculos y reglas"}
 LARGO_POR_CLASE = {**{c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}, CLASE_REGLA: LARGO_TEXTO_REGLA}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion", "entradas", "resultado")      # los que la persona puede corregir ademas del texto
@@ -805,15 +814,6 @@ def _union_urs(actuales: list, nuevos: list):
     return union if len(union) <= URS_MAX else None
 
 
-def _absorbe(regla: dict, urs_ids: list) -> bool:
-    """Suma a `regla` los URS de su repetida. False (y no la toca) si no entran todos: entonces quedan las dos."""
-    union = _union_urs(regla["campos"]["urs_origen"], urs_ids)
-    if union is None:
-        return False
-    regla["campos"]["urs_origen"] = union
-    return True
-
-
 def _fusionar_urs(item: dict, urs_ids: list) -> None:
     """Suma al item que se queda los URS de origen de su duplicado (hasta URS_MAX), en orden y sin repetir."""
     actuales = item["campos"]["urs_origen"]
@@ -962,9 +962,72 @@ def paquete_de_correccion(paquete: dict, trabajo: dict) -> dict:
             "descartadas": _descartadas_de(trabajo.get("progreso"))}
 
 
-def _misma_regla(a: dict, b: dict) -> bool:
-    """Dos reglas son la misma si tienen el mismo nombre y casi el mismo texto: dos formulas parecidas con otro nombre son dos."""
-    return um._norm(a["campos"]["rotulo"]) == um._norm(b["campos"]["rotulo"]) and um._parecido(a["texto"], b["texto"])
+def _lugares(origenes, paquete) -> set:
+    """De donde sale una regla: cada pagina o item del manual que cita y, con el paquete, la hoja del documento en que estan."""
+    por_ref = um._por_ref(paquete) if paquete else {}
+    lugares = set()
+    for o in origenes or []:
+        if not isinstance(o, dict) or o.get("tipo") not in ORIGENES_DE_REGLA:
+            continue
+        lugares.add((o["tipo"], o["ref"]))
+        if o["tipo"] == "manual" and o["ref"] in por_ref:
+            documento, item = por_ref[o["ref"]]
+            if isinstance(item.get("pagina"), int):
+                lugares.add(("hoja", documento.get("documento_id"), item["pagina"]))
+        elif o["tipo"] == "pagina" and paquete:
+            pagina = tf.pagina_de(paquete, o["ref"])
+            if pagina is not None:
+                lugares.add(("hoja", pagina["documento_id"], pagina["n"]))
+    return lugares
+
+
+def _mismo_texto(a: str, b: str) -> bool:
+    """Equivalente sin tildes, mayusculas, puntuacion ni espacios, o el corto contenido en el largo por sus raices. Nunca si cambian las
+    cifras, los simbolos, las negaciones o la operacion."""
+    a, b = _plano(a), _plano(b)
+    na, nb = um._norm(a), um._norm(b)
+    if (sorted(_RE_SIMBOLOS.findall(a)) != sorted(_RE_SIMBOLOS.findall(b)) or um.cifras_de(a) != um.cifras_de(b)
+            or sorted(p for p in na.split() if p in _NEGACIONES) != sorted(p for p in nb.split() if p in _NEGACIONES)):
+        return False
+    if na.replace(" ", "") == nb.replace(" ", ""):
+        return True
+    (_c, corto), (_l, largo) = sorted(((len(na), na), (len(nb), nb)))
+    raices_c, raices_l = rz.raices(corto), rz.raices(largo)
+    if len(raices_c) < rz.AFINIDAD_MINIMA or len(raices_c & raices_l) < REGLA_RAICES_COMUNES * len(raices_c):
+        return False
+    ops = lambda t: {o for o in _OPERACIONES for p in t.split() if p.startswith(o)}      # noqa: E731
+    # si el corto trae algo que el largo no dice, las operaciones de los dos tienen que ser exactamente las mismas
+    return ops(corto) == ops(largo) if raices_c - raices_l else ops(corto) <= ops(largo)
+
+
+def _misma_regla(a: dict, b: dict, paquete=None) -> bool:
+    """La misma pagina o item de origen y el mismo texto; el nombre no cuenta (cada tanda la bautiza a su manera)."""
+    return bool(_lugares(a.get("origenes"), paquete) & _lugares(b.get("origenes"), paquete)) and _mismo_texto(a["texto"], b["texto"])
+
+
+def _unir_reglas(queda: dict, otra: dict):
+    """{texto, origenes, campos} de las dos en una: la mas larga entera, con los URS de ambas y los origenes de ambas (primero los suyos,
+    hasta ORIGENES_MAX). None si los URS no entran en URS_MAX: entonces quedan las dos. No muta las entradas."""
+    union = _union_urs(queda["campos"]["urs_origen"], otra["campos"]["urs_origen"])
+    if union is None:
+        return None
+    larga, corta = (otra, queda) if len(otra["texto"]) > len(queda["texto"]) else (queda, otra)
+    origenes = []
+    for o in [*larga["origenes"], *corta["origenes"]]:
+        if o not in origenes:
+            origenes.append(dict(o))
+    return {"texto": larga["texto"], "origenes": origenes[:ORIGENES_MAX], "campos": {**larga["campos"], "urs_origen": union}}
+
+
+def _absorber_en(candidatas: list, nueva: dict, paquete=None) -> bool:
+    """Une `nueva` a la primera de `candidatas` que sea la misma regla y admita sus URS (la modifica). False si no hay ninguna."""
+    for regla in candidatas:
+        if regla["clase"] == CLASE_REGLA and _misma_regla(regla, nueva, paquete):
+            union = _unir_reglas(regla, nueva)
+            if union is not None:
+                regla.update(union)
+                return True
+    return False
 
 
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
@@ -1001,8 +1064,8 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         if motivo is None and r["clase"] == CLASE_REGLA:
             nueva = _item_de(r, tanda)
-            if any(i["clase"] == CLASE_REGLA and _misma_regla(i, nueva) and _absorbe(i, r["urs_origen"]) for i in items):
-                descartados["duplicado"] = descartados.get("duplicado", 0) + 1
+            if _absorber_en(items, nueva, paquete):
+                descartados[MOTIVO_REGLA_UNIDA] = descartados.get(MOTIVO_REGLA_UNIDA, 0) + 1
             else:
                 items.append(nueva)
             continue
@@ -1084,23 +1147,24 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     return None
 
 
-def fusionar_reglas(items: list, previas) -> tuple:
-    """(items a conservar, [(id de fila, campos nuevos)], fusionadas). Una regla que repite la de otra tanda no se pierde: sus URS se suman
-    a la que queda. Si no entran todos, se conservan las dos. No muta las entradas."""
+def fusionar_reglas(items: list, previas, paquete=None) -> tuple:
+    """(items a conservar, [(id de fila, campos, origenes, texto)], fusionadas). Una regla que repite la de otra tanda no se pierde: en la
+    fila que ya estaba queda la mas larga de las dos, con los URS y los origenes de ambas. Si los URS no entran, se conservan las dos. No
+    muta las entradas."""
     reglas = [f for f in previas or [] if f.get("clase") == CLASE_REGLA and f.get("estado") != "descartado"]
     sueltos, cambios, n = [], {}, 0
     for it in items:
-        for fila in (f for f in reglas if it["clase"] == CLASE_REGLA and _misma_regla(f, it)):
-            campos = cambios.get(fila["id"]) or fila["campos"]
-            union = _union_urs(campos["urs_origen"], it["campos"]["urs_origen"])
+        for fila in (reglas if it["clase"] == CLASE_REGLA else ()):
+            vigente = cambios.get(fila["id"]) or fila
+            union = _unir_reglas(vigente, it) if _misma_regla(vigente, it, paquete) else None
             if union is not None:
-                if union != campos["urs_origen"]:
-                    cambios[fila["id"]] = {**campos, "urs_origen": union}
+                if any(union[k] != vigente[k] for k in union):
+                    cambios[fila["id"]] = {**vigente, **union}
                 n += 1
                 break
         else:
             sueltos.append(it)
-    return sueltos, list(cambios.items()), n
+    return sueltos, [(i, c["campos"], c["origenes"], c["texto"]) for i, c in cambios.items()], n
 
 
 def repetidos(items: list, previos, existentes, previas=()) -> tuple:
@@ -1115,7 +1179,7 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     conjuntos = {frozenset(af.claves_de_origen(f.get("origenes"))) for f in previas or [] if f.get("clase") in af.CLASES_DE_PUNTO}
     reglas = [f for f in previas or [] if f.get("clase") == CLASE_REGLA]
     con_logica = {u for f in previas or [] if f.get("clase") == CLASE_LOGICA for u in f["campos"]["urs_origen"]}
-    aceptados, n = [], 0
+    aceptados, n, unidas = [], 0, 0
     for it in items:
         if it["clase"] == CLASE_SIN_FUNCION:
             aceptados.append(it)
@@ -1128,12 +1192,10 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             aceptados.append(it)
             continue
         if it["clase"] == CLASE_REGLA:
-            urs_ids = it["campos"]["urs_origen"]
-            iguales = [r for r in reglas if _misma_regla(r, it)]
             # solo se descarta si sus URS quedan en la otra: ya los tiene, o es de esta misma lista y le entran
-            if (any(set(urs_ids) <= set(r["campos"]["urs_origen"]) for r in iguales)
-                    or any(any(r is a for a in aceptados) and _absorbe(r, urs_ids) for r in iguales)):
-                n += 1
+            if (any(set(it["campos"]["urs_origen"]) <= set(r["campos"]["urs_origen"]) and _misma_regla(r, it) for r in reglas
+                    if not any(r is a for a in aceptados)) or _absorber_en(aceptados, it)):
+                unidas += 1
                 continue
             reglas.append(it)
             aceptados.append(it)
@@ -1152,7 +1214,7 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             continue
         vistos.append((it["texto"], it))
         aceptados.append(it)
-    return aceptados, ({"duplicado": n} if n else {})
+    return aceptados, {m: k for m, k in (("duplicado", n), (MOTIVO_REGLA_UNIDA, unidas)) if k}
 
 
 def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):

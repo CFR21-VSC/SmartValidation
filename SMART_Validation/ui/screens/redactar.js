@@ -11,7 +11,7 @@ import { buildHash } from '../router.js';
 import {
   PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, documentoExistente, avisosDeEstado, avisoDeDocumento,
   filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
-  agruparPropuesta, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
+  agruparPropuesta, leyendaDeGrupo, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
   valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisoDeAlcance, avisosDeConsolidacion, avisosDeCoherencia, avisosDeControlConsiderado, bloqueConsolidacion, calculoDeFila, textoPrioridad, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
   partesResaltadas, estadoVerif, salidasDeParcial, preguntaDeBrecha, filaConHallazgoAbierto, filaEnPanelAparte, resumenVerificacion, pasadaSoloVerifica,
@@ -752,6 +752,7 @@ export async function renderRedactar(ctx) {
           'Confirmar todos los de este grupo') : null),
         el('div', { class: 'sv-redactor-grupo__nota sv-sub' }, juntos ? 'Acepta todo lo pendiente del grupo tal como está.'
           : 'Cada ' + U(1) + ' de este grupo se confirma eligiendo sus datos: no hay confirmación en bloque.'),
+        leyendaDeGrupo(g.clase) ? el('p', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, leyendaDeGrupo(g.clase)) : null,
         g.filas.map((x) => fila(x, ++n))));
     }
     if (rv) hijos.push(...panelesAparte());
