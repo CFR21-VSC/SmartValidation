@@ -76,6 +76,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   urs_obligatorio_sin_frs: 'un URS obligatorio o crítico que quedó sin requisito',
   destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
   critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
+  critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión ninguna fuente describe',
   urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
   fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
@@ -211,6 +212,7 @@ export function intervaloDeConsulta(trabajo) {
 const ROTULO_FICHA = { roles_usuarios: 'roles', interfaces: 'interfaces', ia: 'IA', instalacion: 'instalación' };
 const RE_PASO = /^P\d{1,4}$/;
 const RE_SIGLA = /^[A-Z]{2,6}$/;
+const RE_PAGINA = /^([A-Z]{2,6}(?:-[A-Z0-9]{1,10})?)(?:~\d{1,3})?:p(\d{1,5})$/;
 // «Manual (MAN) pág. 37» | «Mapa del proceso, paso P7» | «Ficha: roles». Lo demás, «Origen desconocido».
 export function etiquetaOrigen(o) {
   if (!o || typeof o !== 'object') return 'Origen desconocido';
@@ -218,6 +220,10 @@ export function etiquetaOrigen(o) {
     const sigla = typeof o.sigla === 'string' && RE_SIGLA.test(o.sigla) ? ' (' + o.sigla + ')' : '';
     const pag = Number.isInteger(o.pagina) && o.pagina > 0 ? ' pág. ' + o.pagina : '';
     return 'Manual' + sigla + pag;
+  }
+  if (o.tipo === 'pagina') {
+    const m = typeof o.ref === 'string' ? RE_PAGINA.exec(o.ref) : null;
+    return m ? 'Manual (' + m[1] + ') pág. ' + m[2] : 'Manual';
   }
   if (o.tipo === 'mapa') return typeof o.ref === 'string' && RE_PASO.test(o.ref) ? 'Mapa del proceso, paso ' + o.ref : 'Mapa del proceso';
   if (o.tipo === 'ficha') {
@@ -239,6 +245,9 @@ export function formatoUsd(n) {
   return 'USD ' + (n < 0.01 ? n.toFixed(4) : n.toFixed(2)).replace('.', ',');
 }
 
+// Se cuentan junto a los descartes, pero no son elementos descartados.
+const AVISOS_DE_CONTEXTO = ['item_citado_sin_lugar', 'pagina_citada_sin_lugar', 'pagina_recortada'];
+
 // Pasos del avance: «T01: redactada (3 requisitos)» a partir del progreso del trabajo (sin texto de requisitos).
 export function resumenTanda(p) {
   const r = p && p.resultado;
@@ -246,7 +255,7 @@ export function resumenTanda(p) {
   const n = Number.isInteger(p && p.requisitos) ? p.requisitos : 0;
   const nombre = typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda';
   if (r === 'redactado' && p.sin_aceptados === true) {         // el modelo devolvió elementos y el verificador los descartó a todos
-    const d = p.descartados && typeof p.descartados === 'object' ? Object.entries(p.descartados).reduce((a, [m, k]) => a + (m !== 'item_citado_sin_lugar' && Number.isInteger(k) ? k : 0), 0) : 0;
+    const d = p.descartados && typeof p.descartados === 'object' ? Object.entries(p.descartados).reduce((a, [m, k]) => a + (!AVISOS_DE_CONTEXTO.includes(m) && Number.isInteger(k) ? k : 0), 0) : 0;
     return nombre + ': sin elementos aceptados (' + d + (d === 1 ? ' descartado)' : ' descartados)');
   }
   return nombre + ': ' + t + (r === 'redactado' ? ' (' + n + (n === 1 ? ' requisito)' : ' requisitos)') : '');
@@ -304,10 +313,12 @@ export const DOCUMENTOS = {
       interfaz: [['URS de origen', 'urs_origen'], ['Protocolo', 'protocolo', null, 'A definir'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
       desempeno: [['Métrica', 'rotulo'], ['URS de origen', 'urs_origen']],
       error: [['Tipo de error', 'rotulo'], ['Notificación', 'notificacion'], ['URS de origen', 'urs_origen']],
-      sin_funcion: [['URS', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']]
+      sin_funcion: [['URS', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
+      regla: [['Nombre', 'rotulo'], ['Entradas', 'entradas'], ['Resultado', 'resultado'], ['URS de origen', 'urs_origen']],
+      logica_no_documentada: [['URS', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']]
     },
     // lo que la persona puede corregir además del texto (el servidor lo verifica igual que el texto): [clave, rotulo] por clase
-    editables: { interfaz: [['protocolo', 'Protocolo']], desempeno: [['rotulo', 'Métrica']], error: [['rotulo', 'Tipo de error'], ['notificacion', 'Notificación']] },
+    editables: { interfaz: [['protocolo', 'Protocolo']], desempeno: [['rotulo', 'Métrica']], error: [['rotulo', 'Tipo de error'], ['notificacion', 'Notificación']], regla: [['rotulo', 'Nombre'], ['entradas', 'Entradas'], ['resultado', 'Resultado']] },
     requisitos: [
       ['urs', 'URS guardado del proyecto', ['urs_faltante', 'urs_ambiguo', 'urs_sin_requisitos', 'urs_sin_dato'], 'documentos'],
       ['gamp', 'Categoría GAMP 4 o 5 decidida', ['categoria_sin_decidir', 'categoria_fuera_de_matriz', 'frs_no_aplica_gamp', 'gamp_distinto_del_urs', 'hlra_no_aplica'], 'ficha'],
@@ -372,7 +383,7 @@ export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
   funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha', riesgo: 'Riesgo', exclusion: 'Requisito sin riesgo',
-  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', sin_funcion: 'Requerimiento sin función del sistema', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
+  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', sin_funcion: 'Requerimiento sin función del sistema', regla: 'Cálculo o regla', logica_no_documentada: 'Lógica no documentada en las fuentes', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
 
@@ -758,7 +769,7 @@ export function controlesDeConfirmacion(campos, fila, tipo) {
 }
 
 // El texto de una fila de destino es el del URS: no se edita.
-export const sePuedeEditar = (fila) => !(fila && fila.clase === 'sin_funcion');
+export const sePuedeEditar = (fila) => !(fila && (fila.clase === 'sin_funcion' || fila.clase === 'logica_no_documentada'));
 
 // Lo que se manda como `confirmar` de un ítem, a partir de lo elegido en los selectores (texto): {valores} o {falta: rótulo del primer dato sin elegir
 // o fuera de rango}. Los enteros salen como enteros; el servidor valida igual.
@@ -965,13 +976,17 @@ export function filasCobertura(c) {
     const sinFuente = (Array.isArray(c.requisitos_sin_fuente) ? c.requisitos_sin_fuente : []).filter(Array.isArray)
       .map((l) => l.filter((x) => typeof x === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(x)).join(', ')).filter(Boolean);
     const totalSinFuente = Number.isInteger(c.total_requisitos_sin_fuente) ? c.total_requisitos_sin_fuente : sinFuente.length;
+    const conLogica = (Array.isArray(c.urs_logica_no_documentada) ? c.urs_logica_no_documentada : []).filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
+    const totalLogica = Number.isInteger(c.total_logica_no_documentada) && c.total_logica_no_documentada >= conLogica.length ? c.total_logica_no_documentada : conLogica.length;
+    const logica = Number.isInteger(c.total_reglas) ? ' Cálculos y reglas: ' + c.total_reglas + '. URS con lógica no documentada: ' + totalLogica + '.' : '';
     return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.'
-        + (totalDestino ? ' ' + totalDestino + ' con destino fuera del FRS.' : ''),
+        + (totalDestino ? ' ' + totalDestino + ' con destino fuera del FRS.' : '') + logica,
       listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
         { titulo: 'URS no funcionales sin FRS (' + nf.length + ')', items: nf.map(etiqueta) },
         { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }]
         .concat(totalDestino ? [{ titulo: 'URS con destino fuera del FRS (' + totalDestino + ')',
           items: conDestino.map((u) => etiqueta(u) + ' · ' + rotuloOpcion('destino', u.destino)) }] : [])
+        .concat(totalLogica ? [{ titulo: 'URS con lógica no documentada (' + totalLogica + ')', items: conLogica.map(etiqueta) }] : [])
         .concat(totalSinFuente ? [{ titulo: 'Requisitos sin detalle de una fuente (repiten el URS) (' + totalSinFuente + ')', items: sinFuente }] : [])
         .concat(enPunto.length ? [{ titulo: 'Tratados como punto abierto (' + enPunto.length + ')', items: enPunto.map(etiqueta) }] : []),
       notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
@@ -995,6 +1010,9 @@ const MOTIVOS = {
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
   item_citado_sin_lugar: 'aviso, no es un requisito: ítem del manual citado por un URS que no entró en la tanda por el tope de tamaño',
+  pagina_citada_sin_lugar: 'aviso, no es un requisito: página del manual citada por un URS que no entró en la tanda por el tope de tamaño',
+  pagina_recortada: 'aviso, no es un requisito: página del manual citada que entró recortada por el tope de tamaño',
+  regla_sin_fuente: 'un cálculo o regla sin una página o un ítem que lo describa', logica_con_regla: 'una «lógica no documentada» de un URS que ya tiene su cálculo o regla',
   desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
