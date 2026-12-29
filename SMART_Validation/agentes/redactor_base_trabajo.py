@@ -21,7 +21,7 @@ from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_
 _EPS = 1e-6
 
 
-AVISOS_DE_CONTEXTO = ("item_citado_sin_lugar",)      # se cuentan junto a los descartes, pero no son elementos descartados
+AVISOS_DE_CONTEXTO = ("item_citado_sin_lugar", "pagina_citada_sin_lugar", "pagina_recortada")      # se cuentan junto a los descartes, pero no son elementos descartados
 
 
 def _sin_aceptados(ok: bool, res: dict) -> bool:

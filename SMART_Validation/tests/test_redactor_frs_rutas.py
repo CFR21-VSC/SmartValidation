@@ -11,7 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from _frs_helper import guion_frs, sembrar_frs, urs_doc  # noqa: E402
+from _frs_helper import guion_frs, req, sembrar_frs, urs_doc  # noqa: E402
+from agentes import lector_levantamientos as lv  # noqa: E402
 from _redactor_helper import sembrar_documento  # noqa: E402
 from test_lector_rutas import auditoria, nuevo, pedir, ses, sql  # noqa: E402
 from test_redactor_urs_rutas import _fixture  # noqa: E402
@@ -39,6 +40,21 @@ def srv_tope():
 @pytest.fixture(scope="module")
 def srv_cupo():
     yield from _fixture(guion_frs(), REDACTOR_URS_TANDAS_DIA_USUARIO="2")
+
+
+def guion_con_logica():
+    """El guion del escenario mas, en la primera tanda, un calculo citado a la pagina que lo describe y un URS con logica no documentada."""
+    salidas = guion_frs()
+    salidas[0]["requisitos"].append(req("regla", "se toma el prefijo del sector y se le agrega un correlativo de 7 digitos", ("URS-001",),
+                                        [{"tipo": "pagina", "ref": "MAN:p3"}], rotulo="Código de muestra",
+                                        entradas="prefijo del sector y correlativo", resultado="código único de la muestra"))
+    salidas[0]["logica_no_documentada"].append({"urs": "URS-002"})
+    return salidas
+
+
+@pytest.fixture(scope="module")
+def srv_logica():
+    yield from _fixture(guion_con_logica())
 
 
 def listo(s, **kw):
@@ -125,7 +141,7 @@ def test_recorrido_completo_frs(srv):
     p = pedir(srv, "adm_a", "GET", rf(pid, "precondiciones")).json()
     assert p["listo"] is True and p["faltantes"] == [] and p["tipo"] == "FRS" and p["modos"] == ["nuevo"]
     assert [(c["nombre"], c["clases"]) for c in p["campos_item"]] == [("destino", ["sin_funcion"])] and p["campos_documento"] == []
-    assert p["largos"] == {**{c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}, "punto_abierto": [35, 300], "contradiccion_no_declarada": [35, 300]}
+    assert p["largos"] == {**{c: [20, 300] for c in ("funcional", "interfaz", "desempeno", "error")}, "regla": [20, 600], "punto_abierto": [35, 300], "contradiccion_no_declarada": [35, 300]}
     e = estimar(srv, pid).json()
     assert e["tandas"] == 4
     tid = crear(srv, pid)
@@ -148,6 +164,34 @@ def test_recorrido_completo_frs(srv):
     assert contenido["document"]["extras"]["Total de FRS"] == "6 requerimientos funcionales (5 funcionales + 1 de interfaz)"
     from agentes import redactor_frs_documento as dfr
     assert [x["id"] for x in dfr.frs_de_documento(contenido)["requisitos"]] == ["FRS-001", "FRS-002", "FRS-003", "FRS-004", "FRS-005", "FRS-IF-001"]
+
+
+def test_recorrido_con_calculo_y_logica_no_documentada(srv_logica):
+    s = srv_logica
+    pid = listo(s)
+    lev = sql(s, "SELECT id FROM lector_levantamientos WHERE project_id = ?", (pid,))[0]["id"]
+    texto = "Al guardar se toma el prefijo del sector y se le agrega un correlativo de 7 digitos."
+    sql_w(s, "INSERT INTO lector_levantamiento_textos (levantamiento_id, project_id, paginas_z) VALUES (?, ?, ?)",
+          (lev, pid, lv._comprimir([{"n": 3, "texto": texto}])))
+    tid = crear(s, pid)
+    t = esperar(s, pid, tid)
+    assert t["estado"] == "listo", t["error"]
+    pr = propuesta(s, pid, tid)
+    por_clase = {f["clase"]: f for f in pr["filas"]}
+    regla, logica = por_clase["regla"], por_clase["logica_no_documentada"]
+    assert "MAN pág. 3" in regla["fuente"] and logica["campos"]["urs_origen"] == ["URS-002"]
+    assert pr["cobertura"]["total_reglas"] == 1 and pr["cobertura"]["total_logica_no_documentada"] == 1
+    r = decidir(s, pid, tid, [regla["id"]], "editar", texto=regla["texto"], campos={"entradas": "el prefijo del sector y el correlativo"})
+    assert r.status_code == 200, r.text
+    otras = [f["id"] for f in pr["filas"] if f["id"] != regla["id"]]
+    assert decidir(s, pid, tid, otras).status_code == 200
+    r = guardar(s, pid, tid, len(pr["filas"]))
+    assert r.status_code == 200, r.text
+    doc = json.loads(sql(s, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["json_data"])
+    tablas = {x.get("titulo"): x for x in doc["secciones"]}
+    assert tablas["CÁLCULOS Y REGLAS DEL SISTEMA"]["filas"][0][1] == "el prefijo del sector y el correlativo"
+    assert tablas["REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"]["filas"][0][0]["text"] == "URS-002"
+    assert not [a for a in auditoria(s, pid) if "prefijo del sector" in json.dumps(a, default=str, ensure_ascii=False)]
 
 
 def test_sin_urs_frena_antes_de_gastar(srv):

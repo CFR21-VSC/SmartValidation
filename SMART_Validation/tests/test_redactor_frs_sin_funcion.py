@@ -41,7 +41,7 @@ def items_con_destino(*destinos, quitar_tandas=("T02",)):
 
 def test_el_esquema_exige_sin_funcion_definido_una_sola_vez():
     esq = mod.esquema_salida()
-    assert esq["required"] == ["requisitos", "sin_funcion", "contradicciones"] and esq["additionalProperties"] is False
+    assert esq["required"] == ["requisitos", "sin_funcion", "logica_no_documentada", "contradicciones"] and esq["additionalProperties"] is False
     assert esq["properties"]["sin_funcion"] == {"type": "array", "items": {"$ref": "#/$defs/sin_funcion"}}
     assert esq["$defs"]["sin_funcion"] == {"type": "object", "additionalProperties": False, "required": ["destino", "urs"],
                                            "properties": {"urs": {"type": "string"},

@@ -13,12 +13,12 @@ _RE_URS = re.compile(r"(?<![A-Za-z0-9])(URS(?:-NF)?-\d{3,4})(?![A-Za-z0-9])")
 COLS_ORIGEN = ("urs origen", "justificacion / origen")
 # Campos de `campos` que escribe el modelo (texto libre que se verifica contra las fuentes) y los que no (los calcula el codigo o son listas
 # cerradas). Todo campo o propiedad del esquema tiene que estar en una de las dos listas (o ser estructura): lo exige tests/test_redactor_terminos_campos.py.
-CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion"))
+CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion", "entradas", "resultado"))
 # `cita` es texto copiado de la fuente (cita_no_literal lo verifica contra ella) y `hecho` es el dato en disputa en pocas palabras: ninguno de los
 # dos llega a un item ni al documento, solo sirven para aceptar o descartar la contradiccion (el hecho debe figurar en todas las citas literales);
 # lo que si se publica de la contradiccion, su `texto`, ya pasa por el control de terminos como el de cualquier item.
 CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho", "urs", "destino"))
-CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "sin_funcion", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
+CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "sin_funcion", "logica_no_documentada", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
                                       "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
 
@@ -97,7 +97,7 @@ def _maximo(_fila):
     return fm.ORIGENES_MAX
 
 
-CLASES_CITA = ("funcional", "interfaz", "desempeno", "error")
+CLASES_CITA = ("funcional", "interfaz", "desempeno", "error", "regla")
 CITA = _af.Cita(unidades_de=_unidades, base_t=_base_de_item, base_a=_base_de_actores, campos_t=CAMPOS_TEXTO, campos_a=CAMPOS_TEXTO,
                 clases=CLASES_CITA, permitidos_de=lambda pq: [str((pq.get("sistema") or {}).get("nombre") or "")],
                 tipos_de=lambda fila: ("manual", "mapa", "ficha"), ya_citados=_heredados, maximo_de=_maximo)
@@ -163,6 +163,17 @@ def _con_destino(ctx) -> set:
             if isinstance(f, list) and f}
 
 
+T_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
+T_LOGICA = "REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"
+
+
+def _con_logica_pendiente(ctx) -> set:
+    """Los URS que el documento declara con logica no documentada."""
+    g = generico()
+    return {g._texto_celda(f[0]).upper() for s, _c in _tablas(ctx, titulo=T_LOGICA) for f in s.get("filas") or []
+            if isinstance(f, list) and f}
+
+
 # ── 6. calculos ──────────────────────────────────────────────────────────────
 
 def calculos(ctx):
@@ -195,7 +206,7 @@ def calculos(ctx):
                 for u in _RE_URS.findall(g._texto_celda(f[2]).upper()):
                     if u not in alcance:
                         out.append(("urs_fuera_de_alcance", u))
-    for u in sorted(_con_destino(ctx)):
+    for u in sorted(_con_destino(ctx) | _con_logica_pendiente(ctx)):
         if u in urs and u not in alcance:
             out.append(("urs_fuera_de_alcance", u))
     d = ctx["doc"].get("document") or {}
@@ -254,6 +265,9 @@ def completitud(ctx):
     for u in sorted(destinos & alcance):
         if urs[u]["crit"] == "CRITICO":          # cerrarlo sin funcion del sistema lo decide la persona a conciencia
             out.append(("critico_sin_funcion", u))
+    for u in sorted(_con_logica_pendiente(ctx) & alcance):
+        if urs[u]["crit"] == "CRITICO":          # probar un critico sin saber su logica lo decide la persona a conciencia
+            out.append(("critico_con_logica_no_documentada", u))
     for u in sorted(declarados & citados):
         out.append(("cobertura_declarada_falsa", u))
     ids_fila = {i for i, _u, _f, _c in _filas_frs(ctx)}
@@ -263,7 +277,7 @@ def completitud(ctx):
     por_clase = {}
     for it in ctx["items"]:
         por_clase[it.get("clase")] = por_clase.get(it.get("clase"), 0) + 1
-    for clase, titulo in (("desempeno", T_DES), ("error", T_ERR)):
+    for clase, titulo in (("desempeno", T_DES), ("error", T_ERR), ("regla", T_REGLAS), ("logica_no_documentada", T_LOGICA)):
         filas = sum(len([f for f in (s.get("filas") or []) if isinstance(f, list)]) for s, _c in _tablas(ctx, titulo=titulo))
         if filas != por_clase.get(clase, 0):
             out.append(("conteo_distinto", clase))

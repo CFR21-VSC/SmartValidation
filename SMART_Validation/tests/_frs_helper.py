@@ -130,9 +130,9 @@ def inventario(nf=1, if_=1):
 # ── salida guionada del modelo ───────────────────────────────────────────────
 
 def req(clase="funcional", texto="registro de cada muestra con su código único", urs=("URS-001",), origenes=(), protocolo="", rotulo="",
-        notificacion=""):
+        notificacion="", entradas="", resultado=""):
     return {"clase": clase, "texto": texto, "urs_origen": list(urs), "origenes": [dict(o) for o in origenes], "protocolo": protocolo,
-            "rotulo": rotulo, "notificacion": notificacion}
+            "rotulo": rotulo, "notificacion": notificacion, "entradas": entradas, "resultado": resultado}
 
 
 def salidas_por_tanda():
@@ -149,7 +149,7 @@ def salidas_por_tanda():
 
 def salida_frs(tanda="T01", **cambios):
     """La salida del modelo (dict) para una tanda del escenario; `cambios` pisa claves (p. ej. requisitos=[...])."""
-    s = {"requisitos": salidas_por_tanda()[tanda], "sin_funcion": []}
+    s = {"requisitos": salidas_por_tanda()[tanda], "sin_funcion": [], "logica_no_documentada": []}
     s.update(cambios)
     return s
 
@@ -165,7 +165,7 @@ def guion_frs():
         for r in reqs:
             for o in r["origenes"]:
                 o["ref"] = marca.get(o["ref"], o["ref"])
-        salidas.append({"requisitos": reqs, "sin_funcion": []})
+        salidas.append({"requisitos": reqs, "sin_funcion": [], "logica_no_documentada": []})
     return salidas
 
 

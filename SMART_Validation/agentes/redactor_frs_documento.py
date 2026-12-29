@@ -176,6 +176,13 @@ def _de_manual(fuentes) -> set:
     return mod._solo_de_manual(set().union(*fuentes)) if fuentes else set()
 
 
+def _con_logica(items: list, urs: dict) -> list:
+    """[{id, tipo, criticidad}] de los URS con logica no documentada vigentes, en el orden del URS y sin repetir."""
+    por_id = fu_urs.por_id(urs)
+    ids = [u for i in _vivos(items) if i.get("clase") == mod.CLASE_LOGICA for u in (i.get("campos") or {}).get("urs_origen") or [] if u in por_id]
+    return [{"id": u, "tipo": por_id[u]["tipo"], "criticidad": por_id[u]["criticidad"]} for u in _ordenar_urs(ids, urs)]
+
+
 def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> dict:
     """Informa, no bloquea. Sin `tope` lista todos los URS sin FRS (el documento no corta nada); la pantalla pasa un tope y lee el total real
     en `total_sin_frs`. Un URS en alcance (funcional o no funcional) cuenta como cubierto si lo cita un FRS con id propio."""
@@ -188,6 +195,7 @@ def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> 
     if aparte_puntos:           # lo que ve la persona: un tema que quedo como punto abierto no es un requisito olvidado
         sin = [r for r in sin if r not in en_punto]
     vivos = _vivos(items)
+    con_logica = _con_logica(items, urs)
     con_id = [i for i in vivos if i.get("clase") in ("funcional", "interfaz")]
     return {"urs_sin_frs": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in (sin if tope is None else sin[:tope])],
             "urs_en_punto_abierto": [{"id": r["id"], "tipo": r["tipo"], "criticidad": r["criticidad"]} for r in en_punto if aparte_puntos][:200],
@@ -200,6 +208,8 @@ def cobertura_de(items: list, paquete: dict, tope=None, aparte_puntos=False) -> 
             "interfaces_sin_frs": _interfaces_sin_frs(vivos, paquete),
             "frs_sin_origen_documental": sum(1 for i in con_id if not i.get("origenes")),
             "urs_con_destino": con_destino if tope is None else con_destino[:tope], "total_con_destino": len(con_destino),
+            "total_reglas": sum(1 for i in vivos if i.get("clase") == mod.CLASE_REGLA),
+            "urs_logica_no_documentada": con_logica if tope is None else con_logica[:tope], "total_logica_no_documentada": len(con_logica),
             **_sin_fuente(vivos, tope)}
 
 
@@ -232,6 +242,9 @@ TITULO_DESEMPENO = "REQUERIMIENTOS DE PERFORMANCE"
 TITULO_ERRORES = "MANEJO DE ERRORES Y EXCEPCIONES"
 TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
 TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
+TITULO_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
+TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"
+ACCION_LOGICA = "Solicitar al proveedor o definir antes de la calificación operacional"
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
 _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
 _CLAVES_PAQUETE = ("code", "systemName", "systemVersion", "systemSubtitle", "client", "qmsLabel", "year")
@@ -268,7 +281,7 @@ def _validar(items: list) -> None:
     for i in items:
         if (not isinstance(i, dict) or not isinstance(i.get("id"), str) or i["id"] in vistos or i.get("clase") not in mod.CLASES
                 or not isinstance(i.get("grupo"), str) or not isinstance(i.get("texto"), str) or not i["texto"].strip()
-                or not isinstance(i.get("origenes"), list) or not mod.campos_ok(i.get("campos"))):
+                or not isinstance(i.get("origenes"), list) or not mod.campos_ok(i.get("campos"), i.get("clase"))):
             raise ErrorDocumento("item_invalido")
         vistos.add(i["id"])
 
@@ -390,8 +403,9 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
 
 
 def _documentos_citados(items: list, paquete: dict) -> list:
+    from . import redactor_frs_tandas as tn
     refs = {o["ref"] for i in items for o in i["origenes"] if o.get("tipo") == "manual"}
-    docs = set()
+    docs = {(tn.pagina_de(paquete, o["ref"]) or {}).get("documento_id") for i in items for o in i["origenes"] if o.get("tipo") == "pagina"} - {None}
     for i in items:          # los manuales que cita el URS que cada requisito traza (un punto abierto no traza URS)
         try:
             h = mod.origenes_heredados(i, paquete)
@@ -405,6 +419,18 @@ def _documentos_citados(items: list, paquete: dict) -> list:
 def _fila_destino(d: dict) -> list:
     return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
             _celda_crit(d["criticidad"]), mod.DESTINOS[d["destino"]]]
+
+
+def _fila_regla(item: dict, urs: dict, paquete: dict) -> list:
+    from . import redactor_perfil_frs as perfil
+    c = item["campos"]
+    return [c["rotulo"], c["entradas"], item["texto"], c["resultado"], SEPARADOR_URS.join(_ordenar_urs(c["urs_origen"], urs)),
+            perfil.columna_fuente(item["origenes"], paquete)]
+
+
+def _fila_logica(d: dict) -> list:
+    return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
+            _celda_crit(d["criticidad"]), ACCION_LOGICA]
 
 
 def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=()) -> list:
@@ -490,9 +516,18 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         secs.append(_tabla(TITULO_ERRORES, ["Tipo de error", "Comportamiento esperado", "Notificación"], [140, 200, 115],
                            [[e["campos"]["rotulo"], e["texto"], e["campos"]["notificacion"]] for e in errores],
                            intro="Comportamiento esperado del sistema ante condiciones de error."))
+    reglas = _ordenados_por_tanda(items, mod.CLASE_REGLA)
+    if reglas:
+        secs.append(_tabla(TITULO_REGLAS, ["Nombre", "Entradas", "Regla", "Resultado", "URS", "Origen"], [70, 75, 130, 80, 50, 50],
+                           [_fila_regla(r, urs, paquete) for r in reglas], compact=True,
+                           intro="Cálculos y reglas de decisión del sistema, tal como los describe la fuente citada en la columna «Origen»."))
     if destinos:          # todos los declarados, tambien el que ademas tiene un requisito: la autoverificacion lo lee de aca
         secs.append(_tabla(TITULO_SIN_FUNCION, ["URS", "Tipo", "Criticidad", "Destino"], [80, 40, 75, 260], [_fila_destino(d) for d in destinos],
                            intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))
+    if cob["urs_logica_no_documentada"]:
+        secs.append(_tabla(TITULO_LOGICA, ["URS", "Tipo", "Criticidad", "Acción"], [80, 40, 75, 260],
+                           [_fila_logica(d) for d in cob["urs_logica_no_documentada"]],
+                           intro="Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica ninguna fuente describe."))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))
@@ -523,9 +558,15 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
             i["campos"] = mod.campos_vigentes(i)         # lo que la persona corrigio en protocolo, rotulo o notificacion
     urs = paquete["urs"]
     filas_destino = [i for i in items if isinstance(i, dict) and i.get("clase") == mod.CLASE_SIN_FUNCION]
-    items = [i for i in items if i not in filas_destino]
+    filas_logica = [i for i in items if isinstance(i, dict) and i.get("clase") == mod.CLASE_LOGICA]
+    items = [i for i in items if i not in filas_destino and i not in filas_logica]
     _validar(items)
     conocidos = fu_urs.por_id(urs)
+    for i in filas_logica:
+        if not mod.campos_logica_ok(i.get("campos")):
+            raise ErrorDocumento("item_invalido")
+        if i["campos"]["urs_origen"][0] not in conocidos:
+            raise ErrorDocumento("urs_inexistente")
     for i in filas_destino:
         if not mod.campos_destino_ok(i.get("campos")) or mod.destino_de(i) is None:
             raise ErrorDocumento("item_invalido")
@@ -546,7 +587,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
            "year": None}
     pkg.update(meta.get("package") or {})
     nombre = pkg.get("systemName") or (paquete.get("sistema") or {}).get("nombre") or "el sistema"
-    cob = cobertura_de(items + filas_destino, paquete)
+    cob = cobertura_de(items + filas_destino + filas_logica, paquete)
     roles = ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
     if str(paquete["gamp"]) == "4":
         roles.append("Proveedor (Vendor)")

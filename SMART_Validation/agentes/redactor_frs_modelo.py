@@ -16,10 +16,13 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.12", "R-FRS-VER-0.34"
-CLASES = ("funcional", "interfaz", "desempeno", "error")
-TIPOS_ORIGEN = ("manual", "mapa", "ficha")
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.35"
+CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
+CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
+TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
+ORIGENES_DE_REGLA = ("pagina", "manual")          # sin una de estas fuentes no hay regla: nunca se inventa la logica
 LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO = (20, 300), (5, 120), (10, 200), (2, 60)
+LARGO_TEXTO_REGLA, LARGO_ENTRADAS, LARGO_RESULTADO = (20, 600), (10, 300), (10, 300)
 URS_MAX, ORIGENES_MAX = 8, 3
 # Un URS que no se resuelve con una funcion del sistema se cierra con un destino: lo propone el modelo y lo confirma una persona.
 CLASE_SIN_FUNCION = "sin_funcion"
@@ -27,24 +30,31 @@ DESTINOS = {"procedimiento": "Procedimiento operativo", "infraestructura": "Infr
             "proveedor": "Proveedor (acuerdo de servicio o documentación)"}
 _CLAVES_DESTINO = frozenset(("urs", "destino"))
 _CLAVES_CAMPOS_DESTINO = frozenset(("urs_origen", "destino"))
+# Un URS que trata de un calculo o de una decision que ninguna fuente describe: queda asentado, a la vista, para que una persona la pida o la defina.
+CLASE_LOGICA = "logica_no_documentada"
+_CLAVES_LOGICA = frozenset(("urs",))
+_CLAVES_CAMPOS_LOGICA = frozenset(("urs_origen",))
 MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexistente", "urs_fuera_de_alcance", "urs_fuera_de_tanda", "ref_inexistente",
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
-                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion", "item_citado_sin_lugar")
-GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones"}
-LARGO_POR_CLASE = {c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}
-CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion")                    # los que la persona puede corregir ademas del texto
-EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion")}
+                    "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion", "item_citado_sin_lugar", "regla_sin_fuente", "logica_con_regla", "pagina_citada_sin_lugar",
+                    "pagina_recortada")
+GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones", CLASE_REGLA: "Cálculos y reglas"}
+LARGO_POR_CLASE = {**{c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}, CLASE_REGLA: LARGO_TEXTO_REGLA}
+CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion", "entradas", "resultado")      # los que la persona puede corregir ademas del texto
+EDITABLES_POR_CLASE = {"interfaz": ("protocolo",), "desempeno": ("rotulo",), "error": ("rotulo", "notificacion"),
+                       CLASE_REGLA: ("rotulo", "entradas", "resultado")}
 
 _RUTA_PROMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_frs.sistema.txt")
 _RUTA_PROMPT_Q = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "redactor_frs.calificado.txt")
-_DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp)\b", re.IGNORECASE)
-_CLAVES = frozenset(("clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion"))
+_DELIMITADOR = re.compile(r"<\s*/?\s*(tanda|urs|fuente_urs|fuente|item|cita|paso|interfaz|roles|hlra|funcion|sistema|gamp|pagina)\b", re.IGNORECASE)
+_CLAVES = frozenset(("clase", "texto", "urs_origen", "origenes", "protocolo", "rotulo", "notificacion", "entradas", "resultado"))
 _CLAVES_ORIGEN = frozenset(("tipo", "ref"))
 _CLAVES_PUNTO = frozenset(("texto", "hecho", "origenes"))
 _CLAVES_ORIGEN_CITADO = frozenset(("tipo", "ref", "cita"))
 LARGO_HECHO, LARGO_CITA = (3, 60), (8, 250)
 _CLAVES_CAMPOS = frozenset(("urs_origen", "protocolo", "rotulo", "notificacion"))
+_CLAVES_CAMPOS_REGLA = _CLAVES_CAMPOS | {"entradas", "resultado"}
 _RE_ID_PROPIO = re.compile(r"\b(?:ALG-?\d|FRS-IF\b|FRS-\d)", re.IGNORECASE)
 _RE_CAMEL = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b")
 _RE_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
@@ -74,7 +84,8 @@ def huella_instrucciones() -> str:
 def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
-        parametros = json.dumps([LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO, URS_MAX, ORIGENES_MAX, um.SIMILITUD_DUPLICADO])
+        parametros = json.dumps([LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO, URS_MAX, ORIGENES_MAX, um.SIMILITUD_DUPLICADO,
+                                 LARGO_TEXTO_REGLA, LARGO_ENTRADAS, LARGO_RESULTADO, tf.PAGINAS_MAX_CAR, tf.PAGINA_MAX_CAR, tf.MARCA_RECORTE])
         return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read() + af.texto_de_verificacion("frs"))
 
 
@@ -94,16 +105,19 @@ def esquema_salida() -> dict:
     cad = {"type": "string"}
     origen = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad})
     requisito = _obj({"clase": {"type": "string", "enum": list(CLASES)}, "texto": cad, "urs_origen": {"type": "array", "items": cad},
-                      "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad})
+                      "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen"}}, "protocolo": cad, "rotulo": cad, "notificacion": cad,
+                      "entradas": cad, "resultado": cad})
     origen_citado = _obj({"tipo": {"type": "string", "enum": list(TIPOS_ORIGEN)}, "ref": cad, "cita": cad})
     punto = _obj({"texto": cad, "hecho": cad, "origenes": {"type": "array", "items": {"$ref": "#/$defs/origen_citado"}}})
     sin_funcion = _obj({"urs": cad, "destino": {"type": "string", "enum": list(DESTINOS)}})
+    logica = _obj({"urs": cad})
     return {"type": "object", "properties": {"requisitos": {"type": "array", "items": {"$ref": "#/$defs/requisito"}},
                                              "sin_funcion": {"type": "array", "items": {"$ref": "#/$defs/sin_funcion"}},
+                                             CLASE_LOGICA: {"type": "array", "items": {"$ref": "#/$defs/logica_no_documentada"}},
                                              "contradicciones": {"type": "array", "items": {"$ref": "#/$defs/contradiccion"}}},
-            "required": ["requisitos", "sin_funcion", "contradicciones"], "additionalProperties": False,
+            "required": ["requisitos", "sin_funcion", CLASE_LOGICA, "contradicciones"], "additionalProperties": False,
             "$defs": {"origen": origen, "origen_citado": origen_citado, "requisito": requisito, "sin_funcion": sin_funcion,
-                      "contradiccion": punto}}
+                      CLASE_LOGICA: logica, "contradiccion": punto}}
 
 
 # ── Mensaje ──────────────────────────────────────────────────────────────
@@ -142,6 +156,8 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
             partes.append(f'<item ref="{_attr(r)}" tipo="{_attr(i["tipo"])}" seccion="{_attr(i["seccion"])}" '
                           f'pagina="{um._pag(i.get("pagina"))}">\n' + "\n".join(cuerpo) + "\n</item>")
         partes.append("</fuente>")
+    for ref in ctx["paginas"]:          # el texto del manual es un dato no confiable: va saneado como los items y sin abrir ni cerrar bloques
+        partes.append(f'<pagina ref="{_attr(ref)}">{_san(tf.pagina_de(paquete, ref)["texto"])}</pagina>')
     pasos = {p["id"]: p for p in (paquete.get("mapa") or {}).get("pasos") or []}
     for pid in ctx["pasos"]:
         p = pasos[pid]
@@ -184,7 +200,12 @@ def _ficha_valor(paquete: dict, ref: str):
 
 def _texto_del_origen(o: dict, paquete: dict) -> str:
     """Solo el texto que respalda cifras y valores: detalle y citas del item (no su nombre), los datos del paso del mapa y los valores
-    de la interfaz o de los roles de la ficha."""
+    de la interfaz o de los roles de la ficha. De una pagina, su texto tal como fue al modelo."""
+    if o["tipo"] == "pagina":
+        pagina = tf.pagina_de(paquete, o["ref"])
+        if pagina is None:
+            raise KeyError("pagina")
+        return pagina["texto"]
     if o["tipo"] == "manual":
         i = um._por_ref(paquete)[o["ref"]][1]
         return " ".join([str(i["detalle"] or "")] + [str(c["cita"] or "") for c in i["citas"]])
@@ -316,7 +337,8 @@ def _fuente_norma(urs_ids: list, origenes: list, paquete: dict) -> str:
     propios de los origenes que cita; el detalle y las citas del manual no habilitan normas."""
     por_id = fu_urs.por_id(paquete["urs"])
     extra = " ".join(por_id[i]["texto"] for i in urs_ids if i in por_id)
-    return um.fuente_norma(origenes, paquete, _ficha_valor, extra)
+    con_nombre = [o for o in origenes if not (isinstance(o, dict) and o.get("tipo") == "pagina")] if isinstance(origenes, list) else origenes
+    return um.fuente_norma(con_nombre, paquete, _ficha_valor, extra)          # una pagina no tiene nombre propio
 
 
 def _sin_id_ni_norma(t: str, fuente: str = ""):
@@ -345,7 +367,7 @@ def _forma_origenes(o) -> bool:
 
 
 def _forma(r) -> bool:
-    return (isinstance(r, dict) and set(r) == _CLAVES and all(isinstance(r[k], str) for k in ("clase", "texto", "protocolo", "rotulo", "notificacion"))
+    return (isinstance(r, dict) and set(r) == _CLAVES and all(isinstance(r[k], str) for k in ("clase", "texto", "protocolo", "rotulo", "notificacion", "entradas", "resultado"))
             and isinstance(r["urs_origen"], list) and 1 <= len(r["urs_origen"]) <= URS_MAX
             and all(isinstance(x, str) and 0 < len(x) <= 20 for x in r["urs_origen"]) and len(set(r["urs_origen"])) == len(r["urs_origen"])
             and _forma_origenes(r["origenes"]))
@@ -480,6 +502,9 @@ def _fuentes_del_origen(o: dict, paquete: dict) -> frozenset:
         ms = udo._RE_SECCION.match(it.get("seccion") or "")
         pag = it.get("pagina")
         claves |= {("manual", o["ref"]), ("txt", str(d["sigla"]), ms.group(1) if ms else None, str(pag) if isinstance(pag, int) and not isinstance(pag, bool) else None)}
+    elif o["tipo"] == "pagina":
+        p = tf.pagina_de(paquete, o["ref"])
+        claves |= {("pagina", o["ref"]), ("txt", p["sigla"], None, str(p["n"]))}
     elif o["tipo"] == "mapa":
         claves.add(("mapa", o["ref"]))
     elif o["tipo"] == "ficha":
@@ -576,9 +601,13 @@ def _motivo_punto(texto, origenes: list, ctx: dict, paquete: dict):
 
 
 def _campos_de_clase_ok(r: dict) -> bool:
-    vacio = lambda *claves: all(not r[k].strip() for k in claves)      # noqa: E731
-    lleno = lambda *claves: all(r[k].strip() for k in claves)          # noqa: E731
+    vacio = lambda *claves: all(not r.get(k, "").strip() for k in claves)      # noqa: E731
+    lleno = lambda *claves: all(r.get(k, "").strip() for k in claves)          # noqa: E731
     c = r["clase"]
+    if c == CLASE_REGLA:
+        return lleno("rotulo", "entradas", "resultado") and vacio("protocolo", "notificacion")
+    if not vacio("entradas", "resultado"):
+        return False
     if c == "funcional":
         return vacio("protocolo", "rotulo", "notificacion")
     if c == "interfaz":
@@ -592,8 +621,9 @@ def _largos_ok(r: dict) -> bool:
     def dentro(t, rango, opcional=False):
         n = len(_plano(t))
         return (opcional and n == 0) or rango[0] <= n <= rango[1]
-    return (dentro(r["texto"], LARGO_TEXTO) and dentro(r["rotulo"], LARGO_ROTULO, True) and dentro(r["notificacion"], LARGO_NOTIFICACION, True)
-            and dentro(r["protocolo"], LARGO_PROTOCOLO, True))
+    return (dentro(r["texto"], LARGO_POR_CLASE.get(r["clase"], LARGO_TEXTO)) and dentro(r["rotulo"], LARGO_ROTULO, True)
+            and dentro(r["notificacion"], LARGO_NOTIFICACION, True) and dentro(r["protocolo"], LARGO_PROTOCOLO, True)
+            and dentro(r.get("entradas", ""), LARGO_ENTRADAS, True) and dentro(r.get("resultado", ""), LARGO_RESULTADO, True))
 
 
 def _motivo_urs(ids: list, tanda: dict, paquete: dict):
@@ -610,6 +640,10 @@ def _motivo_urs(ids: list, tanda: dict, paquete: dict):
 
 def _motivo_ref(o: dict, ctx: dict, paquete: dict):
     ref = o["ref"]
+    if o["tipo"] == "pagina":
+        if ref in ctx.get("paginas", ()):
+            return None
+        return "ref_fuera_de_tanda" if tf.pagina_de(paquete, ref) is not None else "ref_inexistente"
     if o["tipo"] == "manual":
         if ref in ctx["items"]:
             return None
@@ -663,16 +697,18 @@ def vincular(vinculos: list, previas) -> tuple:
 
 def _item_de(r: dict, tanda: dict) -> dict:
     clase = r["clase"]
+    campos = {"urs_origen": list(r["urs_origen"]), "protocolo": _plano(r["protocolo"]), "rotulo": _plano(r["rotulo"]),
+              "notificacion": _plano(r["notificacion"])}
+    if clase == CLASE_REGLA:
+        campos.update({"entradas": _plano(r["entradas"]), "resultado": _plano(r["resultado"])})
     return {"tanda": tanda["id"], "clase": clase, "grupo": tanda["grupo"] if clase == "funcional" else GRUPOS[clase], "texto": _plano(r["texto"]),
-            "origenes": [dict(o) for o in r["origenes"]],
-            "campos": {"urs_origen": list(r["urs_origen"]), "protocolo": _plano(r["protocolo"]), "rotulo": _plano(r["rotulo"]),
-                       "notificacion": _plano(r["notificacion"])}}
+            "origenes": [dict(o) for o in r["origenes"]], "campos": campos}
 
 
 def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     """El primer motivo de descarte de un requisito, o None. En este orden: forma, clase, campos de clase, largo, ids y normas,
     URS de la tanda, referencias documentales, interfaz de la ficha, valores tecnicos y cifras con origen, protocolo, desempeño con cifra."""
-    if not _forma(r) or any(ld._tiene_control(r[k]) for k in ("texto", "protocolo", "rotulo", "notificacion")):
+    if not _forma(r) or any(ld._tiene_control(r[k]) for k in ("texto", "protocolo", "rotulo", "notificacion", "entradas", "resultado")):
         return "forma"
     if r["clase"] not in CLASES:
         return "clase"
@@ -680,7 +716,7 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
         return "campos_de_clase"
     if not _largos_ok(r):
         return "largo"
-    piezas = [_plano(r[k]) for k in ("texto", "rotulo", "notificacion") if r[k].strip()]
+    piezas = [_plano(r[k]) for k in ("texto", "rotulo", "notificacion", "entradas", "resultado") if r[k].strip()]
     fuente = _fuente_norma(r["urs_origen"] if isinstance(r["urs_origen"], list) else [], r["origenes"], paquete)
     motivo = next((m for m in (_sin_id_ni_norma(t, fuente) for t in piezas + ([_plano(r["protocolo"])] if r["protocolo"].strip() else [])) if m), None)
     if motivo:
@@ -696,6 +732,8 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     if r["clase"] == "interfaz" and not (any(o["tipo"] == "ficha" and _RE_INTERFAZ_REF.fullmatch(o["ref"]) for o in r["origenes"])
                                          or _nombra_interfaz(r["texto"], ctx, paquete)):
         return "ref_inexistente"
+    if r["clase"] == CLASE_REGLA and not any(o["tipo"] in ORIGENES_DE_REGLA for o in r["origenes"]):
+        return "regla_sin_fuente"
     base = _base(r["urs_origen"], r["origenes"], paquete)
     motivo = _motivo_con_origen(piezas, base)
     if motivo:
@@ -736,6 +774,31 @@ def _destinos(entradas: list, items: list, vinculos: list, tanda: dict, paquete:
     return out
 
 
+def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descartados: dict) -> list:
+    """Los items de `logica_no_documentada` que valen: un URS de la tanda, una sola vez y sin una regla valida que lo cite en esta misma
+    respuesta. El texto del item es el del URS guardado: del modelo solo entra el id."""
+    con_regla = {u for i in items if i["clase"] == CLASE_REGLA for u in i["campos"]["urs_origen"]}
+    por_id, vistos, out = fu_urs.por_id(paquete["urs"]), set(), []
+    for e in entradas:
+        if not isinstance(e, dict) or set(e) != _CLAVES_LOGICA or not isinstance(e["urs"], str):
+            motivo = "forma"
+        else:
+            motivo = _motivo_urs([e["urs"]], tanda, paquete)
+            motivo = motivo or ("logica_con_regla" if e["urs"] in con_regla else "duplicado" if e["urs"] in vistos else None)
+        if motivo is not None:
+            descartados[motivo] = descartados.get(motivo, 0) + 1
+            continue
+        vistos.add(e["urs"])
+        out.append({"tanda": tanda["id"], "clase": CLASE_LOGICA, "grupo": tanda["grupo"], "texto": _plano(por_id[e["urs"]]["texto"]),
+                    "origenes": [], "campos": {"urs_origen": [e["urs"]]}})
+    return out
+
+
+def _misma_regla(a: dict, b: dict) -> bool:
+    """Dos reglas son la misma si tienen el mismo nombre y casi el mismo texto: dos formulas parecidas con otro nombre son dos."""
+    return um._norm(a["campos"]["rotulo"]) == um._norm(b["campos"]["rotulo"]) and um._parecido(a["texto"], b["texto"])
+
+
 def verificar(texto, tanda: dict, paquete: dict) -> dict:
     """{"forma_ok", "items": [item canonico sin id], "documento": {}, "descartados": {motivo: n}}. Un requisito descartado cuenta un
     solo motivo (el primero que falla). `forma_ok` es False solo si la salida entera no se puede leer (dispara el reintento)."""
@@ -745,9 +808,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     except (ValueError, RecursionError):
         return vacio
     if (not isinstance(crudo, dict)
-            or set(crudo) - {"sin_funcion"} not in ({"requisitos", "contradicciones"}, {"requisitos"}, {"requisitos", "puntos_abiertos"})
+            or set(crudo) - {"sin_funcion", CLASE_LOGICA} not in ({"requisitos", "contradicciones"}, {"requisitos"}, {"requisitos", "puntos_abiertos"})
             or not isinstance(crudo["requisitos"], list) or not isinstance(crudo.get("contradicciones", []), list)
-            or not isinstance(crudo.get("sin_funcion", []), list)):
+            or not isinstance(crudo.get("sin_funcion", []), list) or not isinstance(crudo.get(CLASE_LOGICA, []), list)):
         return vacio
     descartados: dict = {}
     ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
@@ -756,6 +819,15 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         motivo = _motivo(r, tanda, paquete, ctx)
         if motivo == "duplica_interfaz":         # lo decide `vincular` al unir las tandas: el URS de origen no puede quedar sin FRS
             vinculos.append({"interfaz": _interfaz_duplicada(r, tanda, paquete), "item": _item_de(r, tanda)})
+            continue
+        if motivo is None and r["clase"] == CLASE_REGLA:
+            nueva = _item_de(r, tanda)
+            igual = next((i for i in items if i["clase"] == CLASE_REGLA and _misma_regla(i, nueva)), None)
+            if igual is None:
+                items.append(nueva)
+            else:
+                _fusionar_urs(igual, r["urs_origen"])
+                descartados["duplicado"] = descartados.get("duplicado", 0) + 1
             continue
         if motivo is None:
             previos = vistos.setdefault(r["clase"], [])
@@ -771,6 +843,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         items.append(_item_de(r, tanda))
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
     items += _destinos(crudo.get("sin_funcion", []), items, vinculos, tanda, paquete, descartados)
+    items += _sin_logica(crudo.get(CLASE_LOGICA, []), items, tanda, paquete, descartados)
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
     for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
@@ -793,6 +866,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
                       "origenes": orig, "campos": {}})
     if ctx.get("citados_recortados"):       # items que citan los URS de la tanda y no entraron bajo el tope: que no pase en silencio
         descartados["item_citado_sin_lugar"] = ctx["citados_recortados"]
+    for motivo, clave in (("pagina_citada_sin_lugar", "paginas_sin_lugar"), ("pagina_recortada", "paginas_recortadas")):
+        if ctx.get(clave):
+            descartados[motivo] = ctx[clave]
     return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "vinculos": vinculos}
 
 
@@ -802,7 +878,7 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     if item.get("clase") in af.CLASES_DE_PUNTO:
         ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
         return _motivo_punto(texto, item.get("origenes") or [], ctx, paquete)
-    if item.get("clase") == CLASE_SIN_FUNCION:          # es el texto del URS: no se edita aca
+    if item.get("clase") in (CLASE_SIN_FUNCION, CLASE_LOGICA):          # es el texto del URS: no se edita aca
         return "forma"
     if not isinstance(texto, str) or ld._tiene_control(texto):
         return "forma"
@@ -827,14 +903,31 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
     lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
     textos = [_plano(p) for p in previos or [] if isinstance(p, str)]
-    for f in previas or []:          # el texto de una fila de destino es el del URS: no cuenta como requisito ya redactado
-        if f.get("clase") == CLASE_SIN_FUNCION and _plano(f.get("texto") or "") in textos:
+    # el texto de una fila de destino o de logica es el del URS, y una regla solo se compara con reglas: no cuentan como requisito ya redactado
+    for f in previas or []:
+        if f.get("clase") in (CLASE_SIN_FUNCION, CLASE_LOGICA, CLASE_REGLA) and _plano(f.get("texto") or "") in textos:
             textos.remove(_plano(f.get("texto") or ""))
     vistos = [(t, None) for t in textos]
     conjuntos = {frozenset(af.claves_de_origen(f.get("origenes"))) for f in previas or [] if f.get("clase") in af.CLASES_DE_PUNTO}
+    reglas = [f for f in previas or [] if f.get("clase") == CLASE_REGLA]
+    con_logica = {u for f in previas or [] if f.get("clase") == CLASE_LOGICA for u in f["campos"]["urs_origen"]}
     aceptados, n = [], 0
     for it in items:
         if it["clase"] == CLASE_SIN_FUNCION:
+            aceptados.append(it)
+            continue
+        if it["clase"] == CLASE_LOGICA:
+            if it["campos"]["urs_origen"][0] in con_logica:
+                n += 1
+                continue
+            con_logica.update(it["campos"]["urs_origen"])
+            aceptados.append(it)
+            continue
+        if it["clase"] == CLASE_REGLA:
+            if any(_misma_regla(r, it) for r in reglas):
+                n += 1
+                continue
+            reglas.append(it)
             aceptados.append(it)
             continue
         if it["clase"] in af.CLASES_DE_PUNTO:          # el mismo conjunto de fuentes es la misma contradiccion, aunque cambie la redaccion o la tanda
@@ -883,9 +976,11 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
     return None
 
 
-def campos_ok(c) -> bool:
-    """Forma exacta de `campos` de un item (lo usa el perfil): los URS de origen (ids con forma de URS), protocolo, rotulo y notificacion."""
-    return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS and all(isinstance(c[k], str) for k in ("protocolo", "rotulo", "notificacion"))
+def campos_ok(c, clase=None) -> bool:
+    """Forma exacta de `campos` de un item (lo usa el perfil): los URS de origen (ids con forma de URS), protocolo, rotulo y notificacion;
+    una regla lleva ademas entradas y resultado."""
+    claves = _CLAVES_CAMPOS_REGLA if clase == CLASE_REGLA else _CLAVES_CAMPOS
+    return (isinstance(c, dict) and set(c) == claves and all(isinstance(c[k], str) for k in claves - {"urs_origen"})
             and isinstance(c["urs_origen"], list) and 1 <= len(c["urs_origen"]) <= URS_MAX
             and all(isinstance(x, str) and fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs_origen"]) and len(set(c["urs_origen"])) == len(c["urs_origen"]))
 
@@ -894,6 +989,12 @@ def campos_destino_ok(c) -> bool:
     """Forma exacta de `campos` de una fila de destino: un solo URS y un destino de la lista cerrada."""
     return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS_DESTINO and isinstance(c["destino"], str) and c["destino"] in DESTINOS
             and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
+            and isinstance(c["urs_origen"][0], str) and bool(fu_urs.RE_ID_URS.fullmatch(c["urs_origen"][0])))
+
+
+def campos_logica_ok(c) -> bool:
+    """Forma exacta de `campos` de una fila de logica no documentada: un solo URS."""
+    return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS_LOGICA and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
             and isinstance(c["urs_origen"][0], str) and bool(fu_urs.RE_ID_URS.fullmatch(c["urs_origen"][0])))
 
 

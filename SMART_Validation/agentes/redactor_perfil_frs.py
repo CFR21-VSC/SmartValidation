@@ -4,7 +4,9 @@ cada item (aceptar, editar o descartar) y eso confirma su trazado; el unico camp
 base ni la red.
 
 Item canonico: clase funcional|interfaz|desempeno|error; campos exactos {"urs_origen": [URS-...], "protocolo", "rotulo", "notificacion"}.
-Un URS sin funcion del sistema es la clase sin_funcion ({"urs_origen": [URS], "destino"}): la persona confirma el destino.
+Un URS sin funcion del sistema es la clase sin_funcion ({"urs_origen": [URS], "destino"}): la persona confirma el destino. Un calculo o
+una regla de decision es la clase regla (suma "entradas" y "resultado") y un URS cuya logica ninguna fuente describe, la clase
+logica_no_documentada ({"urs_origen": [URS]}).
 """
 from . import redactor_frs_documento as dfr, redactor_frs_fuentes as ff, redactor_frs_modelo as mod, redactor_frs_tandas as tn
 from . import redactor_afirmaciones as af, redactor_base_modelo as bm
@@ -26,8 +28,12 @@ def campos_de_item(item: dict) -> dict:
         if c not in (None, {}):
             raise ErrorPerfil("campos")
         return {}
-    valida = mod.campos_destino_ok if isinstance(item, dict) and item.get("clase") == mod.CLASE_SIN_FUNCION else mod.campos_ok
-    if not valida(c):
+    clase = item.get("clase") if isinstance(item, dict) else None
+    if clase == mod.CLASE_SIN_FUNCION:
+        ok = mod.campos_destino_ok(c)
+    else:
+        ok = mod.campos_logica_ok(c) if clase == mod.CLASE_LOGICA else mod.campos_ok(c, clase)
+    if not ok:
         raise ErrorPerfil("campos")
     return dict(c)
 
@@ -54,6 +60,10 @@ def columna_fuente(origenes: list, paquete: dict) -> str:
             texto += f" §{m.group(1)}" if m else ""
             texto += f" pág. {pag}" if isinstance(pag, int) and not isinstance(pag, bool) else ""
             partes.append(texto)
+        elif o["tipo"] == "pagina":
+            pagina = tn.pagina_de(paquete, o["ref"])
+            if pagina is not None:          # como las citas del URS: «MAN pág. 37»
+                partes.append(f'{pagina["sigla"]} pág. {pagina["n"]}')
         elif o["tipo"] == "mapa":
             partes.append("Mapa de procesos")
         elif o["tipo"] == "ficha":
@@ -142,7 +152,8 @@ PERFIL = Perfil(
     decisiones=("aceptar", "editar", "descartar", "pendiente"),
     documentos_arriba=("URS", "HLRA"), frenan_al_guardar=("URS",), documentos_vecinos=(),
     razon_cambio="documento_cambio", razon_aprobado="documento_aprobado",
-    largos={**{c: (20, 300) for c in mod.CLASES}, **{c: (af.PUNTO_MIN, 300) for c in af.CLASES_DE_PUNTO}}, texto_max=300, mensajes=MENSAJES,
+    largos={**{c: mod.LARGO_POR_CLASE[c] for c in mod.CLASES}, **{c: (af.PUNTO_MIN, 300) for c in af.CLASES_DE_PUNTO}},
+    texto_max=mod.LARGO_TEXTO_REGLA[1], mensajes=MENSAJES,
     campos_item=CAMPOS_ITEM, campos_documento=lambda paquete=None: (),
     campos_editables=mod.CAMPOS_EDITABLES, verificar_campos_editados=mod.verificar_campos_editados,
     aplica=lambda gamp, hlra=None: aplica_por_categoria("FRS", gamp),
