@@ -10,7 +10,7 @@ import { abrirDialogo, abrirEspera } from '../dialogo.js';
 import { buildHash } from '../router.js';
 import {
   PASOS, ROTULO_PASO, MAX_IDS, ROTULO_DOC, NOMBRE_DOC, unidadDe, rotuloClase, estadoDeDocumento, documentoExistente, avisosDeEstado, avisoDeDocumento,
-  filasRequisitos, avisosDe, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
+  filasRequisitos, avisosDe, citasDesactualizadas, puedeRedactar, modoSegun, controlesDeConfirmacion, controlesDeDocumento, opcionesDeEntero, rotuloOpcion, detalleDeFila,
   agruparPropuesta, leyendaDeGrupo, textosPendientes, puedeGuardar, contadores, sinConfirmarPorCampo, filasCobertura, descartesPorMotivo, avisoDeRiesgosSinRehacer, mensajeDeError, mensajeDeErrorApi,
   estadoVisible, intervaloDeConsulta, textoFuente, formatoUsd, resumenTanda, seExigeA, personajeDe, largoDe, mensajeLargo, grupoSeConfirmaJunto,
   valorInicialDeSelector, valoresAConfirmar, textoPiso, avisoDeResidual, avisoDeAlcance, avisosDeConsolidacion, avisosDeCoherencia, avisosDeControlConsiderado, bloqueConsolidacion, calculoDeFila, textoPrioridad, paresDeRiesgo, camposEditablesDe, camposCambiados, hallazgosDeAutoverificacion, cuerpoDeGuardar, textoCorreccion, rotuloCorreccion, AVISO_CONCLUSION_DESACTUALIZADA, salidasDeHallazgo, TEXTO_SIN_SALIDA,
@@ -595,6 +595,15 @@ export async function renderRedactar(ctx) {
   }
   const falta = (texto) => el('li', { class: 'sv-redactor-req-previo sv-redactor-req-previo--falta' }, el('span', { class: 'sv-pildora sv-pildora--error' }, 'Falta'), ' ', texto);
 
+  // «Guardar igual» sobre las citas al FRS que quedaron viejas: queda registrado en el documento; volver a redactar es otra decisión.
+  const aceptarCitas = (ids) => conOcupado(async (f) => {
+    avisar('');
+    await post('citas-frs', { ids }, f);
+    if (!vivo() || S.f !== f) return;
+    await cargar();
+    avisar('Quedó registrado que se guardó igual, con ' + ids.length + ' cita(s) desactualizada(s).', 'bien');
+  }, 'citas');
+
   function panelRequisitos() {
     const f = F();
     const filas = filasRequisitos(f.pre, S.tipo);
@@ -604,6 +613,7 @@ export async function renderRedactar(ctx) {
     if (f.pre.agentes_encendidos !== true) extra.push(falta('Los agentes están apagados en este servidor.'));
     if (f.pre.puede_redactar !== true) extra.push(falta('Tu cuenta no puede redactar el ' + rot() + ' en este proyecto.'));
     const avisos = avisosDe(f.pre, S.tipo);
+    const citas = citasDesactualizadas(f.pre);
     const cruzados = (S.docs.find((d) => d.tipo === S.tipo) || {}).avisos_cruzados || [];
     const delDoc = [...cruzados.map((c) => avisoDeDocumento(c, S.tipo)).filter(Boolean)];
     return el('section', { class: 'sv-redactor-panel', 'aria-labelledby': 'sv-rur-req' },
@@ -616,7 +626,9 @@ export async function renderRedactar(ctx) {
           ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'consentimiento' }, on: { click: abrirConsentimiento } }, 'Ver y dar el consentimiento')
           : (r.clave === 'consentimiento' && !r.ok ? el('span', { class: 'sv-redactor-detalle' }, 'Pedile a quien administra el proyecto que lo dé.') : null))), extra),
       avisos.length || delDoc.length ? el('div', { class: 'sv-aviso sv-aviso--atencion' }, el('p', { class: 'sv-redactor-aviso-titulo' }, 'Avisos'),
-        el('ul', { class: 'sv-redactor-lista' }, [...avisos, ...delDoc].map((a) => el('li', null, a)))) : null,
+        el('ul', { class: 'sv-redactor-lista' }, [...avisos, ...delDoc].map((a) => el('li', null, a))),
+        citas.length && f.pre.puede_redactar === true ? el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', disabled: S.ocupado, dataset: { foco: 'citas' },
+          on: { click: () => aceptarCitas(citas) } }, 'Guardar igual') : null) : null,
       listo ? el('p', { class: 'sv-sub' }, 'Todo está en orden para redactar.')
         : el('div', { class: 'sv-aviso sv-aviso--atencion', role: 'note' }, 'Todavía no se puede redactar el ' + rot() + '. Resolvé lo que falta y volvé a comprobar.',
           ' ', el('button', { type: 'button', class: 'sv-btn sv-btn--secundario', dataset: { foco: 'comprobar' }, on: { click: () => conOcupado(cargar, 'comprobar') } }, 'Volver a comprobar')));

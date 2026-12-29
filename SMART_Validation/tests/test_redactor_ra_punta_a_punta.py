@@ -342,3 +342,37 @@ def test_si_la_coherencia_falla_el_guardado_lo_dice_y_tiene_salida(srv_sin_coher
     hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]
     assert hall == [{"codigo": "coherencia_no_realizada", "donde": "0"}]
     assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
+
+
+def test_citas_al_frs_viejas_se_avisan_y_guardar_igual_queda_registrado_una_vez(srv):
+    pid, tid = hasta_listo(srv)
+    filas = confirmar_todo(srv, pid, tid)
+    r = guardar(srv, pid, tid, len(filas))
+    if r.status_code == 422:
+        r = guardar(srv, pid, tid, len(filas), autoverificacion_aceptada=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]])
+    assert r.status_code == 200, r.text
+    ra = doc_ra(srv, pid)
+    assert ra["frsReferencia"]["revision"] >= 1
+    citas_url, pre_url = rr(pid, "citas-frs"), rr(pid, "precondiciones")
+    assert "cita_frs_desactualizada" not in pedir(srv, "adm_a", "GET", pre_url).json()["avisos"]
+    # el RA pasa a citar un requisito (como lo haria una edicion) que el FRS vigente no tiene
+    next(x for x in ra["secciones"] if x.get("tipo") == "tabla-fmea")["filas"][1]["origen"] = "FRS-099 | URS-001"
+    con = sqlite3.connect(srv.db_path)
+    con.execute("UPDATE documents SET json_data = ? WHERE project_id = ? AND doc_type = 'RA'", (json.dumps(ra), pid))
+    con.commit()
+    con.close()
+    import time
+    time.sleep(6)                   # la memoria corta de las fuentes mostradas
+    pre = pedir(srv, "adm_a", "GET", pre_url).json()
+    assert "cita_frs_desactualizada" in pre["avisos"] and pre["detalle"]["cita_frs_desactualizada"]["ids"] == ["FRS-099"]
+
+    assert pedir(srv, "adm_a", "POST", citas_url, json={"ids": ["FRS-001"]}).json()["reason"] == "citas_cambiaron"
+    assert pedir(srv, "adm_a", "POST", citas_url, json={"ids": "FRS-099"}).status_code == 400
+    r = pedir(srv, "adm_a", "POST", citas_url, json={"ids": ["FRS-099"]})
+    assert r.status_code == 200 and r.json()["aceptadas"] == 1, r.text
+    decididas = [x for x in doc_ra(srv, pid)["autoverificacion_aceptada"] if x["codigo"] == "cita_frs_desactualizada"]
+    assert [x["donde"] for x in decididas] == ["FRS-099"]
+    assert pedir(srv, "adm_a", "POST", citas_url, json={"ids": ["FRS-099"]}).status_code == 409
+    assert len([e for e in auditoria(srv, pid) if e["action"] == "redactor_ra_citas_aceptadas"]) == 1
+    time.sleep(6)
+    assert "cita_frs_desactualizada" not in pedir(srv, "adm_a", "GET", pre_url).json()["avisos"]

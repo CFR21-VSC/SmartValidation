@@ -1838,6 +1838,7 @@ _RE_RED_REVISION = _red_rutas.RE_REVISION
 _RE_RED_CONFIRMACIONES = _red_rutas.RE_CONFIRMACIONES
 _RE_RED_GUARDAR = _red_rutas.RE_GUARDAR
 _RE_RED_VERIFICACION = _red_rutas.RE_VERIFICACION
+_RE_RED_CITAS = _red_rutas.RE_CITAS
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -11393,6 +11394,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         m = _RE_RED_GUARDAR.match(path)
         if m:
             return self._red_guardar(m.group(1), m.group(2), m.group(3), user)
+        m = _RE_RED_CITAS.match(path)
+        if m:
+            return self._red_citas(m.group(1), m.group(2), user)
         m = _RE_RED_VERIFICACION.match(path)
         if m:
             return self._red_verificacion(m.group(1), m.group(2), m.group(3), m.group(4), user)

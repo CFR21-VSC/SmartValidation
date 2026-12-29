@@ -313,6 +313,7 @@ _f("R57g11", "POST", "re:_RE_RED_CONFIRMACIONES", "accion", _RGT + "trabajos/" +
 _f("R57g12", "POST", "re:_RE_RED_GUARDAR", "accion", _RGT + "trabajos/" + "0" * 32 + "/guardar", None, {}, esperado=_ESP_CONSENT)
 # Segunda lectura (estimar / pendientes / decidir): misma puerta que las hermanas; se prueba la que gasta (pendientes).
 _f("R57g13", "POST", "re:_RE_RED_VERIFICACION", "accion", _RGT + "trabajos/" + "0" * 32 + "/verificacion/pendientes", None, {}, esperado=_ESP_CONSENT)
+_f("R57g14", "POST", "re:_RE_RED_CITAS", "accion", _RG + "RA/citas-frs", None, {}, esperado=_ESP_CONSENT)
 # Tablero Excel: emitir_tablero (se decide antes de leer nada).
 _f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,

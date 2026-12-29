@@ -15,7 +15,7 @@ import test_redactor_ra_documento as trd  # noqa: E402
 from _frs_helper import _fila_urs  # noqa: E402
 from _ra_helper import docs_ra_ok, hlra_doc, urs_doc  # noqa: E402
 from agentes import redactor_base_autoverificar as av, redactor_frs_urs as fu_urs, redactor_ra_autoverificar as rav  # noqa: E402
-from agentes import redactor_ra_calculo as ca, redactor_ra_pisos as pisos  # noqa: E402
+from agentes import redactor_ra_calculo as ca, redactor_ra_fuentes as fr, redactor_ra_pisos as pisos  # noqa: E402
 
 PERFIL = types.SimpleNamespace(autoverificacion=rav.DECLARACION, verificacion=None, agente="redactor_ra", tipo="RA")
 _RE_A = re.compile(r"[A-Za-z0-9 ×=.,/\-]{1,40}")
@@ -33,6 +33,7 @@ def docs(extra=(), hlra=None):
 def pq(d):
     p = trd._p()
     p["urs"] = fu_urs.urs_de_documento(d["URS"])
+    p["frs"] = fr._frs_del_paquete(d["FRS"])          # como en el producto: el paquete sale del FRS guardado
     return p
 
 

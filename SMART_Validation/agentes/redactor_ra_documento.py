@@ -12,7 +12,7 @@ import re
 
 from . import nombres_documentos
 from . import redactor_base_autoverificar as ab, redactor_frs_documento as fdoc, redactor_frs_urs as fu_urs, redactor_ra_calculo as ca
-from . import numeracion_secciones, redactor_ra_modelo as rm, redactor_ra_tandas as tr
+from . import numeracion_secciones, redactor_ra_citas as citas, redactor_ra_modelo as rm, redactor_ra_tandas as tr
 from .redactor_urs_documento import _lista_texto
 
 RAZONES = ("modo_no_soportado", "sin_items", "item_invalido")
@@ -21,6 +21,13 @@ TITULO_FMEA = "MATRIZ DE RIESGOS FMEA"
 TITULO_EXCLUSIONES = "REQUISITOS SIN RIESGO FUNCIONAL"
 TITULO_RESUMEN = "RESUMEN DE RESULTADOS"
 TITULO_ACEPTACION = "ACEPTACIÓN FORMAL DEL RIESGO RESIDUAL"
+TITULO_SIN_RIESGO = "REQUERIMIENTOS SIN RIESGO ASOCIADO"
+TITULO_ESCALAS = "RESUMEN POR ESCALA"
+NOTA_ESCALAS = ("Este resumen usa dos escalas distintas y sus recuentos no tienen por qué coincidir. El índice de riesgo (inicial RI = S × P × D, "
+                "residual RR) se clasifica en ALTO, MEDIO y BAJO: lo usan las columnas RI y RR de esta tabla, la conclusión y la aceptación. La "
+                "prioridad GAMP (severidad y probabilidad dan la clase de riesgo; la clase y la detectabilidad dan la prioridad) se expresa en "
+                "alta, media y baja: es la que figura en cada fila de la matriz.")
+_EXCLUSION = {"sin_exclusion": "Sin exclusión registrada", "exclusion_sin_motivo": "Exclusión sin motivo escrito"}
 TEXTO_INFRAESTRUCTURA = "Riesgos de infraestructura: se evalúan en el IRA."
 NOTA_SEVERIDAD = "LA SEVERIDAD NO PUEDE DISMINUIRSE CON MITIGACIÓN, YA QUE ES INHERENTE AL PELIGRO ASOCIADO Y NO ES POSIBLE DE MITIGAR."
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
@@ -226,6 +233,43 @@ def _resumen(modulos: list, calculos: dict) -> list:
     return filas
 
 
+def _sin_riesgo(items: list, exclusiones: list, urs: dict) -> list:
+    """Los URS en alcance que ningun riesgo traza, con su criticidad y el codigo de su exclusion (`fila`: la de la tabla de exclusiones)."""
+    con = {u for i in items if i["clase"] == "riesgo" for u in i["campos"]["urs"]}
+    fila_de = {}
+    for numero, texto_urs, _motivo in exclusiones:
+        for u in texto_urs.split(SEPARADOR_URS):
+            fila_de.setdefault(u, int(numero))
+    pendientes = {u for i in items if i["clase"] == "exclusion" for u in i["campos"]["urs"]}
+    return [{"urs": r["id"], "criticidad": r.get("criticidad") or "",
+             "exclusion": "exclusion_con_motivo" if r["id"] in fila_de else "exclusion_sin_motivo" if r["id"] in pendientes else "sin_exclusion",
+             "fila": fila_de.get(r["id"])}
+            for r in urs.get("requisitos") or [] if r["id"] not in con]
+
+
+def _tabla_sin_riesgo(sin_riesgo: list) -> dict:
+    filas = [[str(n), x["urs"], x["criticidad"] or "—",
+              f"Con motivo escrito en «{TITULO_EXCLUSIONES}»" if x["fila"] else _EXCLUSION[x["exclusion"]]]
+             for n, x in enumerate(sin_riesgo, 1)]
+    return {"tipo": "tabla", "titulo": TITULO_SIN_RIESGO, "columnas": ["N.º", "URS", "Criticidad", "Exclusión registrada"],
+            "widths": [35, 80, 70, 270],
+            "intro": "Requisitos de usuario en alcance que ningún riesgo de la matriz traza, con la criticidad heredada del URS y la exclusión "
+                     "registrada de cada uno.",
+            "filas": filas or [["—", "Ninguno", "—", "—"]]}
+
+
+def _resumen_escalas(calculos: dict) -> list:
+    filas = []
+    for rotulo, clave, niveles in (("Índice de riesgo inicial (RI)", "nivel", ("ALTO", "MEDIO", "BAJO")),
+                                   ("Índice de riesgo residual (RR)", "nivel_residual", ("ALTO", "MEDIO", "BAJO")),
+                                   ("Prioridad GAMP inicial", "prioridad", ("alta", "media", "baja")),
+                                   ("Prioridad GAMP residual", "prioridad_residual", ("alta", "media", "baja"))):
+        valores = [c[clave] for c in calculos.values()]
+        cuentas = [valores.count(n) for n in niveles]
+        filas.append([rotulo] + [_centro(c) for c in cuentas + [sum(cuentas)]])
+    return filas
+
+
 def _listar(ids: list) -> str:
     return _lista_texto(ids[:20]) + (f" y {len(ids) - 20} más" if len(ids) > 20 else "")
 
@@ -265,20 +309,21 @@ def _documentos_citados(riesgos: list, paquete: dict) -> list:
     return [d for d in paquete.get("documentos") or [] if d.get("documento_id") in docs or any(x["ref"] in refs for x in d["items"])]
 
 
-def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones: list, calculos: dict, modulos: list) -> list:
+def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones: list, calculos: dict, modulos: list, sin_riesgo: list) -> list:
     urs = paquete["urs"]
     codigo_urs = f"{urs['codigo']} v{urs['version']}".strip()
     grupos = [g for g, _ in modulos]
     fuera = urs.get("fuera_de_alcance") or []
     pendientes = [ids[i["id"]] for i in sorted(riesgos, key=lambda x: ids[x["id"]]) if calculos[i["id"]]["nivel_residual"] != "BAJO"]
     ri_alto = sum(1 for i in riesgos if calculos[i["id"]]["nivel"] == "ALTO")
+    excluidos = sum(1 for x in sin_riesgo if x["exclusion"] == "exclusion_con_motivo")       # URS distintos, no filas de la tabla
     incluido = [f"Módulos del sistema: {_lista_texto(grupos)}." if grupos else "Funcionalidad descrita en el URS del sistema.",
                 f"{len(riesgos)} modo(s) de falla de las funciones del sistema, evaluados con FMEA y trazados a los requisitos de usuario (URS)."]
     excluido = [TEXTO_INFRAESTRUCTURA]
     if fuera:
         excluido.append(f"{len(fuera)} requisito(s) de usuario fuera del alcance del URS de referencia ({fdoc._rangos_urs(fuera)}).")
-    if exclusiones:
-        excluido.append(f"{len(exclusiones)} requisito(s) en alcance sin riesgo funcional, con su motivo en la sección «{TITULO_EXCLUSIONES}».")
+    if excluidos:
+        excluido.append(f"{excluidos} requisito(s) en alcance sin riesgo funcional, con su motivo en la sección «{TITULO_EXCLUSIONES}».")
     secs = [
         {"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [
             {"texto": f"El presente documento identifica y evalúa los riesgos operativos de {nombre} mediante el análisis de modos de falla y sus efectos "
@@ -305,13 +350,16 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
         secs.append({"tipo": "tabla", "titulo": TITULO_EXCLUSIONES, "exclusionesRiesgo": True, "columnas": ["N.º", "URS", "Motivo"], "widths": [35, 90, 330],
                      "intro": "Requisitos de usuario en alcance que no generan un riesgo funcional, con el motivo escrito de cada uno.", "filas": exclusiones})
     secs += [
+        _tabla_sin_riesgo(sin_riesgo),
         {"tipo": "tabla", "titulo": TITULO_RESUMEN,
          "intro": "La siguiente tabla muestra, por módulo, los riesgos evaluados, los que tienen RI ALTO o MEDIO antes de los controles y los que quedan "
-                  "con RR ALTO tras ellos.",
+                  "con RR ALTO tras ellos. " + NOTA_ESCALAS,
          "columnas": ["Módulo", "Riesgos evaluados", "RI ALTO (≥20)", "RI MEDIO (9-18)", "RR ALTO"], "widths": [165, 80, 70, 80, 60],
          "filas": _resumen(modulos, calculos)},
+        {"tipo": "tabla", "titulo": TITULO_ESCALAS, "columnas": ["Escala", "ALTO / alta", "MEDIO / media", "BAJO / baja", "Total"],
+         "widths": [215, 60, 60, 60, 60], "intro": "Los mismos riesgos, contados en cada una de las dos escalas.", "filas": _resumen_escalas(calculos)},
         {"tipo": "caja-conclusion", "parrafos": _conclusion(len(riesgos), ri_alto, pendientes)},
-        _aceptacion(len(riesgos), pendientes, len(exclusiones))]
+        _aceptacion(len(riesgos), pendientes, excluidos)]
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("frs") or {}).get("existe"):
         referencias.append(["FRS del paquete de validación", "Especificación de Requerimientos Funcionales"])
@@ -343,6 +391,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     modulos = _modulos(riesgos, ids)
     calculos = {i["id"]: ca.calcular(i, paquete) for i in riesgos}
     exclusiones = _exclusiones(items, urs)
+    sin_riesgo = _sin_riesgo(items, exclusiones, urs)
     pkg = {"code": "", "systemName": "", "systemVersion": "", "systemSubtitle": "", "client": "", "qmsLabel": "Sistema de Gestión de Calidad GxP",
            "year": None}
     pkg.update(meta.get("package") or {})
@@ -360,7 +409,10 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""}
                                for r in ("Validador", "Process Owner", "Jefe de Validaciones", "Gerente QA")],
         "trazabilidad": {"recibeDe": ["HLRA", "VP", "URS"] + (["FRS"] if hay_frs else []), "alimentaA": ["IRA", "MTR", "POQ"]},
-        "secciones": _secciones(riesgos, ids, paquete, nombre, exclusiones, calculos, modulos)}
+        "secciones": _secciones(riesgos, ids, paquete, nombre, exclusiones, calculos, modulos, sin_riesgo)}
+    doc["ursSinRiesgo"] = sin_riesgo
+    if hay_frs:
+        doc[citas.CLAVE] = citas.referencia(doc, paquete["frs"]["requisitos"])
     return {"documento": doc, "ids": ids}
 
 

@@ -106,6 +106,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   verif_parcial: 'un ítem aceptado con una parte que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura',
+  cita_frs_desactualizada: 'una cita a un requisito del FRS que ya no existe o que cambió después de redactar',
   urs_sin_riesgo: 'un requisito en alcance sin riesgo ni exclusión con motivo', exclusion_con_piso: 'un requisito de un tema crítico que quedó sin riesgo', brecha_sin_riesgo: 'una brecha del HLRA o un punto abierto del URS que ningún riesgo trata', riesgo_urs_invalido: 'un riesgo que cita un requisito inexistente, fuera de alcance o de otra tanda',
   severidad_bajo_piso: 'una severidad por debajo del piso fijado para este tipo de función', severidad_contradice_hlra: 'una severidad que contradice el nivel de riesgo del HLRA',
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
@@ -363,6 +364,7 @@ DOCUMENTOS.RA = {
   avisos: {
     hlra_nivel_ilegible: 'No se pudo leer el nivel de riesgo del HLRA: los riesgos se redactan sin compararlos con él.',
     frs_cita_urs_inexistente: 'El FRS cita requisitos que no están en el URS: se ignoran esas citas.',
+    cita_frs_desactualizada: 'El RA guardado cita requisitos del FRS que cambiaron o ya no existen. Volver a redactarlo es decisión tuya; también podés guardar igual.',
     proceso_citado_no_incluible: 'Hay procesos citados que no entran en este RA.',
     urs_repetidos: 'El URS tiene ids repetidos: se usa la primera aparición de cada uno.',
     ficha_vacia: 'La ficha del sistema está casi vacía: los riesgos van a tener menos detalle.'
@@ -562,8 +564,14 @@ export function avisosDe(pre, tipo) {
     const sinTexto = pre.detalle && pre.detalle.manual_sin_texto ? pre.detalle.manual_sin_texto.n : 0;
     const n = c === 'items_sin_decidir' && Number.isInteger(pre.sin_decidir) && pre.sin_decidir > 0 ? ' (' + pre.sin_decidir + ')'
       : c === 'manual_sin_texto' && Number.isInteger(sinTexto) && sinTexto > 1 ? ' (' + sinTexto + ' manuales)' : '';
-    return t.replace(/\.$/, '') + n + '.';
+    const citas = c === 'cita_frs_desactualizada' ? citasDesactualizadas(pre) : [];
+    return t.replace(/\.$/, '') + n + '.' + (citas.length ? ' Requisitos: ' + citas.join(', ') + '.' : '');
   }).filter(Boolean);
+}
+// Los ids FRS que el RA guardado cita y quedaron viejos: la lista exacta que se manda al «Guardar igual».
+export function citasDesactualizadas(pre) {
+  const d = pre && Array.isArray(pre.avisos) && pre.avisos.includes('cita_frs_desactualizada') && pre.detalle && pre.detalle.cita_frs_desactualizada;
+  return d && Array.isArray(d.ids) ? d.ids.filter((i) => typeof i === 'string' && /^FRS(-IF)?-\d{2,4}$/.test(i)) : [];
 }
 
 // ¿Se puede ofrecer redactar? Falla cerrada: todo tiene que estar en orden.
@@ -1103,6 +1111,7 @@ const ERRORES = (doc, u) => ({
   verificacion_apagada: 'La segunda lectura no está habilitada en este servidor.',
   origen: 'La fuente elegida no es válida para este ítem.',
   faltan_confirmaciones: 'Falta decidir o confirmar algunos datos de la propuesta.',
+  citas_cambiaron: 'Las citas desactualizadas ya no son las que viste. Volvé a comprobar antes de decidir.',
   total_distinto: 'La cantidad de ' + u + ' cambió respecto de lo que viste. Revisá la propuesta y volvé a intentar.',
   urs_aprobado: 'El URS está aprobado y no se puede modificar.',
   documento_aprobado: 'El ' + doc + ' está aprobado y no se puede modificar.',

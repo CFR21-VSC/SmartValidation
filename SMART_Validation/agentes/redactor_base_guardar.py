@@ -282,6 +282,8 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         fecha = (ahora or _ahora()).date().isoformat()
         registro = (previas + [{"codigo": a["codigo"], "donde": a["donde"], "fecha": fecha} for a in aceptada if (a["codigo"], a["donde"]) not in ya])[:av.MAX_HALLAZGOS]
         armado = {**armado, "documento": {**armado["documento"], av.CLAVE_ACEPTADOS: registro}}
+    if perfil.citas is not None:       # el documento dice contra que revision de lo que cita se redacto
+        armado = {**armado, "documento": perfil.citas.con_revision(armado["documento"], t.get("revisiones") or {})}
     # Freno propio del redactor: el guardado normal no frena las actualizaciones, este si.
     despues = {**documentos, perfil.documento: armado["documento"]}
     estado2, pack2 = calcular_pack(pid, despues, perfil.documento)

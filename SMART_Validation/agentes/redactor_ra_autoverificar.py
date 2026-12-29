@@ -29,6 +29,7 @@ from .redactor_base_autoverificar import Afirmacion, Declaracion, generico, ries
 from . import redactor_afirmaciones as _af
 from . import redactor_base_almacen as alm
 from . import redactor_base_autoverificar as _ab
+from . import redactor_ra_citas as citas
 from . import redactor_frs_urs as _fu_urs
 from . import redactor_ra_cobertura as cob
 from . import redactor_ra_control as ctl
@@ -695,7 +696,19 @@ def completitud(ctx) -> list:
     return [("urs_sin_riesgo", r["id"]) for r in urs["requisitos"] if r["id"] not in cubiertos]
 
 
+def citas_frs(ctx) -> list:
+    """Las citas del RA al FRS que ya no corresponden al FRS guardado. Sin correccion automatica: volver a redactar es decision de la persona."""
+    frs = (ctx["documentos"] or {}).get("FRS")
+    return [(citas.CODIGO, i) for i, _huella in citas.desactualizadas(ctx["doc"], citas.requisitos_de(frs))]
+
+
 # ── afirmaciones: las cifras del texto contra el recuento real ───────────────────────────────────
+
+def _n_excluidos(ctx) -> int:
+    """URS distintos con exclusion escrita y sin ningun riesgo: una fila de la tabla puede nombrar varios."""
+    con = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
+    return len({u for _n, us, motivo in _exclusiones(ctx) if motivo.strip() for u in us} - con)
+
 
 def _n_riesgos(ctx) -> int:
     return len(_filas(ctx))
@@ -726,8 +739,8 @@ AFIRMACIONES = (
     Afirmacion("total_fuera_de_alcance", r"^(\d+) requisito\(s\) de usuario fuera del alcance del URS de referencia",
                lambda ctx, s: (len(_urs_guardado(ctx).get("fuera_de_alcance") or []),)),
     Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) en alcance sin riesgo funcional, con su motivo en la sección",
-               lambda ctx, s: (len(_exclusiones(ctx)),)),
-    Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) sin riesgo funcional tienen su motivo escrito", lambda ctx, s: (len(_exclusiones(ctx)),)),
+               lambda ctx, s: (_n_excluidos(ctx),)),
+    Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) sin riesgo funcional tienen su motivo escrito", lambda ctx, s: (_n_excluidos(ctx),)),
     Afirmacion("ri_alto_total", r"^(\d+) de los (\d+) riesgos presentan RI ALTO antes de los controles", lambda ctx, s: (_n_ri_alto(ctx), _n_riesgos(ctx))),
     Afirmacion("rr_pendientes_total", r"^(\d+) de los (\d+) riesgos quedan con RR MEDIO o ALTO", lambda ctx, s: (_n_pendientes(ctx), _n_riesgos(ctx))),
     Afirmacion("rr_pendientes_total", r"(\d+) de los (\d+) peligros identificados quedan con riesgo residual MEDIO o ALTO",
@@ -737,5 +750,5 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas
     refs={"URS": "URS", "URS-NF": "URS", "FRS": "FRS", "FRS-IF": "FRS", "GAP": "HLRA", "FC": "HLRA", "RA": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, premisas, contradicciones), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, premisas, contradicciones, citas_frs), completitud=(completitud, brechas_sin_riesgo), items=corregir_item, ids_propios=ids_propios,
     ignorables=(r"^\d+$", r"^\d+-\d+$", r"\(≥20\)|\(9-18\)", r"S = 5 nunca queda en BAJO", r"RR ≤ 8\b|RR = 8 \(BAJO\)"))

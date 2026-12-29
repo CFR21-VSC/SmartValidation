@@ -286,14 +286,10 @@ def test_un_urs_sin_riesgo_nunca_se_guarda_en_silencio(sembrada):
     assert [e for e in auditoria(sembrada.s, sembrada.pid) if e["action"] == "redactor_ra_autoverificacion_aceptada"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="el RA guardado con «Guardar igual» no lista los URS que quedaron sin riesgo ni exclusion")
 def test_ra_lista_los_urs_sin_riesgo(sembrada):
     assert inv.cobertura_ra(sembrada.docs) == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="el RA cuenta los «requisitos sin riesgo» por filas de la tabla de exclusiones y no por URS")
 def test_ra_cuenta_los_requisitos_sin_riesgo_por_urs(sembrada):
     assert set(EXCLUIDOS_JUNTOS) <= set(inv.urs_excluidos_del_ra(sembrada.docs["RA"]))
     assert [x for x in inv.conteos(sembrada.docs) if "sin riesgo" in x] == []
@@ -310,15 +306,13 @@ def test_quitar_y_volver_a_redactar_funciona_y_no_toca_el_trabajo_viejo(sembrada
 
 
 def test_al_rehacer_el_frs_las_citas_del_ra_cambian_de_requisito(sembrada):
-    """Base del aviso que falta: el RA sigue igual y sus «FRS-nnn» ya nombran otra cosa."""
+    """Base del aviso de citas viejas: el RA sigue igual y sus «FRS-nnn» ya nombran otra cosa."""
     antes, despues = inv.frs_del_frs(sembrada.docs["FRS"]), inv.frs_del_frs(sembrada.frs_nuevo)
     cambiadas = [f for r in inv.riesgos_del_ra(sembrada.docs["RA"]) for f in inv.RE_FRS.findall(r.get("control", ""))
                  if antes.get(f) != despues.get(f)]
     assert cambiadas
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="nada avisa que las citas RA -> FRS quedaron viejas despues de volver a redactar el FRS")
 def test_aviso_de_citas_viejas_del_ra(sembrada):
     el = sembrada.estado_ra
     assert el["avisos_cruzados"] or el["desactualizado"] or any("frs" in a.lower() for a in sembrada.precondiciones_ra["avisos"]), el

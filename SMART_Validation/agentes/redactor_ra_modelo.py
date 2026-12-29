@@ -17,7 +17,7 @@ from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as
 from . import config, redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.2"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.3"
 CLASES = ("riesgo", "exclusion")
 TIPOS_ORIGEN, TIPOS_CITA = ctl.TIPOS_ORIGEN, ctl.TIPOS_CITA
 URS_MAX, ORIGENES_MAX = 3, 3
@@ -102,7 +102,7 @@ def huella_instrucciones() -> str:
 
 
 _ARCHIVOS_DEL_RA = ("redactor_ra_tandas.py", "redactor_ra_calculo.py", "redactor_ra_control.py", "redactor_ra_pisos.py", "redactor_ra_pisos.json", "redactor_ra_prioridad.py", "redactor_ra_prioridad.json", "redactor_ra_infra.py", "redactor_ra_infra.json", "redactor_ra_cobertura.py", "redactor_ra_cobertura.json", "redactor_ra_rehacer.py", "redactor_ra_textos.py",
-                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_coherencia.py", "redactor_ra_fuentes.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
+                    "redactor_ra_documento.py", "redactor_ra_autoverificar.py", "redactor_ra_residual.py", "redactor_ra_consolidar.py", "redactor_ra_coherencia.py", "redactor_ra_fuentes.py", "redactor_ra_citas.py", "redactor_perfil_ra.py", "redactor_afirmaciones.py")
 
 
 def _codigo_del_ra() -> str:

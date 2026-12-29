@@ -8,11 +8,13 @@ fuentes. De la ficha solo viajan roles e interfaces, sin nombres de personas. Re
 from . import mapeador_almacen, proyecto, redactor_base_autoverificar as base_av, redactor_fuentes_procesos as fprocesos
 from . import redactor_frs_documento as fdoc, redactor_frs_fuentes as ff, redactor_frs_urs as fu_urs
 from . import redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
+from . import redactor_ra_citas as citas
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "urs_sin_dato", "categoria_sin_decidir", "categoria_fuera_de_matriz",
              "gamp_distinto_del_urs", "frs_faltante_gamp", "frs_sin_requisitos", "frs_ambiguo", "ra_existente")                      # bloquean
 AVISOS = ("hlra_faltante", "levantamiento_faltante", "mapa_faltante", "ficha_vacia", "items_sin_decidir", "urs_repetidos",
-          "frs_cita_urs_inexistente", "proceso_citado_no_incluible", "hlra_nivel_ilegible")                                          # solo informan
+          "frs_cita_urs_inexistente", "proceso_citado_no_incluible", "hlra_nivel_ilegible",
+          citas.CODIGO)                                                                                                        # solo informan
 MAX_IDS_DETALLE = ff.MAX_IDS_DETALLE
 GAMP_CON_FRS = ff.GAMP_CON_FRS
 MENSAJE_FRS_FALTANTE_GAMP = "En GAMP 4 y 5 el RA se redacta después del FRS: guardá el FRS del proyecto primero."
@@ -23,6 +25,15 @@ def _ambiguo(docs_motor: dict, tipo: str) -> bool:
     """Una clave distinta de `tipo` que parece otro documento del mismo tipo (p. ej. «urs-2»)."""
     pre = tipo.lower()
     return any(isinstance(k, str) and k != tipo and (k.lower() == pre or k.lower().startswith(pre + "-")) for k in docs_motor)
+
+
+def _avisar_citas(docs_motor: dict):
+    """{"ids", "otros"} de las citas al FRS del RA guardado que quedaron viejas y sin decision registrada, o None."""
+    ra = docs_motor.get("RA")
+    if not isinstance(ra, dict):
+        return None
+    viejas = [i for i, _huella in citas.pendientes(ra, citas.requisitos_de(docs_motor.get("FRS")))]
+    return {"ids": viejas, "otros": 0} if viejas else None      # la lista entera: es la que la persona acepta
 
 
 def _frs_del_paquete(doc) -> dict:
@@ -77,6 +88,10 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
         faltantes.append("frs_faltante_gamp")
     if isinstance(docs_motor.get("RA"), dict):
         faltantes.append("ra_existente")        # en esta version un proyecto con RA no lo vuelve a redactar
+    viejas = _avisar_citas(docs_motor)
+    if viejas:
+        avisos.append(citas.CODIGO)
+        detalle[citas.CODIGO] = viejas
     frs = _frs_del_paquete(frs_doc) if frs_doc is not None else {"existe": False, "requisitos": []}
     if gamp in GAMP_CON_FRS and frs["existe"] and not frs["requisitos"] and "frs_ambiguo" not in faltantes:
         faltantes.append("frs_sin_requisitos")      # un FRS guardado que no se puede leer no habilita el RA: no se sigue sin requisitos

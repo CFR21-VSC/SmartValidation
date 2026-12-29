@@ -41,6 +41,7 @@ RE_REANUDAR = re.compile(_PT + r"trabajos/" + _ID + r"/reanudar$")
 RE_REVISION = re.compile(_PT + r"trabajos/" + _ID + r"/revision$")
 RE_CONFIRMACIONES = re.compile(_PT + r"trabajos/" + _ID + r"/confirmaciones$")
 RE_GUARDAR = re.compile(_PT + r"trabajos/" + _ID + r"/guardar$")
+RE_CITAS = re.compile(_PT + r"citas-frs$")
 RE_VERIFICACION = re.compile(_PT + r"trabajos/" + _ID + r"/verificacion/(estimar|pendientes|decidir)$")
 
 _S = None
@@ -94,6 +95,7 @@ MENSAJES_GUARDAR = {
     "autoverificacion": "El sistema encontró una inconsistencia en el {doc} armado y no lo guardó. Nada se escribió.",
     "firmas_sin_dato": "No se pudo confirmar con Omega si el {doc} está aprobado. No se guardó; probá de nuevo en unos minutos.",
     "error_escritura": "No se pudo guardar el {doc}.",
+    "citas_cambiaron": "Las citas desactualizadas del {doc} ya no son las que viste. Volvé a comprobar antes de decidir.",
 }
 MENSAJES_VERIFICACION = {
     "verificacion_apagada": "La segunda lectura no está habilitada en este servidor.",
@@ -119,6 +121,8 @@ _MENSAJE_PROVEEDOR = "El servicio de IA no pudo completar una tanda."
 MSG_PRECONDICIONES = "Faltan datos del proyecto para redactar el {doc}."
 _ETIQUETAS = {"urs": "redactor_urs"}
 
+_RE_ID_FRS = re.compile(r"FRS(?:-IF)?-\d{2,4}")
+MAX_CITAS = 500
 _REV_ATTEMPTS: dict = {}
 _GUARDADO_ATTEMPTS: dict = {}
 _CACHE_FUENTES: dict = {}
@@ -1352,6 +1356,63 @@ class RedactorRutas:
             return self._send_json(e.estado, cuerpo)
         except Exception as e:
             return self._red_error_interno(db, e, "al confirmar", tipo)
+
+    def _red_citas(self, pid, tipo, user):
+        """POST .../redactor/{TIPO}/citas-frs {ids} -- «Guardar igual» sobre las citas desactualizadas de un documento ya guardado: `ids` es la
+        lista exacta que la persona vio. Deja la decision en el documento (mismos permisos que guardar; lo cerrado o firmado no se escribe)
+        y despues la audita."""
+        S = _S
+        db = S._get_db()
+        if not (self._red_escritura(db, user, pid) and self._exigir(db, user, "escribir_documentos", pid)):
+            return
+        usuario = user.get("u") if isinstance(user, dict) else None
+        if not isinstance(usuario, str) or not usuario:
+            self._descartar_cuerpo()
+            return self._send_json(401, {"ok": False, "error": "No autenticado"})
+        if not habilitado(S, tipo):
+            return self._red_apagado(tipo, True)
+        if not self._red_limite_edicion(_GUARDADO_ATTEMPTS, S.config.REDACTOR_URS_GUARDADOS_POR_MIN):
+            return
+        data = self._red_cuerpo(("ids",))
+        if data is None:
+            return
+        ids = data["ids"]
+        if not isinstance(ids, list) or not 0 < len(ids) <= MAX_CITAS or not all(isinstance(i, str) and _RE_ID_FRS.fullmatch(i) for i in ids):
+            return self._send_json(400, {"ok": False, "campo": "ids", "error": "La lista de citas no tiene la forma esperada."})
+        try:
+            perfil = self._red_perfil(tipo)
+            if perfil is None:
+                return
+            if perfil.citas is None:
+                return self._send_json(404, MSG_NO_ENCONTRADO)
+
+            def rechazo(status, reason, **extra):
+                return self._send_json(status, {"ok": False, "reason": reason, **extra,
+                                                "error": _msg(MENSAJES_GUARDAR, reason, tipo, MENSAJES_GUARDAR["error_escritura"], perfil)})
+            cierre = bq.del_proyecto(S, db, pid, fresh=True)
+            if cierre is not None:
+                return self._send_json(bq.ESTADO_HTTP[cierre], {"ok": False, "reason": cierre, "error": bq.mensaje(cierre, tipo)})
+            with gu._cerrojo_de(pid):
+                actual = leer_documento(S, db, pid, perfil.documento, True)
+                if actual is None or actual.get("ambiguo"):
+                    return rechazo(409, "documento_cambio")
+                frs = S._docs_for_engine(db, pid).get("FRS")
+                lista = perfil.citas.pendientes(actual["contenido"], perfil.citas.requisitos_de(frs))
+                if not lista or sorted(ids) != sorted(i for i, _huella in lista):
+                    return rechazo(409, "citas_cambiaron")
+                nuevo = perfil.citas.asentar(actual["contenido"], lista, time.strftime("%Y-%m-%d", time.gmtime()))
+                ip = self._get_client_ip()
+                r = S._doc_write(db, pid, perfil.documento, nuevo, code=None, expected_rev=actual["rev"], username=usuario, ip=ip, source="api")
+                if not r.get("ok"):
+                    razon = {"conflict": "documento_cambio", "aprobado": "documento_aprobado",
+                             "firmas_sin_dato": "firmas_sin_dato"}.get(r.get("reason"), "error_escritura")
+                    estado = r.get("status")
+                    return rechazo(estado if isinstance(estado, int) and 400 <= estado < 600 else 500, razon)
+                self._red_auditar(db, user, pid, f"{perfil.agente}_citas_aceptadas",
+                                  f"La persona decidio guardar el {perfil.tipo} igual, con {len(lista)} cita(s) desactualizada(s) (rev {int(r['rev'])}).")
+            return self._send_json(200, {"ok": True, "aceptadas": len(lista), "rev": int(r["rev"])})
+        except Exception as e:
+            return self._red_error_interno(db, e, "al registrar la decisión", tipo)
 
     # ── guardar ─────────────────────────────────────────────────────────────────────────────────────────────────
     def _red_guardar(self, pid, tipo, tid, user):

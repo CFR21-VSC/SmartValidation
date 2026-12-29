@@ -23,6 +23,13 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     { nombre: 'mitigacion', rotulo: 'Mitigación propuesta', tipo: 'opcion', opciones: ['aceptada', 'rechazada'], clases: ['riesgo'], exige_campo: 'mitigacion' }];
   const riesgo = (extra) => ({ id: 'r1', clase: 'riesgo', estado: 'propuesto', campos: { urs: ['URS-001'], control: 'c', mitigacion: '', S_propuesta: 3, P_propuesta: 2, D_propuesta: 2, Pres_propuesta: 1, Dres_propuesta: 2 }, confirmado: {}, ...extra });
 
+  caso('RA: las citas viejas al FRS se avisan con sus ids y solo esos se mandan', () => {
+    const pre = { avisos: ['cita_frs_desactualizada'], detalle: { cita_frs_desactualizada: { ids: ['FRS-002', 'texto libre', 'FRS-IF-001'], otros: 0 } } };
+    assert.deepStrictEqual(L.citasDesactualizadas(pre), ['FRS-002', 'FRS-IF-001']);
+    assert.ok(L.avisosDe(pre, 'RA')[0].endsWith('Requisitos: FRS-002, FRS-IF-001.'));
+    assert.deepStrictEqual(L.citasDesactualizadas({ avisos: [], detalle: pre.detalle }), []);
+    assert.ok(L.textoHallazgoAutoverificacion({ codigo: 'cita_frs_desactualizada', donde: 'FRS-002' }).includes('FRS'));
+  });
   caso('RA: enteros confirmados se leen', () => {
     const c = L.controlesDeConfirmacion(CAMPOS, riesgo({ confirmado: { S: 4, P: 2, D: 1, Pres: 1, Dres: 1 } }), 'RA');
     assert.deepStrictEqual(c.map((x) => x.nombre), ['S', 'P', 'D', 'Pres', 'Dres']);

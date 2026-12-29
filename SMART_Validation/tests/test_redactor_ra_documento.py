@@ -237,7 +237,8 @@ def test_alcance_dice_infraestructura_en_el_ira():
 def test_secciones_en_orden_y_encabezado():
     doc = armar()["documento"]
     assert [s["titulo"] for s in doc["secciones"] if s.get("titulo") and s["tipo"] != "subseccion"] == [
-        "PROPÓSITO", "ALCANCE", "METODOLOGÍA FMEA", "MATRIZ DE RIESGOS FMEA", "REQUISITOS SIN RIESGO FUNCIONAL", "RESUMEN DE RESULTADOS",
+        "PROPÓSITO", "ALCANCE", "METODOLOGÍA FMEA", "MATRIZ DE RIESGOS FMEA", "REQUISITOS SIN RIESGO FUNCIONAL", "REQUERIMIENTOS SIN RIESGO ASOCIADO",
+        "RESUMEN DE RESULTADOS", "RESUMEN POR ESCALA",
         "ACEPTACIÓN FORMAL DEL RIESGO RESIDUAL", "REFERENCIAS"]
     assert doc["type"] == "RA" and doc["document"]["escalaRiesgo"] == "v2" and doc["document"]["code"] == "RA-P1"
     assert doc["document"]["gampCategory"] == "GAMP 4" and {"Documento base (URS)", "Metodología", "Total riesgos evaluados"} <= set(doc["document"]["extras"])
