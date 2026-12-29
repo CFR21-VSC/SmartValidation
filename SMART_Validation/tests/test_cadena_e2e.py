@@ -218,15 +218,11 @@ def test_frs_trae_por_cita_el_item_de_un_urs_movido_de_grupo(sembrada):
     assert ms and [x for m in ms for x in _sin_fuente(sembrada, m)] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="el RA arma el contexto de la tanda por modulo y parecido, no por las citas de sus URS: un URS movido de grupo "
-                          "se redacta sin su item del manual")
 def test_ra_trae_los_items_citados_por_sus_urs(sembrada):
     ms = [medida(c) for c in sembrada.todas if c["agente"] == "RA" and MOVIDO in medida(c)["urs"]]
     assert [x for m in ms for x in _sin_fuente(sembrada, m)] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="el RA parte las tandas solo por caracteres, sin tope de URS (el FRS usa 15)")
 def test_ra_a_lo_sumo_quince_urs_por_tanda(base):
     assert max(len(medida(c)["urs"]) for c in base.llamadas("RA")) <= 15
 
@@ -234,6 +230,8 @@ def test_ra_a_lo_sumo_quince_urs_por_tanda(base):
 def test_ra_recibe_los_urs_con_destino_fuera_del_frs(base):
     recibidos = {u for c in base.llamadas("RA") for u in medida(c)["urs"]}
     assert set(inv.urs_con_destino(base.docs["FRS"])) <= recibidos
+    marcados = {u for c in base.llamadas("RA") for u in re.findall(r'<urs id="([^"]+)" destino="procedimiento">', c["usuario"])}
+    assert marcados == set(inv.urs_con_destino(base.docs["FRS"]))      # el simulador solo declara destino «procedimiento»
     assert set(inv.urs_con_logica_no_documentada(base.docs["FRS"])) <= recibidos
 
 

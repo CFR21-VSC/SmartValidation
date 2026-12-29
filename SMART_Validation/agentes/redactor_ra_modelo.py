@@ -17,7 +17,7 @@ from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as
 from . import config, redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.1", "R-RA-VER-0.4"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.2", "R-RA-VER-0.5"
 CLASES = ("riesgo", "exclusion")
 TIPOS_ORIGEN, TIPOS_CITA = ctl.TIPOS_ORIGEN, ctl.TIPOS_CITA
 URS_MAX, ORIGENES_MAX = 3, 3
@@ -33,7 +33,9 @@ MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance",
                     # solo al editar el control: la fuente que cita no lo dice
                     "control_sin_fuente", "termino_sin_fuente",
                     # al editar el control, o como ajuste visible de lo que propuso el modelo: una lista de roles no es un control
-                    "control_sin_accion")
+                    "control_sin_accion",
+                    # aviso, no un descarte: items que citan los requisitos de la tanda y no entraron bajo el tope
+                    "item_citado_sin_lugar")
 CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
@@ -77,6 +79,7 @@ EXPLICACION_DE_MOTIVO = {
     "termino_sin_fuente": "el control traía un término que la fuente citada no trae",
     "control_sin_accion": "el control solo enumeraba roles o permisos, sin decir qué impide, exige, registra o detecta el sistema",
     "peligro_sin_cita": "el peligro no citaba en origen_peligro ninguna fuente del mensaje",
+    "item_citado_sin_lugar": "un ítem citado por un requisito de la tanda no entró en el pedido por el tope de tamaño",
 }
 # La repesca dirigida no viene de un descarte: la pide la lectura del documento entero.
 TEXTO_DIRIGIDA = ("La lectura del documento entero señaló que este requisito es una función del sistema con fallas propias: necesita un riesgo "
@@ -175,8 +178,10 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
               "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k)) + "\n</sistema>",
               f"<gamp>{_san(paquete['gamp'])}</gamp>"]
+    a_procedimiento = set(paquete.get("urs_procedimiento") or [])
     for r in tr.urs_de_tanda(tanda, paquete):
-        partes.append(f'<urs id="{_attr(r["id"])}">{_san(r["texto"])}</urs>')
+        destino = ' destino="procedimiento"' if r["id"] in a_procedimiento else ""
+        partes.append(f'<urs id="{_attr(r["id"])}"{destino}>{_san(r["texto"])}</urs>')
         if r.get("fuente"):
             partes.append(f'<fuente_urs id="{_attr(r["id"])}">{_san(r["fuente"])}</fuente_urs>')
     frs = {r["id"]: r for r in (paquete.get("frs") or {}).get("requisitos") or []}
@@ -525,6 +530,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     ctx = tr.contexto_de_tanda(tanda, paquete)
     mostrado = respaldo_del_mensaje(tanda, paquete)
     items, riesgos, al_ira, delimitados = [], [], [], []
+    sin_lugar = len(tr.citados_sin_lugar(tanda, paquete, ctx["items"]))
+    if sin_lugar:       # que no pase en silencio
+        descartados["item_citado_sin_lugar"] = sin_lugar
     pares = tr.pares_de_brechas(paquete)
     for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
                                            ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):

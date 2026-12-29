@@ -170,6 +170,9 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     al_ira = _solo_destino(frs_doc, frs, urs, "infraestructura") if frs_doc is not None else []
     if al_ira:          # van al IRA: el codigo los excluye y no se mandan al modelo
         paquete["urs_al_ira"] = al_ira
+    a_procedimiento = _solo_destino(frs_doc, frs, urs, "procedimiento") if frs_doc is not None else []
+    if a_procedimiento:     # van al modelo con la marca: el riesgo es de la persona que sigue el procedimiento
+        paquete["urs_procedimiento"] = a_procedimiento
     if multi is not None:
         paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})
         paquete["mapa"]["rev"] = multi["rev"]

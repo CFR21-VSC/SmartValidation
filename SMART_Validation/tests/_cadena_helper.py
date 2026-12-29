@@ -364,10 +364,10 @@ def medida(llamada: dict) -> dict:
     """De un mensaje a un redactor: tanda, URS, items, paginas y tamaño."""
     u = llamada["usuario"]
     return {"agente": llamada["agente"], "tanda": re.search(r'<tanda id="([^"]+)"', u).group(1),
-            "urs": re.findall(r'<urs id="([^"]+)">', u) if llamada["agente"] in ("FRS", "RA") else [],
+            "urs": re.findall(r'<urs id="([^"]+)"[^>]*>', u) if llamada["agente"] in ("FRS", "RA") else [],
             "items": re.findall(r"<item [^>]*>(.*?)</item>", u, re.S),
             "paginas": re.findall(r"<pagina [^>]*>(.*?)</pagina>", u, re.S),
-            "textos_urs": dict(re.findall(r'<urs id="([^"]+)">(.*?)</urs>', u, re.S)), "caracteres": len(u)}
+            "textos_urs": dict(re.findall(r'<urs id="([^"]+)"[^>]*>(.*?)</urs>', u, re.S)), "caracteres": len(u)}
 
 
 def tabla_de_medidas(llamadas: list) -> str:

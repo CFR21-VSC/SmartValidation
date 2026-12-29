@@ -1,4 +1,5 @@
-"""Redactor del RA: tandas «un URS, una tanda», contexto por tanda y cobertura que cuenta riesgo o exclusion. Funciones puras.
+"""Redactor del RA: tandas «un URS, una tanda» (a lo sumo TANDA_MAX_URS requisitos, como el FRS), contexto por las citas de los requisitos de
+cada tanda y cobertura que cuenta riesgo o exclusion. Funciones puras.
 
 La particion y su verificacion son las del FRS (se reexportan, no se copian). Un URS en alcance queda cubierto si lo cita un riesgo vivo
 o una exclusion viva con motivo escrito: un marcador sin editar («Requisito sin riesgo propuesto...») no cubre. Lo no cubierto se repesca.
@@ -14,6 +15,7 @@ from . import redactor_urs_tandas as urs_ta
 urs_de_tanda = frs_ta.urs_de_tanda
 
 CONTEXTO_MAX_CAR = frs_ta.CONTEXTO_MAX_CAR      # 12000
+TANDA_MAX_URS = frs_ta.TANDA_MAX_URS            # 15: con tandas largas el modelo deja requisitos sin tratar
 TOPE_SIN_RIESGO = 200
 GRUPO_SIN_REQUISITO = "Fuentes sin requisito"     # la tanda final: fuentes, pasos y brechas que no entran en la de ningun requisito
 TEXTO_MARCADOR = "Requisito sin riesgo propuesto: escribí el motivo de la exclusión o descartá este ítem."
@@ -108,6 +110,31 @@ def _urs_de_cada_brecha(paquete: dict) -> dict:
     return {i: cercanos[pares.get(i, i)] for i in titulos}
 
 
+def items_citados(tanda: dict, paquete: dict) -> list:
+    """Los refs de los items del manual que citan los requisitos de la tanda (alternando entre requisitos, como en el FRS)."""
+    return frs_ta._citados_por_los_urs(urs_de_tanda(tanda, paquete), paquete.get("documentos") or [])
+
+
+def _base(tanda: dict, paquete: dict) -> dict:
+    """El contexto del FRS por citas, con los items citados primero tambien en las tandas no funcionales; tope CONTEXTO_MAX_CAR."""
+    base = frs_ta.contexto_de_tanda(tanda, paquete, por_citas=True)
+    usa = {i["ref"]: i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"}
+    items, suma = [], 0
+    for ref in dict.fromkeys([*items_citados(tanda, paquete), *base["items"]]):
+        largo = urs_ta._largo_item(usa[ref])
+        if suma + largo <= CONTEXTO_MAX_CAR:
+            items.append(ref)
+            suma += largo
+    return {**base, "items": items}
+
+
+def citados_sin_lugar(tanda: dict, paquete: dict, mostrados: list) -> list:
+    """Items que citan los requisitos de la tanda, que no entraron bajo el tope y que la tanda no muestra."""
+    paquete = sin_ira(paquete)
+    entran = set(_base(tanda, paquete)["items"]) | set(mostrados)
+    return [r for r in items_citados(tanda, paquete) if r not in entran]
+
+
 _ULTIMO = (None, None)        # (huella de las fuentes, reparto): se pide varias veces por tanda con el mismo paquete
 
 
@@ -124,17 +151,17 @@ def _sueltos(paquete: dict) -> dict:
 
 
 def _repartir(paquete: dict) -> dict:
-    """Nada de las fuentes queda fuera en silencio. Todo item en uso y todo paso del mapa que ninguna tanda del FRS muestra va a la tanda cuyos
+    """Nada de las fuentes queda fuera en silencio. Todo item en uso y todo paso del mapa que ninguna tanda muestra por cita o por modulo va a la tanda cuyos
     URS mas palabras comparten con el; si no se relaciona con ninguna, o en las que se relaciona no hay lugar, a las tandas finales (se abren las
     que hagan falta). Lo que solo ya pasa el tope queda en `sin_lugar`. Cada brecha y punto abierto va con un solo requisito.
     {"items": {ref: tanda}, "pasos": {id: tanda}, "por_id": {tanda: tanda}, "brechas": {id: [URS]}, "extras": [...], "sin_lugar": [ids]}."""
     paquete = sin_ira(paquete)
-    tandas = frs_ta.particionar(paquete)
+    tandas = frs_ta.particionar(paquete, max_urs=TANDA_MAX_URS)
     items = {i["ref"]: i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"}
     pasos = {p["id"]: p for p in (paquete.get("mapa") or {}).get("pasos") or []}
     vistos_items, vistos_pasos, ocupado = set(), set(), {}
     for t in tandas:
-        base = frs_ta.contexto_de_tanda(t, paquete)
+        base = _base(t, paquete)
         vistos_items.update(base["items"])
         vistos_pasos.update(base["pasos"])
         ocupado[t["id"]] = sum(urs_ta._largo_item(items[r]) for r in base["items"]) + sum(urs_ta._largo_paso(pasos[p]) for p in base["pasos"])
@@ -171,10 +198,10 @@ def _repartir(paquete: dict) -> dict:
 
 
 def particionar(paquete: dict, existentes=None) -> list:
-    """Las tandas del FRS («un URS, una tanda») y, si hace falta, las tandas finales sin requisito propio (`items` vacio)."""
+    """Las tandas del FRS («un URS, una tanda», con su tope de requisitos) y, si hace falta, las tandas finales sin requisito propio (`items` vacio)."""
     finales = [{"id": tid, "clase": "funcional", "grupo": GRUPO_SIN_REQUISITO, "items": [], "pasos": [], "existentes": []}
                for tid in _sueltos(paquete)["extras"]]
-    return frs_ta.particionar(sin_ira(paquete)) + finales
+    return frs_ta.particionar(sin_ira(paquete), max_urs=TANDA_MAX_URS) + finales
 
 
 def es_final(tanda: dict) -> bool:
@@ -183,7 +210,8 @@ def es_final(tanda: dict) -> bool:
 
 def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     """{"items", "pasos", "interfaces", "roles", "frs": [FRS-id que trazan URS de la tanda], "funciones": [ref], "gaps": [GAP-id],
-    "relacionados": [URS de otras tandas que un riesgo de esta puede citar]}. Los items, pasos, interfaces y roles son los del FRS mas lo que
+    "relacionados": [URS de otras tandas que un riesgo de esta puede citar]}. Los items son los que citan los requisitos de la tanda y despues
+    los de su modulo; los pasos, interfaces y roles, los del FRS; a todo se le suma lo que
     el reparto le suma (tope CONTEXTO_MAX_CAR en items y pasos sumados); las funciones del HLRA son las que el grupo o los URS de la tanda
     nombran; cada brecha aparece solo con el requisito mas cercano."""
     reparto = _sueltos(paquete)
@@ -192,7 +220,7 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
         suyo = reparto["extras"].get(tanda.get("id")) or {"items": [], "pasos": [], "gaps": []}
         return {"items": list(suyo["items"]), "pasos": list(suyo["pasos"]), "interfaces": [], "roles": False, "frs": [], "funciones": [],
                 "gaps": list(suyo["gaps"]), "relacionados": [r["id"] for r in paquete["urs"].get("requisitos") or []]}
-    base = frs_ta.contexto_de_tanda(tanda, paquete)
+    base = _base(tanda, paquete)
     items = set(tanda.get("items") or [])
     frs = [r["id"] for r in (paquete.get("frs") or {}).get("requisitos") or [] if items & set(r.get("urs") or [])]
     texto = fu._norm(" ".join([tanda.get("grupo") or ""] + [(r.get("texto") or "") for r in urs_de_tanda(tanda, paquete)]))
@@ -291,7 +319,7 @@ def cobertura(filas: list, paquete: dict) -> dict:
 
 def repesca(filas: list, paquete: dict, tandas: list) -> list:
     """Tandas «R01»... solo con los URS en alcance que ni un riesgo ni una exclusion escrita cubren (mismas reglas que el FRS)."""
-    return frs_ta.repesca([{"id": r["id"]} for r in _sin_cubrir(filas, paquete)], sin_ira(paquete), tandas)
+    return frs_ta.repesca([{"id": r["id"]} for r in _sin_cubrir(filas, paquete)], sin_ira(paquete), tandas, max_urs=TANDA_MAX_URS)
 
 
 def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, ronda: int) -> list:
@@ -302,7 +330,7 @@ def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, 
     pedir = [r["id"] for r in _sin_cubrir(filas, paquete)]
     if ronda == 1:
         pedir += [u for u in pendientes if u in hechos]
-    salida = frs_ta.repesca([{"id": u} for u in pedir], sin_ira(paquete), tandas)
+    salida = frs_ta.repesca([{"id": u} for u in pedir], sin_ira(paquete), tandas, max_urs=TANDA_MAX_URS)
     for t in salida:
         t.update({"ronda": ronda, "sin_marcadores": True, "motivos": {u: list(pendientes[u]) for u in t["items"] if u in pendientes},
                   "cubiertos": [u for u in t["items"] if u in hechos]})

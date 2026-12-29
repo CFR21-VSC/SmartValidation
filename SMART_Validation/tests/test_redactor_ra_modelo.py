@@ -227,7 +227,7 @@ def test_repetidos_y_campos_ok():
 
 def test_versiones_vigentes_formato():
     vv = mod.versiones_vigentes()
-    assert vv["instrucciones"]["legible"] == "R-RA-INS-0.1" and vv["verificacion"]["legible"] == "R-RA-VER-0.4"
+    assert vv["instrucciones"]["legible"] == "R-RA-INS-0.2" and vv["verificacion"]["legible"] == "R-RA-VER-0.5"
     assert len(vv["instrucciones"]["huella"]) == 12
     assert (mod.AGENTE, mod.TIPO) == ("redactor_ra", "RA")
 
