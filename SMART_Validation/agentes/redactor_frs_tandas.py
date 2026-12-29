@@ -8,13 +8,18 @@ de un requisito es siempre un URS de su tanda.
 """
 import re
 
-from . import mapeador_refs as refs, redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_tandas as ta
+from . import mapeador_refs as refs, redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_modelo as um, redactor_urs_tandas as ta
 
 CONTEXTO_MAX_CAR = 12000
 TIPOS_NF = ("requisitos_sistema", "respaldo_restauracion", "accesos_roles")      # items del levantamiento que alimentan las tandas no funcionales
 SOBRECARGA = 120
 TANDA_MAX_URS = 15      # tope de URS por tanda del FRS (ademas del de caracteres): con tandas largas el modelo deja requisitos sin redactar.
                         # Lo aplica el perfil del FRS; el RA usa estas mismas funciones sin tope
+PAGINAS_MAX_CAR = 30000     # texto de paginas del manual por tanda (solo el FRS)
+PAGINA_MAX_CAR = 6000       # y por pagina: lo que pasa se corta por el final, con la marca
+MARCA_RECORTE = "[…]"
+# El ref de una pagina en el mensaje: «SIGLA:pN» («MAN:p37»); si hay varios manuales con la misma sigla, del segundo en adelante «SIGLA~2:pN».
+_RE_REF_PAGINA = re.compile(r"(?P<pre>[A-Za-z0-9._\-]{1,40}(?:~\d{1,3})?):p(?P<n>\d{1,5})", re.ASCII)
 
 
 def _largo(r: dict) -> int:
@@ -147,10 +152,80 @@ def _citados_por_los_urs(reqs: list, documentos: list) -> list:
     return list(dict.fromkeys(c[n] for n in range(turnos) for c in colas if n < len(c)))
 
 
+def _prefijos_de_pagina(documentos: list) -> list:
+    """[(prefijo_del_ref, documento)] en el orden del paquete; sin espacios y sin repetir."""
+    vistas, salida = {}, []
+    for d in documentos:
+        sigla = re.sub(r"[^A-Za-z0-9._\-]", "", str(d.get("sigla") or ""))[:40] or "DOC"
+        vistas[sigla] = vistas.get(sigla, 0) + 1
+        salida.append((sigla if vistas[sigla] == 1 else f"{sigla}~{vistas[sigla]}", d))
+    return salida
+
+
+def _pagina(prefijo: str, documento: dict, n: int):
+    """La pagina `n` de un documento del paquete tal como va al modelo (saneada como los items y con el tope por pagina), o None."""
+    crudo = next((p.get("texto") for p in documento.get("paginas") or [] if p.get("n") == n), None)
+    texto = um._sanear(crudo)
+    if not texto:
+        return None
+    recortada = len(texto) > PAGINA_MAX_CAR
+    if recortada:
+        texto = texto[:PAGINA_MAX_CAR - len(MARCA_RECORTE)] + MARCA_RECORTE
+    return {"ref": f"{prefijo}:p{n}", "texto": texto, "recortada": recortada, "n": n, "sigla": str(documento.get("sigla") or ""),
+            "documento_id": documento.get("documento_id")}
+
+
+def pagina_de(paquete: dict, ref):
+    """La pagina de un ref del mensaje, o None si el paquete no la tiene."""
+    m = _RE_REF_PAGINA.fullmatch(ref if isinstance(ref, str) else "")
+    if m is None:
+        return None
+    documento = next((d for pre, d in _prefijos_de_pagina(paquete.get("documentos") or []) if pre == m.group("pre")), None)
+    pagina = _pagina(m.group("pre"), documento, int(m.group("n"))) if documento is not None else None
+    return pagina if pagina is not None and pagina["ref"] == ref else None
+
+
+def _paginas_citadas(reqs: list, documentos: list) -> tuple:
+    """([refs], sin_lugar, recortadas): las paginas que citan los URS de la tanda (por sigla y numero de la cita), alternando entre URS (la
+    primera de cada uno antes que la segunda de cualquiera), sin repetir y hasta el tope de la tanda."""
+    prefijos = _prefijos_de_pagina(documentos)
+    colas = []
+    for r in reqs:
+        cola = []
+        for pieza in (x.strip() for x in str(r.get("fuente") or "").split(" | ")):
+            if pieza.startswith(("Mapa ", "Ficha: ")):
+                continue
+            sigla, _mios, _sec, pag = fu_urs.leer_pieza_manual(pieza, documentos)
+            if pag is None:
+                continue
+            cola += [(pre, d, int(pag)) for pre, d in prefijos if str(d.get("sigla")) == sigla]
+        colas.append(cola)
+    refs_, vistas, suma, sin_lugar, recortadas = [], set(), 0, 0, 0
+    for k in range(max((len(c) for c in colas), default=0)):
+        for cola in colas:
+            if k >= len(cola):
+                continue
+            pre, d, n = cola[k]
+            if (pre, n) in vistas:
+                continue
+            vistas.add((pre, n))
+            pagina = _pagina(pre, d, n)
+            if pagina is None:
+                continue
+            if suma + len(pagina["texto"]) > PAGINAS_MAX_CAR:
+                sin_lugar += 1
+                continue
+            suma += len(pagina["texto"])
+            recortadas += pagina["recortada"]
+            refs_.append(pagina["ref"])
+    return refs_, sin_lugar, recortadas
+
+
 def contexto_de_tanda(tanda: dict, paquete: dict, por_citas: bool = False) -> dict:
     """{"items": [refs «usa»], "pasos": [ids], "interfaces": [refs], "roles": bool, "hlra": [refs], "citados_recortados": n}.
     Con `por_citas` (lo pide el FRS), en una tanda funcional van primero los items que citan sus URS y, si sobra lugar, los de su modulo,
-    con «sin modulo» en «Otras funciones». Sin ella (el RA), solo el modulo tal cual."""
+    con «sin modulo» en «Otras funciones», y ademas «paginas» (refs de las paginas del manual que citan los URS, en cualquier tanda),
+    «paginas_sin_lugar» y «paginas_recortadas». Sin ella (el RA), solo el modulo tal cual."""
     reqs = urs_de_tanda(tanda, paquete)
     grupo = fu._norm(tanda.get("grupo"))
     documentos = paquete.get("documentos") or []
@@ -183,8 +258,11 @@ def contexto_de_tanda(tanda: dict, paquete: dict, por_citas: bool = False) -> di
     reparto = _reparto_interfaces(paquete, particionar(paquete, max_urs=tanda.get("tope_urs")))
     interfaces = [i["ref"] for i in (paquete.get("ficha") or {}).get("interfaces") or [] if reparto.get(i["ref"]) == tanda.get("id")]
     criticas = [f["ref"] for f in (paquete.get("hlra") or {}).get("funciones") or [] if f.get("criticidad") == "CRITICO"]
-    return {"items": items, "pasos": pasos, "interfaces": interfaces, "roles": bool((paquete.get("ficha") or {}).get("roles_usuarios")),
-            "hlra": criticas, "citados_recortados": recortados}
+    salida = {"items": items, "pasos": pasos, "interfaces": interfaces, "roles": bool((paquete.get("ficha") or {}).get("roles_usuarios")),
+              "hlra": criticas, "citados_recortados": recortados}
+    if por_citas:
+        salida["paginas"], salida["paginas_sin_lugar"], salida["paginas_recortadas"] = _paginas_citadas(reqs, documentos)
+    return salida
 
 
 def interfaces_sin_tanda(paquete: dict) -> list:

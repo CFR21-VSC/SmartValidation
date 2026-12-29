@@ -7,7 +7,7 @@ fuentes. De la ficha solo viajan roles e interfaces, sin nombres de personas.
 """
 import re
 
-from . import mapeador_almacen, mapeador_contrato, mapeador_refs as refs, proyecto, redactor_fuentes_procesos as fprocesos
+from . import lector_levantamientos as lv, mapeador_almacen, mapeador_contrato, mapeador_refs as refs, proyecto, redactor_fuentes_procesos as fprocesos
 from . import redactor_frs_urs as fu_urs, redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 
 FALTANTES = ("urs_faltante", "urs_ambiguo", "urs_sin_requisitos", "categoria_sin_decidir", "categoria_fuera_de_matriz",
@@ -39,6 +39,16 @@ def _ficha(datos) -> dict:
         if isinstance(fila.get("nombre"), str) and fila["nombre"].strip():
             interfaces.append({"ref": f"interfaces.{len(interfaces) + 1}", **{k: fila.get(k, "") for k in ("nombre", "sentido", "datos", "situacion")}})
     return {k: v for k, v in (("interfaces", interfaces), ("roles_usuarios", list(base.get("roles_usuarios") or []))) if v}
+
+
+def _paginas(db, levantamiento_id: str) -> list:
+    """[{"n","texto"}] de las paginas con texto guardado de un levantamiento (el id sale de la lista ya filtrada por proyecto). Sin texto
+    guardado, o ilegible, [] y nada falla: el FRS se redacta igual con los items."""
+    try:
+        return [{"n": p["n"], "texto": p["texto"]} for p in lv.cargar_texto(db, levantamiento_id) or []
+                if isinstance(p.get("n"), int) and isinstance(p.get("texto"), str) and p["texto"].strip()]
+    except Exception:      # noqa: BLE001 - nunca el mensaje: podria traer texto del manual
+        return []
 
 
 def _mapa(db, project_id: str, unico=None):
@@ -117,7 +127,11 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     for d in crudos:
         items = [i for i in d["items"] if i["decision"] == "usa"]
         if items:
-            documentos.append({k: v for k, v in d.items() if k not in ("items", "declaraciones", "claves_repetidas")} | {"items": items})
+            doc = {k: v for k, v in d.items() if k not in ("items", "declaraciones", "claves_repetidas")} | {"items": items}
+            paginas = _paginas(db, d["levantamiento_id"])
+            if paginas:          # sin texto no hay clave: el paquete (y su huella) queda como siempre
+                doc["paginas"] = paginas
+            documentos.append(doc)
     if not documentos:
         avisos.append("levantamiento_faltante")
     if any(d.get("claves_repetidas") for d in crudos):
