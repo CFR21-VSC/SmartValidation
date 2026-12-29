@@ -169,8 +169,9 @@ def test_una_regla_invalida_se_descarta_con_su_motivo(cambios, motivo):
     assert v["items"] == [] and v["descartados"] == {motivo: 1}
 
 
-def test_una_clase_que_no_es_regla_no_lleva_entradas_ni_resultado():
-    assert ver([req(entradas="datos de la muestra")])["descartados"] == {"campos_de_clase": 1}
+def test_una_clase_que_no_es_regla_ni_funcional_no_lleva_entradas_ni_resultado():
+    metrica = req("desempeno", "menor a 2 segundos por consulta", ("URS-001",), rotulo="Tiempo de respuesta", entradas="datos de la muestra")
+    assert ver([metrica])["descartados"] == {"campos_de_clase": 1}
     r = req()
     del r["entradas"]
     assert ver([r])["descartados"] == {"forma": 1}

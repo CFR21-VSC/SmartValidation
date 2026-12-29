@@ -275,6 +275,14 @@ const UI = path.join(RAIZ, 'ui');
     }
   });
   // ── FRS ──
+  caso('FRS: un funcional muestra entradas y resultado solo si los tiene, y la segunda búsqueda se nombra', () => {
+    const rotulos = (campos) => L.detalleDeFila('FRS', { clase: 'funcional', campos }).map((d) => d.rotulo);
+    assert.deepStrictEqual(rotulos({ urs_origen: ['URS-001'], entradas: 'código de la muestra', resultado: '' }), ['Entradas', 'URS de origen']);
+    assert.deepStrictEqual(rotulos({ urs_origen: ['URS-001'] }), ['URS de origen']);
+    assert.strictEqual(L.resumenTanda({ tanda: 'B01', resultado: 'redactado', requisitos: 1 }), 'Segunda búsqueda de lógica: redactada (1 requisito)');
+    assert.match(L.avisosDeConsolidacion({ estado: 'descartado', confirmado: { _consolidacion: { c: 'logica_ya_en_regla' } } })[0], /ya cita este requerimiento/);
+    for (const d of L.descartesPorMotivo({ detalle_sin_fuente: 1, fuera_de_modo_logica: 1, logica_ya_en_regla: 1 })) assert.notStrictEqual(d.texto, 'otro motivo');
+  });
   caso('FRS: GAMP 3 no se ofrece («No aplica») y con GAMP 4 o 5 y un trabajo guardado dice «Guardado»', () => {
     const e = L.estadoDeDocumento({ tipo: 'FRS', aplica: { valor: 'no', motivo: 'categoria' } });
     assert.strictEqual(e.ofrece, false); assert.strictEqual(e.etiqueta, 'No aplica');

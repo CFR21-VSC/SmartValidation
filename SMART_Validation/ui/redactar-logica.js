@@ -258,14 +258,14 @@ export function formatoUsd(n) {
 }
 
 // Se cuentan junto a los descartes, pero no son elementos descartados.
-const AVISOS_DE_CONTEXTO = ['item_citado_sin_lugar', 'pagina_citada_sin_lugar', 'pagina_recortada'];
+const AVISOS_DE_CONTEXTO = ['item_citado_sin_lugar', 'pagina_citada_sin_lugar', 'pagina_recortada', 'detalle_sin_fuente'];
 
 // Pasos del avance: «T01: redactada (3 requisitos)» a partir del progreso del trabajo (sin texto de requisitos).
 export function resumenTanda(p) {
   const r = p && p.resultado;
   const t = r === 'redactado' ? 'redactada' : r === 'error' ? 'con error' : r === 'tope' ? 'frenada por el tope' : r ? 'sin redactar' : 'pendiente';
   const n = Number.isInteger(p && p.requisitos) ? p.requisitos : 0;
-  const nombre = typeof (p && p.tanda) === 'string' && /^T\d{2,3}$/.test(p.tanda) ? p.tanda : 'Tanda';
+  const nombre = typeof (p && p.tanda) !== 'string' ? 'Tanda' : /^T\d{2,3}$/.test(p.tanda) ? p.tanda : /^B\d{2}$/.test(p.tanda) ? 'Segunda búsqueda de lógica' : 'Tanda';
   if (r === 'redactado' && p.sin_aceptados === true) {         // el modelo devolvió elementos y el verificador los descartó a todos
     const d = p.descartados && typeof p.descartados === 'object' ? Object.entries(p.descartados).reduce((a, [m, k]) => a + (!AVISOS_DE_CONTEXTO.includes(m) && Number.isInteger(k) ? k : 0), 0) : 0;
     return nombre + ': sin elementos aceptados (' + d + (d === 1 ? ' descartado)' : ' descartados)');
@@ -321,7 +321,7 @@ export const DOCUMENTOS = {
     propuestos: { destino: ['destino'] },
     // [rotulo, clave del dato, forma, texto si está vacío]: el origen y lo heredado se ven siempre; el protocolo vacío se ve como «A definir»
     detalle: {
-      funcional: [['URS de origen', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
+      funcional: [['Entradas', 'entradas'], ['Resultado', 'resultado'], ['URS de origen', 'urs_origen'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
       interfaz: [['URS de origen', 'urs_origen'], ['Protocolo', 'protocolo', null, 'A definir'], ['Tipo heredado', 'tipo_heredado'], ['Criticidad heredada', 'criticidad_heredada']],
       desempeno: [['Métrica', 'rotulo'], ['URS de origen', 'urs_origen']],
       error: [['Tipo de error', 'rotulo'], ['Notificación', 'notificacion'], ['URS de origen', 'urs_origen']],
@@ -677,6 +677,7 @@ export function avisosDeConsolidacion(fila) {
   if (d && d.c === 'exclusion_reemplazada' && fila.estado === 'descartado') out.push('La reemplazó un riesgo: la lectura del documento entero señaló esta exclusión. Si no es así, «Volver a pendiente» la recupera.');
   if (d && d.c === 'duplicado_consolidacion' && fila.estado === 'descartado') out.push('Se unió a otra fila porque describe la misma falla. Si no es así, «Volver a pendiente» la recupera.');
   if (d && d.c === 'riesgo_sobre_alcance' && fila.estado === 'descartado') out.push('Se descartó porque su requisito solo delimita el alcance o el entorno y la falla trata de otra función. Si no es así, «Volver a pendiente» la recupera; revisá entonces la exclusión del requisito.');
+  if (d && d.c === 'logica_ya_en_regla' && fila.estado === 'descartado') out.push('Salió de la lista de lógica a confirmar porque una regla del documento ya cita este requerimiento. Si no es así, «Volver a pendiente» la recupera.');
   return out;
 }
 // El riesgo que se conservó aunque cuelga solo de requisitos que delimitan el alcance o el entorno (lo calcula el servidor).
@@ -1028,7 +1029,8 @@ const MOTIVOS = {
   pagina_citada_sin_lugar: 'aviso, no es un requisito: página del manual citada por un URS que no entró en la tanda por el tope de tamaño',
   pagina_recortada: 'aviso, no es un requisito: página del manual citada que entró recortada por el tope de tamaño',
   regla_sin_fuente: 'un cálculo o regla sin una página o un ítem que lo describa', logica_con_regla: 'una «lógica a confirmar» de un URS que ya tiene su cálculo o regla',
-  desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
+  fuera_de_modo_logica: 'en la segunda búsqueda de lógica, algo que no era un cálculo o regla ni una lógica a confirmar', logica_ya_en_regla: 'una «lógica a confirmar» de un URS que ya cita una regla',
+  detalle_sin_fuente: 'aviso, no es un requisito: entradas o resultado que la fuente citada no respalda; se dejaron vacíos', desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».
 export function descartesPorMotivo(d) {

@@ -8,7 +8,7 @@ de un requisito es siempre un URS de su tanda.
 """
 import re
 
-from . import mapeador_refs as refs, redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_modelo as um, redactor_urs_tandas as ta
+from . import mapeador_refs as refs, redactor_frs_raices as rz, redactor_frs_urs as fu_urs, redactor_urs_fuentes as fu, redactor_urs_modelo as um, redactor_urs_tandas as ta
 
 CONTEXTO_MAX_CAR = 12000
 TIPOS_NF = ("requisitos_sistema", "respaldo_restauracion", "accesos_roles")      # items del levantamiento que alimentan las tandas no funcionales
@@ -18,6 +18,9 @@ TANDA_MAX_URS = 15      # tope de URS por tanda del FRS (ademas del de caractere
 PAGINAS_MAX_CAR = 30000     # texto de paginas del manual por tanda (solo el FRS)
 PAGINA_MAX_CAR = 6000       # y por pagina: lo que pasa se corta por el final, con la marca
 MARCA_RECORTE = "[…]"
+# Segunda busqueda de logica: cuantos URS por tanda, cuantas tandas por documento y cuantas raices tiene que compartir una pagina con el URS.
+LOGICA_MAX_URS, LOGICA_MAX_TANDAS, LOGICA_AFINIDAD_MINIMA = 15, 2, 2
+MODO_LOGICA = "logica"
 # El ref de una pagina en el mensaje: «SIGLA:pN» («MAN:p37»); si hay varios manuales con la misma sigla, del segundo en adelante «SIGLA~2:pN».
 _RE_REF_PAGINA = re.compile(r"(?P<pre>[A-Za-z0-9._\-]{1,40}(?:~\d{1,3})?):p(?P<n>\d{1,5})", re.ASCII)
 
@@ -103,6 +106,10 @@ def repesca(urs_sin_frs: list, paquete: dict, tandas: list, max_urs=None) -> lis
         usados.add(t["id"])
         out.append({k: t[k] for k in ("id", "clase", "grupo", "items", "pasos", "existentes")})
     return out
+
+
+def grupo_de_urs(requisito: dict) -> str:
+    return _grupo(requisito)
 
 
 def urs_de_tanda(tanda: dict, paquete: dict) -> list:
@@ -225,7 +232,11 @@ def contexto_de_tanda(tanda: dict, paquete: dict, por_citas: bool = False) -> di
     """{"items": [refs «usa»], "pasos": [ids], "interfaces": [refs], "roles": bool, "hlra": [refs], "citados_recortados": n}.
     Con `por_citas` (lo pide el FRS), en una tanda funcional van primero los items que citan sus URS y, si sobra lugar, los de su modulo,
     con «sin modulo» en «Otras funciones», y ademas «paginas» (refs de las paginas del manual que citan los URS, en cualquier tanda),
-    «paginas_sin_lugar» y «paginas_recortadas». Sin ella (el RA), solo el modulo tal cual."""
+    «paginas_sin_lugar» y «paginas_recortadas». Sin ella (el RA), solo el modulo tal cual. Una tanda de logica lleva solo sus paginas."""
+    if tanda.get("modo") == MODO_LOGICA:
+        paginas = [p for p in (pagina_de(paquete, r) for r in tanda.get("paginas_logica") or []) if p is not None]
+        return {"items": [], "pasos": [], "interfaces": [], "roles": False, "hlra": [], "citados_recortados": 0,
+                "paginas": [p["ref"] for p in paginas], "paginas_sin_lugar": 0, "paginas_recortadas": sum(p["recortada"] for p in paginas)}
     reqs = urs_de_tanda(tanda, paquete)
     grupo = fu._norm(tanda.get("grupo"))
     documentos = paquete.get("documentos") or []
@@ -262,6 +273,75 @@ def contexto_de_tanda(tanda: dict, paquete: dict, por_citas: bool = False) -> di
               "hlra": criticas, "citados_recortados": recortados}
     if por_citas:
         salida["paginas"], salida["paginas_sin_lugar"], salida["paginas_recortadas"] = _paginas_citadas(reqs, documentos)
+    return salida
+
+
+def consultadas_por_urs(paquete: dict, plan: list, hechas=None) -> dict:
+    """{urs: [refs]} de las paginas que recibio cada URS en las tandas del plan (con `hechas`, solo las que respondieron), en orden."""
+    salida = {}
+    for t in plan:
+        if hechas is not None and t.get("id") not in hechas:
+            continue
+        paginas = contexto_de_tanda(t, paquete, por_citas=True)["paginas"]
+        for u in t.get("items") or []:
+            salida[u] = list(dict.fromkeys([*salida.get(u, []), *paginas]))
+    return salida
+
+
+def _indice_de_paginas(paquete: dict) -> list:
+    """[(pagina tal como iria al modelo, sus raices)] de todo el texto conservado, en el orden de los documentos y de las paginas."""
+    salida = []
+    for prefijo, d in _prefijos_de_pagina(paquete.get("documentos") or []):
+        for n in sorted({p.get("n") for p in d.get("paginas") or [] if isinstance(p.get("n"), int)}):
+            pagina = _pagina(prefijo, d, n)
+            if pagina is not None:
+                salida.append((pagina, rz.raices(pagina["texto"])))
+    return salida
+
+
+def candidatas_de_logica(ids: list, paquete: dict, consultadas: dict) -> dict:
+    """{urs: [paginas]} no consultadas para ese URS y afines a su texto, de la mas afin a la menos (empate: el orden del manual). Sin el URS
+    que no tiene ninguna. Determinista."""
+    indice, por_id, salida = _indice_de_paginas(paquete), fu_urs.por_id(paquete["urs"]), {}
+    if not indice:
+        return salida
+    for u in ids:
+        if u not in por_id:
+            continue
+        propias, vistas = rz.raices(por_id[u].get("texto")), set(consultadas.get(u) or [])
+        afines = [(-len(propias & raices), k, pagina) for k, (pagina, raices) in enumerate(indice)
+                  if pagina["ref"] not in vistas and len(propias & raices) >= LOGICA_AFINIDAD_MINIMA]
+        if afines:
+            salida[u] = [pagina for _n, _k, pagina in sorted(afines, key=lambda x: x[:2])]
+    return salida
+
+
+def _repartir(colas: list) -> list:
+    """Refs hasta el tope de la tanda, alternando entre URS: la mejor de cada uno antes que la segunda de cualquiera."""
+    refs_, suma = [], 0
+    for k in range(max((len(c) for c in colas), default=0)):
+        for cola in colas:
+            if k >= len(cola) or cola[k]["ref"] in refs_ or suma + len(cola[k]["texto"]) > PAGINAS_MAX_CAR:
+                continue
+            refs_.append(cola[k]["ref"])
+            suma += len(cola[k]["texto"])
+    return refs_
+
+
+def tandas_de_logica(ids: list, paquete: dict, consultadas: dict) -> list:
+    """Las tandas «B01», «B02» de la segunda busqueda: los URS de `ids` (en ese orden) que tienen paginas candidatas, de a
+    LOGICA_MAX_URS. Cada tanda guarda sus paginas y lo que cada URS ya habia consultado, para que quede igual si el trabajo se reanuda."""
+    candidatas, por_id = candidatas_de_logica(ids, paquete, consultadas), fu_urs.por_id(paquete["urs"])
+    con = [u for u in ids if u in candidatas]
+    salida = []
+    for k in range(LOGICA_MAX_TANDAS):
+        trozo = con[k * LOGICA_MAX_URS:(k + 1) * LOGICA_MAX_URS]
+        if not trozo:
+            break
+        clase = "funcional" if any(por_id[u]["clase"] == "funcional" for u in trozo) else "no_funcional"
+        salida.append({"id": f"B{k + 1:02d}", "clase": clase, "grupo": "Lógica a confirmar", "items": trozo, "pasos": [], "existentes": [],
+                       "modo": MODO_LOGICA, "paginas_logica": _repartir([candidatas[u] for u in trozo]),
+                       "consultadas": {u: list(consultadas.get(u) or []) for u in trozo}})
     return salida
 
 

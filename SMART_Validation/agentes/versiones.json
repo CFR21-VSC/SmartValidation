@@ -158,7 +158,8 @@
     "R-FRS-INS-0.10": "52ce7da11dd3",
     "R-FRS-INS-0.11": "5cf05d74bd88",
     "R-FRS-INS-0.12": "49156a9c582d",
-    "R-FRS-INS-0.13": "840429c7e1ea"
+    "R-FRS-INS-0.13": "840429c7e1ea",
+    "R-FRS-INS-0.14": "39248812abd2"
   },
   "redactor_frs.verificacion": {
     "R-FRS-VER-0.1": "37325d99b117",
@@ -197,7 +198,8 @@
     "R-FRS-VER-0.34": "64a544e1d43a",
     "R-FRS-VER-0.35": "9ac3c1c01288",
     "R-FRS-VER-0.36": "ccdb03a9c0db",
-    "R-FRS-VER-0.37": "c9e288b81cd8"
+    "R-FRS-VER-0.37": "c9e288b81cd8",
+    "R-FRS-VER-0.38": "c51ea2aa5845"
   },
   "mapeador.instrucciones": {
     "MAPI-INS-0.1": "d5181fb4f4c8",

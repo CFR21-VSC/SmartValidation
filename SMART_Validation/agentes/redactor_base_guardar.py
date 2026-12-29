@@ -217,9 +217,10 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
                 agregados = sum(len(f.get("origenes") or []) for f in items_v) - sum(len(f.get("origenes") or []) for f in filas)
             pasos_item = [p for fx in aplicar for p in fx["aplicar"] if p[0] == "item"]
             cambiaron = False
+            paquete_c = perfil.paquete_de_correccion(paquete, t) if pasos_item else paquete
             if pasos_item:
                 # El dato de fila que se corrige vale solo para armar y verificar: el servidor lo calculo y lo revalida el perfil.
-                con_items = av.aplicar_items(items_v, pasos_item, paquete, perfil)
+                con_items = av.aplicar_items(items_v, pasos_item, paquete_c, perfil)
                 cambiaron = con_items != items_v
                 items_v = con_items
             if agregados or cambiaron:
@@ -227,11 +228,12 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
                     armado = armar(items_v, base)
                     hallazgos, fixes = verificar(armado["documento"], items_v)
                     # una correccion puede destapar otro hallazgo que la persona tambien pidio corregir: se aplica en la misma pasada
+                    paquete_c = perfil.paquete_de_correccion(paquete, t)
                     for _vuelta in range(2):
                         destapados = {clave(h) for h in hallazgos if clave(h) in pedidas - pedidos and (h["codigo"], h["donde"]) in fixes}
                         pasos = [p for h in hallazgos if clave(h) in destapados for p in fixes[(h["codigo"], h["donde"])]["aplicar"]
                                  if p[0] == "item"]
-                        con_items = av.aplicar_items(items_v, pasos, paquete, perfil) if pasos else items_v
+                        con_items = av.aplicar_items(items_v, pasos, paquete_c, perfil) if pasos else items_v
                         if con_items == items_v:
                             break
                         items_v, pedidos = con_items, pedidos | destapados

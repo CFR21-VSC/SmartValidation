@@ -14,9 +14,10 @@ from types import SimpleNamespace
 
 from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs_tandas as tf, redactor_frs_urs as fu_urs, versiones
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
+from . import config, lector_lecturas, redactor_frs_raices as rz
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.37"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.14", "R-FRS-VER-0.38"
 CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
 CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
@@ -38,7 +39,7 @@ MOTIVOS_DESCARTE = ("forma", "clase", "campos_de_clase", "largo", "urs_inexisten
                     "ref_fuera_de_tanda", "cifra_sin_origen", "valor_tecnico_sin_origen", "protocolo_sin_origen", "desempeno_sin_cifra",
                     "contiene_id", "norma_citada", "duplicado", "punto_sin_dos_fuentes", "punto_no_neutro", "juicio_de_aptitud", "demasiados_puntos", "duplica_interfaz",
                     "cita_no_literal", "citas_iguales", "sin_hecho_comun", "sin_magnitud_ni_sujeto_comun", "ya_declarado_en_urs", "destino_con_funcion", "item_citado_sin_lugar", "regla_sin_fuente", "logica_con_regla", "pagina_citada_sin_lugar",
-                    "pagina_recortada")
+                    "pagina_recortada", "fuera_de_modo_logica", "detalle_sin_fuente", "logica_ya_en_regla")
 GRUPOS = {"interfaz": "Interfaces", "desempeno": "Desempeño", "error": "Errores y excepciones", CLASE_REGLA: "Cálculos y reglas"}
 LARGO_POR_CLASE = {**{c: LARGO_TEXTO for c in (*CLASES, *af.CLASES_DE_PUNTO)}, CLASE_REGLA: LARGO_TEXTO_REGLA}
 CAMPOS_EDITABLES = ("protocolo", "rotulo", "notificacion", "entradas", "resultado")      # los que la persona puede corregir ademas del texto
@@ -54,7 +55,8 @@ _CLAVES_PUNTO = frozenset(("texto", "hecho", "origenes"))
 _CLAVES_ORIGEN_CITADO = frozenset(("tipo", "ref", "cita"))
 LARGO_HECHO, LARGO_CITA = (3, 60), (8, 250)
 _CLAVES_CAMPOS = frozenset(("urs_origen", "protocolo", "rotulo", "notificacion"))
-_CLAVES_CAMPOS_REGLA = _CLAVES_CAMPOS | {"entradas", "resultado"}
+_DETALLE = ("entradas", "resultado")          # en un funcional son opcionales: solo quedan si la fuente citada los dice
+_CLAVES_CAMPOS_REGLA = _CLAVES_CAMPOS | set(_DETALLE)
 _RE_ID_PROPIO = re.compile(r"\b(?:ALG-?\d|FRS-IF\b|FRS-\d)", re.IGNORECASE)
 _RE_CAMEL = re.compile(r"\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b")
 _RE_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
@@ -85,7 +87,8 @@ def huella_verificacion() -> str:
     """Cubre el esquema, los parametros y este archivo."""
     with open(os.path.abspath(__file__), encoding="utf-8") as f:
         parametros = json.dumps([LARGO_TEXTO, LARGO_ROTULO, LARGO_NOTIFICACION, LARGO_PROTOCOLO, URS_MAX, ORIGENES_MAX, um.SIMILITUD_DUPLICADO,
-                                 LARGO_TEXTO_REGLA, LARGO_ENTRADAS, LARGO_RESULTADO, tf.PAGINAS_MAX_CAR, tf.PAGINA_MAX_CAR, tf.MARCA_RECORTE])
+                                 LARGO_TEXTO_REGLA, LARGO_ENTRADAS, LARGO_RESULTADO, tf.PAGINAS_MAX_CAR, tf.PAGINA_MAX_CAR, tf.MARCA_RECORTE,
+                                 tf.LOGICA_MAX_URS, tf.LOGICA_MAX_TANDAS, tf.LOGICA_AFINIDAD_MINIMA])
         return versiones.huella_texto(json.dumps(esquema_salida(), sort_keys=True) + parametros + texto_sistema_calificado() + f.read() + af.texto_de_verificacion("frs"))
 
 
@@ -136,7 +139,8 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     """El mensaje de una tanda. No lleva tipo ni criticidad de los URS (los hereda el codigo)."""
     ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
     s = paquete["sistema"]
-    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}">',
+    modo = f' modo="{tf.MODO_LOGICA}"' if tanda.get("modo") == tf.MODO_LOGICA else ""
+    partes = [f'<tanda id="{_attr(tanda["id"])}" clase="{_attr(tanda["clase"])}" grupo="{_attr(tanda["grupo"])}"{modo}>',
               "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k)) + "\n</sistema>",
               f"<gamp>{_san(paquete['gamp'])}</gamp>"]
     for r in tf.urs_de_tanda(tanda, paquete):
@@ -179,8 +183,40 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
     return "\n".join(partes)
 
 
+def _largos_de_logica(paquete: dict, plan: list) -> list:
+    """El largo maximo del mensaje de cada tanda de logica que podria hacer falta: todavia no se sabe que URS van a quedar sin logica, asi
+    que se cuentan los de mensaje mas largo entre los que tienen paginas candidatas."""
+    ids = [u for t in plan for u in t.get("items") or []]
+    candidatas = tf.candidatas_de_logica(ids, paquete, tf.consultadas_por_urs(paquete, plan))
+    por_id = fu_urs.por_id(paquete["urs"])
+    largos = sorted(candidatas, key=lambda u: (-len(str(por_id[u].get("texto"))) - len(str(por_id[u].get("fuente"))), u))
+    salida = []
+    for k in range(tf.LOGICA_MAX_TANDAS):
+        trozo = largos[k * tf.LOGICA_MAX_URS:(k + 1) * tf.LOGICA_MAX_URS]
+        if not trozo:
+            break
+        tanda = {"id": f"B{k + 1:02d}", "clase": "no_funcional", "grupo": "Lógica a confirmar", "items": trozo, "modo": tf.MODO_LOGICA,
+                 "paginas_logica": []}
+        paginas = {p["ref"]: p for u in trozo for p in candidatas[u]}
+        etiquetas = sum(len(f'<pagina ref="{r}"></pagina>') + 1 for r in paginas)
+        texto = min(tf.PAGINAS_MAX_CAR, sum(len(_san(p["texto"])) for p in paginas.values()))
+        salida.append(len(mensaje_usuario(tanda, paquete)) + texto + etiquetas)
+    return salida
+
+
 def estimar(paquete: dict, tandas: list, modelo=None, saldo_usd=None) -> dict:
-    return bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
+    """Las tandas mas, si todavia no estan en el plan, las de la segunda busqueda de logica que podrian hacer falta (no cuentan en `tandas`:
+    pueden no lanzarse)."""
+    base = bm.estimar_generico(SimpleNamespace(agente=AGENTE, mensaje_usuario=mensaje_usuario), paquete, tandas, modelo, saldo_usd)
+    if any(t.get("modo") == tf.MODO_LOGICA for t in tandas):
+        return base
+    largos = _largos_de_logica(paquete, tandas)
+    if not largos:
+        return base
+    costos = [lector_lecturas.costos(AGENTE, modelo or config.modelo_de(AGENTE), n) for n in largos]
+    techo = bm.redondear_arriba(base["techo_usd"] + sum(c["techo_usd"] for c in costos))
+    return {**base, "estimado_usd": round(base["estimado_usd"] + sum(c["estimado_usd"] for c in costos), 4), "techo_usd": techo,
+            "maximo_usd": techo if saldo_usd is None else round(min(techo, saldo_usd), 4)}
 
 
 # ── Verificacion ─────────────────────────────────────────────────────────
@@ -606,10 +642,10 @@ def _campos_de_clase_ok(r: dict) -> bool:
     c = r["clase"]
     if c == CLASE_REGLA:
         return lleno("rotulo", "entradas", "resultado") and vacio("protocolo", "notificacion")
-    if not vacio("entradas", "resultado"):
-        return False
     if c == "funcional":
         return vacio("protocolo", "rotulo", "notificacion")
+    if not vacio("entradas", "resultado"):
+        return False
     if c == "interfaz":
         return vacio("rotulo", "notificacion")
     if c == "desempeno":
@@ -699,8 +735,8 @@ def _item_de(r: dict, tanda: dict) -> dict:
     clase = r["clase"]
     campos = {"urs_origen": list(r["urs_origen"]), "protocolo": _plano(r["protocolo"]), "rotulo": _plano(r["rotulo"]),
               "notificacion": _plano(r["notificacion"])}
-    if clase == CLASE_REGLA:
-        campos.update({"entradas": _plano(r["entradas"]), "resultado": _plano(r["resultado"])})
+    if clase == CLASE_REGLA or (clase == "funcional" and any(r[k].strip() for k in _DETALLE)):
+        campos.update({k: _plano(r[k]) for k in _DETALLE})
     return {"tanda": tanda["id"], "clase": clase, "grupo": tanda["grupo"] if clase == "funcional" else GRUPOS[clase], "texto": _plano(r["texto"]),
             "origenes": [dict(o) for o in r["origenes"]], "campos": campos}
 
@@ -743,6 +779,24 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     if r["clase"] == "desempeno" and not um.figuras_de(_plano(r["texto"])):
         return "desempeno_sin_cifra"
     return None
+
+
+def _detalle_con_fuente(r, paquete: dict, ctx: dict):
+    """Las entradas y el resultado de un funcional, comprobados contra lo que dicen los origenes que cita (no contra el URS) con las reglas del
+    texto. Si alguno no pasa, o no cita origen, se vacian los dos: el requisito sigue. Devuelve el mismo objeto si no hubo que tocarlo."""
+    if not _forma(r) or r["clase"] != "funcional" or not any(r[k].strip() for k in _DETALLE):
+        return r
+    vaciado = {**r, "entradas": "", "resultado": ""}
+    origenes = r["origenes"]
+    if not origenes or any(_motivo_ref(o, ctx, paquete) for o in origenes):
+        return vaciado
+    base, fuente = _base([], origenes, paquete), _fuente_norma([], origenes, paquete)
+    for t in (r[k] for k in _DETALLE if r[k].strip()):
+        plano = _plano(t)
+        if (ld._tiene_control(t) or not LARGO_ENTRADAS[0] <= len(plano) <= LARGO_ENTRADAS[1] or _sin_id_ni_norma(plano, fuente)
+                or _motivo_con_origen([plano], base)):
+            return vaciado
+    return r
 
 
 def _union_urs(actuales: list, nuevos: list):
@@ -805,7 +859,8 @@ def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descart
             continue
         vistos.add(e["urs"])
         consultadas = _paginas_consultadas(tanda, e["urs"], paquete, paginas)
-        out.append({"tanda": tanda["id"], "clase": CLASE_LOGICA, "grupo": tanda["grupo"], "texto": _plano(por_id[e["urs"]]["texto"]),
+        grupo = tf.grupo_de_urs(por_id[e["urs"]]) if _es_de_logica(tanda) else tanda["grupo"]
+        out.append({"tanda": tanda["id"], "clase": CLASE_LOGICA, "grupo": grupo, "texto": _plano(por_id[e["urs"]]["texto"]),
                     "origenes": [], "campos": {"urs_origen": [e["urs"]], "paginas": consultadas}})
     return out
 
@@ -814,9 +869,14 @@ def _es_repesca(tanda: dict) -> bool:
     return str(tanda.get("id") or "").startswith("R")
 
 
+def _es_de_logica(tanda: dict) -> bool:
+    return tanda.get("modo") == tf.MODO_LOGICA
+
+
 def _paginas_consultadas(tanda: dict, urs_id: str, paquete: dict, paginas: list) -> list:
-    """Las paginas de la tanda; en una repesca, ademas y antes las de la tanda original del URS, que tambien se consultaron."""
-    antes = []
+    """Las paginas de la tanda; en una repesca, ademas y antes las de la tanda original del URS, que tambien se consultaron; en la segunda
+    busqueda, antes todas las que el URS ya habia consultado (van en la tanda)."""
+    antes = list((tanda.get("consultadas") or {}).get(urs_id) or []) if _es_de_logica(tanda) else []
     if _es_repesca(tanda):
         original = next((t for t in tf.particionar(paquete, max_urs=tf.TANDA_MAX_URS) if urs_id in t["items"]), None)
         if original is not None:
@@ -825,9 +885,9 @@ def _paginas_consultadas(tanda: dict, urs_id: str, paquete: dict, paginas: list)
 
 
 def anotar_paginas(tanda: dict, paquete: dict, previas) -> list:
-    """[(id de fila, campos)]: un URS que vuelve en una repesca suma sus paginas a la fila de logica que ya tenia, diga lo que diga el
-    modelo esta vez. No muta las entradas."""
-    if not _es_repesca(tanda):
+    """[(id de fila, campos)]: un URS que vuelve en una repesca o en la segunda busqueda suma sus paginas a la fila de logica que ya tenia,
+    diga lo que diga el modelo esta vez. No muta las entradas."""
+    if not (_es_repesca(tanda) or _es_de_logica(tanda)):
         return []
     paginas, cambios = tf.contexto_de_tanda(tanda, paquete, por_citas=True)["paginas"], []
     for f in previas or []:
@@ -840,6 +900,42 @@ def anotar_paginas(tanda: dict, paquete: dict, previas) -> list:
         if union != c["paginas"]:
             cambios.append((f["id"], {**c, "paginas": union}))
     return cambios
+
+
+def pendientes_de_logica(filas, paquete: dict) -> list:
+    """Los URS que van a la segunda busqueda: los que estan en «logica a confirmar» y los criticos que tratan de un calculo o de una decision
+    sin regla, sin logica asentada y sin destino. Ninguno que ya cite una regla. Criticos primero; despues, el orden del URS."""
+    urs_de = lambda clase: {u for f in filas if f.get("clase") == clase and f.get("estado") != "descartado"      # noqa: E731
+                            for u in (f.get("campos") or {}).get("urs_origen") or []}
+    con_regla, con_logica, con_destino = urs_de(CLASE_REGLA), urs_de(CLASE_LOGICA), urs_de(CLASE_SIN_FUNCION)
+    requisitos = paquete["urs"]["requisitos"]
+    ids = [r["id"] for r in requisitos if r["id"] not in con_regla and (r["id"] in con_logica or (
+        r["id"] not in con_destino and r.get("criticidad") == "CRITICO" and rz.trata_de_calculo(r.get("texto"))))]
+    criticos = {r["id"] for r in requisitos if r.get("criticidad") == "CRITICO"}
+    return sorted(ids, key=lambda u: u not in criticos)
+
+
+def segunda_busqueda(filas, paquete: dict, plan: list, hechas) -> list:
+    """Las tandas de logica de un trabajo ([] = nada que buscar o ya se hizo): despues de las tandas y las repescas, una sola vez."""
+    if any(_es_de_logica(t) for t in plan):
+        return []
+    ids = pendientes_de_logica(filas, paquete)
+    return tf.tandas_de_logica(ids, paquete, tf.consultadas_por_urs(paquete, plan, hechas)) if ids else []
+
+
+def logica_ya_en_regla(filas) -> list:
+    """[(id de fila, motivo)]: las filas de «logica a confirmar» todavia propuestas cuyo URS ya cita una regla del trabajo."""
+    con_regla = {u for f in filas if f.get("clase") == CLASE_REGLA and f.get("estado") != "descartado"
+                 for u in (f.get("campos") or {}).get("urs_origen") or []}
+    return [(f["id"], "logica_ya_en_regla") for f in filas if f.get("clase") == CLASE_LOGICA and f.get("estado") == "propuesto"
+            and set((f.get("campos") or {}).get("urs_origen") or []) & con_regla]
+
+
+def paquete_de_correccion(paquete: dict, trabajo: dict) -> dict:
+    """El paquete mas las paginas que consulto cada URS en el trabajo (tandas, repescas y segunda busqueda), para la correccion que agrega
+    una fila de «logica a confirmar». No muta el paquete."""
+    hechas = {p.get("tanda") for p in trabajo.get("progreso") or [] if p.get("resultado") == "redactado"}
+    return {**paquete, "consultas": tf.consultadas_por_urs(paquete, trabajo.get("plan") or [], hechas)}
 
 
 def _misma_regla(a: dict, b: dict) -> bool:
@@ -861,10 +957,20 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             or not isinstance(crudo.get("sin_funcion", []), list) or not isinstance(crudo.get(CLASE_LOGICA, []), list)):
         return vacio
     descartados: dict = {}
+    if _es_de_logica(tanda):          # la segunda busqueda solo trae reglas y lo que sigue sin logica
+        ajenos = [r for r in crudo["requisitos"] if isinstance(r, dict) and r.get("clase") != CLASE_REGLA]
+        sobran = len(ajenos) + len(crudo.get("sin_funcion", [])) + len(crudo.get("contradicciones", []))
+        if sobran:
+            descartados["fuera_de_modo_logica"] = sobran
+        crudo = {**crudo, "requisitos": [r for r in crudo["requisitos"] if r not in ajenos], "sin_funcion": [], "contradicciones": []}
     ctx = tf.contexto_de_tanda(tanda, paquete, por_citas=True)
     items, vistos, vinculos = [], {}, []
     for r in crudo["requisitos"]:
+        depurado = _detalle_con_fuente(r, paquete, ctx)
+        sin_detalle, r = depurado is not r, depurado
         motivo = _motivo(r, tanda, paquete, ctx)
+        if sin_detalle and motivo in (None, "duplica_interfaz"):
+            descartados["detalle_sin_fuente"] = descartados.get("detalle_sin_fuente", 0) + 1
         if motivo == "duplica_interfaz":         # lo decide `vincular` al unir las tandas: el URS de origen no puede quedar sin FRS
             vinculos.append({"interfaz": _interfaz_duplicada(r, tanda, paquete), "item": _item_de(r, tanda)})
             continue
@@ -983,7 +1089,7 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             continue
         if it["clase"] == CLASE_LOGICA:
             if it["campos"]["urs_origen"][0] in con_logica:
-                n += 1
+                n += not str(it.get("tanda") or "").startswith("B")      # la segunda busqueda confirma lo asentado: no es un repetido
                 continue
             con_logica.update(it["campos"]["urs_origen"])
             aceptados.append(it)
@@ -1048,7 +1154,7 @@ def verificar_campos_editados(campos, item: dict, tanda: dict, paquete: dict):
 def campos_ok(c, clase=None) -> bool:
     """Forma exacta de `campos` de un item (lo usa el perfil): los URS de origen (ids con forma de URS), protocolo, rotulo y notificacion;
     una regla lleva ademas entradas y resultado."""
-    claves = _CLAVES_CAMPOS_REGLA if clase == CLASE_REGLA else _CLAVES_CAMPOS
+    claves = _CLAVES_CAMPOS_REGLA if clase == CLASE_REGLA or (clase == "funcional" and isinstance(c, dict) and set(_DETALLE) & set(c)) else _CLAVES_CAMPOS
     return (isinstance(c, dict) and set(c) == claves and all(isinstance(c[k], str) for k in claves - {"urs_origen"})
             and isinstance(c["urs_origen"], list) and 1 <= len(c["urs_origen"]) <= URS_MAX
             and all(isinstance(x, str) and fu_urs.RE_ID_URS.fullmatch(x) for x in c["urs_origen"]) and len(set(c["urs_origen"])) == len(c["urs_origen"]))

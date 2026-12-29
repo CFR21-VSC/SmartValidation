@@ -182,6 +182,14 @@ def test_frs_a_lo_sumo_quince_urs_por_tanda(base):
     assert sorted(primera_pasada) == inv.urs_del_urs(base.docs["URS"])
 
 
+def test_el_frs_busca_la_logica_en_otras_paginas_despues_de_redactar(base):
+    llamadas = base.llamadas("FRS")
+    busquedas = [c for c in llamadas if medida(c)["tanda"].startswith("B")]
+    assert busquedas and llamadas[-len(busquedas):] == busquedas and len(busquedas) <= 2
+    for c in busquedas:
+        assert 'modo="logica"' in c["usuario"].split("\n", 1)[0] and medida(c)["paginas"] and not medida(c)["items"]
+
+
 def _con_texto_guardado(c) -> bool:
     return sql(c.s, "SELECT COUNT(*) AS n FROM lector_levantamiento_textos WHERE project_id = ?", (c.pid,))[0]["n"] > 0
 
@@ -199,7 +207,7 @@ def _sin_fuente(c, m) -> list:
 
 
 def test_cada_tanda_del_frs_trae_las_fuentes_de_sus_urs(base):
-    ms = [medida(c) for c in base.llamadas("FRS")]
+    ms = [medida(c) for c in base.llamadas("FRS") if not medida(c)["tanda"].startswith("B")]      # la segunda busqueda trae otras paginas
     assert [x for m in ms for x in _sin_fuente(base, m)] == []
     if not _con_texto_guardado(base):
         assert not any(m["paginas"] for m in ms)      # sin texto guardado del manual no hay paginas que mandar

@@ -238,6 +238,7 @@ def _interfaces_sin_frs(vivos: list, paquete: dict) -> list:
 
 TITULO_FUNCIONALES = "REQUERIMIENTOS FUNCIONALES"
 TITULO_INTERFAZ = "REQUERIMIENTOS DE INTERFAZ"
+TITULO_DETALLE = "ENTRADAS Y RESULTADOS DE LOS REQUERIMIENTOS FUNCIONALES"
 TITULO_DESEMPENO = "REQUERIMIENTOS DE PERFORMANCE"
 TITULO_ERRORES = "MANEJO DE ERRORES Y EXCEPCIONES"
 TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
@@ -308,6 +309,12 @@ def _filas_funcionales(ordenados: list, ids: dict, urs: dict) -> list:
         h = heredar(urs_ids, urs)
         filas.append(fila_requisito(ids[it["id"]], urs_ids, it["texto"], h["tipo"], h["criticidad"]))
     return filas
+
+
+def _filas_detalle(ordenados: list, ids: dict) -> list:
+    """Los funcionales a los que una fuente les dio entradas o resultado; lo que no dio queda con una raya."""
+    con = [it for it in ordenados if it["clase"] == "funcional" and (it["campos"].get("entradas") or it["campos"].get("resultado"))]
+    return [[str(n), ids[it["id"]], it["campos"].get("entradas") or "—", it["campos"].get("resultado") or "—"] for n, it in enumerate(con, 1)]
 
 
 def _filas_interfaz(ordenados: list, ids: dict, urs: dict) -> list:
@@ -541,6 +548,10 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         _tabla(TITULO_FUNCIONALES, _COLS_FUNCIONALES, [50, 70, 230, 30, 75], _filas_funcionales(ordenados, ids, urs), compact=True,
                intro="Cada FRS describe una función técnica específica del sistema y se refiere a los URS de origen de la columna «URS Origen». "
                      "El tipo y la criticidad son los de esos URS.")]
+    detalle = _filas_detalle(ordenados, ids)
+    if detalle:
+        secs.append(_tabla(TITULO_DETALLE, ["#", "Requisito", "Entradas", "Resultado"], [25, 60, 185, 185], detalle, compact=True,
+                           intro="Qué datos toma y qué produce cada función, cuando la fuente citada lo dice."))
     if n_if:
         secs.append(_tabla(TITULO_INTERFAZ, _COLS_INTERFAZ, [60, 70, 175, 80, 70], _filas_interfaz(ordenados, ids, urs), compact=True,
                            intro="Interfaces externas del sistema. El protocolo que ninguna fuente documenta figura como «A definir»."))

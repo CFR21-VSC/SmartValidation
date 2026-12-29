@@ -170,6 +170,18 @@ def _sin_anotacion(tanda, paquete, previas=()):
     return []
 
 
+def _sin_segunda_busqueda(filas, paquete, plan, hechas):
+    return []
+
+
+def _nada_que_retirar(filas):
+    return []
+
+
+def _paquete_igual(paquete, trabajo):
+    return paquete
+
+
 def _sin_fusion(items, previas=()):
     """Nada se fusiona con las filas de otras tandas: (items, [], 0)."""
     return list(items), [], 0
@@ -213,6 +225,11 @@ class Perfil:
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     fusionar: Callable = _sin_fusion       # (items, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     anotar_tanda: Callable = _sin_anotacion   # (tanda redactada, paquete, filas de otras tandas) -> [(id de fila, campos nuevos)]
+    # busqueda optativa tras las repescas: (filas, paquete, plan, tandas hechas) -> tandas con `modo` (si no entran en el gasto o fallan,
+    # el trabajo termina igual)
+    segunda_busqueda: Callable = _sin_segunda_busqueda
+    retirar: Callable = _nada_que_retirar  # (filas del trabajo) -> [(id de fila, motivo)] que otra tanda dejo sin objeto
+    paquete_de_correccion: Callable = _paquete_igual      # (paquete, trabajo) -> lo que ven las correcciones de fila al guardar
     repesca: Callable = _sin_repesca       # (filas del trabajo, paquete, tandas del plan) -> tandas nuevas para lo que quedo sin cubrir ([] = nada)
     rondas_repesca: int = 1               # cuantas veces como maximo se vuelve a pedir lo que quedo sin cubrir en un trabajo
     repesca_informada: Callable | None = None   # (filas, paquete, plan, progreso, ronda) -> tandas; reemplaza a `repesca`

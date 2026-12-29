@@ -163,6 +163,17 @@ def frs(usuario: str, perillas: dict) -> dict:
     paginas = _bloques("pagina", usuario)
     omitir = set(perillas.get("frs_omitir") or [])
     requisitos, sin_funcion, logica = [], [], []
+    if 'modo="logica"' in usuario.split("\n", 1)[0]:      # segunda busqueda: solo reglas y lo que sigue sin logica
+        for attrs, texto in _bloques("urs", usuario):
+            u = attrs.get("id")
+            paginas_de_regla = [a["ref"] for a, c in paginas if u in (perillas.get("frs_regla_en_busqueda") or [])]
+            if not paginas_de_regla:
+                logica.append({"urs": u})
+                continue
+            requisitos.append({"clase": "regla", "texto": f"El sistema aplica la regla de {_minuscula(texto)}", "urs_origen": [u],
+                               "origenes": [{"tipo": "pagina", "ref": paginas_de_regla[0]}], "protocolo": "", "rotulo": "Regla del requisito",
+                               "notificacion": "", "entradas": "los datos cargados en el sistema", "resultado": "el resultado informado"})
+        return {"requisitos": requisitos, "sin_funcion": [], "logica_no_documentada": logica, "contradicciones": []}
     for attrs, texto in _bloques("urs", usuario):
         u, m = attrs.get("id"), marca(texto)
         if not u or u in omitir or (perillas.get("frs_omitir_en_repesca_no") and attrs.get("x")):

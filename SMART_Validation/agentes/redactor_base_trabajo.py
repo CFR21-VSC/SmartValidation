@@ -21,7 +21,7 @@ from .lector_levantar_trabajo import CODIGOS_SIN_COSTO, _ProveedorLatido, costo_
 _EPS = 1e-6
 
 
-AVISOS_DE_CONTEXTO = ("item_citado_sin_lugar", "pagina_citada_sin_lugar", "pagina_recortada")      # se cuentan junto a los descartes, pero no son elementos descartados
+AVISOS_DE_CONTEXTO = ("item_citado_sin_lugar", "pagina_citada_sin_lugar", "pagina_recortada", "detalle_sin_fuente")      # se cuentan junto a los descartes, pero no son elementos descartados
 
 
 def _sin_aceptados(ok: bool, res: dict) -> bool:
@@ -174,6 +174,36 @@ class Trabajador:
         self._aud(trabajo, perfil, "repesca", f"Trabajo {trabajo['id']}: {len(nuevas)} tanda(s) de repesca para lo que quedo sin cubrir.")
         return nuevas
 
+    def _segunda_busqueda(self, trabajo, perfil, tipo, pid, gastado, techo, hechas) -> list:
+        """Las tandas optativas que declare el perfil, despues de las repescas. Si la primera no entra en lo confirmado no se agrega ninguna."""
+        db = self._get_db()
+        fuentes = self._fuentes_de(db, pid, trabajo["tipo"], trabajo.get("alcance"))
+        if not fuentes.get("ok") or fu.huella_paquete(fuentes["paquete"]) != trabajo["huella_fuentes"]:
+            return []
+        paquete = fuentes["paquete"]
+        nuevas = perfil.segunda_busqueda(alm.filas_de(db, trabajo["id"]), paquete, trabajo["plan"], hechas)
+        if not nuevas:
+            return []
+        if gastado + lector_lecturas.techo_usd(perfil.agente, trabajo["modelo"], len(perfil.mensaje_usuario(nuevas[0], paquete))) > techo:
+            self._aud(trabajo, perfil, "busqueda", f"Trabajo {trabajo['id']}: la segunda busqueda no entra en el maximo confirmado.")
+            return []
+        if not alm.agregar_tandas(db, trabajo["id"], nuevas, self._duenio):
+            return []
+        trabajo["plan"] = list(trabajo["plan"]) + nuevas
+        trabajo["tandas_total"] = len(trabajo["plan"])
+        refs = sorted({r for t in nuevas for r in t.get("paginas_logica") or []})
+        self._aud(trabajo, perfil, "busqueda", f"Trabajo {trabajo['id']}: segunda busqueda en {len(nuevas)} tanda(s), "
+                                               f"{sum(len(t['items']) for t in nuevas)} requisito(s), paginas {', '.join(refs)}.")
+        return nuevas
+
+    def _retirar(self, trabajo, perfil, descartados, de_la_tanda) -> None:
+        """Descarta (queda a la vista y se puede recuperar) lo que otra tanda dejo sin objeto, y lo cuenta."""
+        db = self._get_db()
+        for fila_id, motivo in perfil.retirar(alm.filas_de(db, trabajo["id"])):
+            if alm.descartar_por_consolidacion(db, trabajo["id"], fila_id, None, self._duenio, motivo=motivo):
+                for cuenta in (descartados, de_la_tanda):
+                    cuenta[motivo] = cuenta.get(motivo, 0) + 1
+
     def _poner_marcadores(self, trabajo, perfil, tipo, pid, hechas) -> bool:
         """Al terminar la repesca, lo que se volvio a pedir y sigue sin cubrir queda a la vista con un marcador. False = ya no es mio.
         Sin las fuentes originales no se escribe nada: la cobertura y la autoverificacion lo siguen mostrando."""
@@ -310,15 +340,20 @@ class Trabajador:
         rondas = max([t.get("ronda", 1) for t in trabajo["plan"] if str(t["id"]).startswith("R") and not t.get("dirigida")], default=0)
         if quiere_verificar and not pendientes:
             rondas = perfil.rondas_repesca
+        buscado = False
         while True:
-            if not cola:
-                if rondas >= perfil.rondas_repesca or final is not None:
-                    break
+            if not cola and final is None and rondas < perfil.rondas_repesca:
                 rondas += 1
                 cola = self._repesca(trabajo, perfil, tipo, pid, gastado, techo, progreso, rondas)
                 if not cola:
-                    break
+                    rondas = perfil.rondas_repesca
+            if not cola and final is None and not buscado and not solo_verifica:
+                buscado = True
+                cola = self._segunda_busqueda(trabajo, perfil, tipo, pid, gastado, techo, hechas)
+            if not cola:
+                break
             tanda = cola.pop(0)
+            optativa = tanda.get("modo") is not None      # la segunda busqueda: sin gasto o con falla, el documento sale igual
             db = self._get_db()
             sit = alm.situacion(db, tid, self._duenio)
             if sit == "perdido":
@@ -337,6 +372,9 @@ class Trabajador:
             mensaje = perfil.mensaje_usuario(tanda, paquete)
             reserva = lector_lecturas.techo_usd(perfil.agente, modelo, len(mensaje))
             if gastado + reserva > techo:      # lo que la persona confirmo como maximo no se pasa (comparacion exacta, sin redondeo)
+                if optativa:
+                    self._aud(trabajo, perfil, "busqueda", f"Trabajo {tid}: la tanda {tanda['id']} no entra en el maximo confirmado.")
+                    continue
                 final, error = "tope", "maximo"
                 break
             lugar = self._lugar(tid)
@@ -362,6 +400,9 @@ class Trabajador:
                 self._soltar_lugar()
                 if e.razon == "sin_acceso":
                     return "error"     # el proyecto se borro: las filas se fueron con el
+                if optativa and e.razon == "tope_proyecto":
+                    self._aud(trabajo, perfil, "busqueda", f"Trabajo {tid}: la tanda {tanda['id']} no entra en el tope del proyecto.")
+                    continue
                 if e.razon == "tope_proyecto":
                     final, error = "tope", "tope_proyecto"
                 else:
@@ -437,10 +478,11 @@ class Trabajador:
                 if res.get("documento") and not alm.guardar_propuesta_documento(db, tid, res["documento"], self._duenio):
                     return "perdido"
                 hechas.add(tanda["id"])
+                self._retirar(trabajo, perfil, descartados, progreso[-1]["descartados"])
             if not alm.guardar_avance(db, tid, tandas_hechas=len(hechas), gastado_usd=gastado, progreso=progreso,
                                       descartados=descartados, duenio=self._duenio):
                 return "perdido"
-            if not ok:
+            if not ok and not optativa:
                 if res["resultado"] == "tope":
                     final, error = "parcial", "tope_tanda"
                 else:
