@@ -13,7 +13,9 @@ residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, 
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
 abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Un URS sin ningun requisito de registro de auditoria se informa
-(`sin_registro_de_auditoria`); un requisito CRITICO que manda impedir algo sin el riesgo de que no actue, `bloqueo_sin_riesgo` (id URS). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
+(`sin_registro_de_auditoria`); riesgos cuyo residual no cumple el criterio de aceptacion que el documento declara (RR BAJO) y sin mitigacion
+escrita (`criterio_de_aceptacion_incumplido`) y riesgos de RI ALTO sin control ni mitigacion (`riesgo_alto_sin_control_ni_mitigacion`), los dos
+informativos, con los ids (a lo sumo MAX_IDS y el resto en «_resto»); un requisito CRITICO que manda impedir algo sin el riesgo de que no actue, `bloqueo_sin_riesgo` (id URS). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
 IRA» sin ser de copia de seguridad ni de infraestructura (`exclusion_indebida`, id URS). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
 Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
@@ -33,6 +35,7 @@ from . import redactor_ra_citas as citas
 from . import redactor_frs_urs as _fu_urs
 from . import redactor_ra_cobertura as cob
 from . import redactor_ra_control as ctl
+from . import redactor_ra_infra as infra
 from . import redactor_ra_modelo as mod
 from . import redactor_ra_pisos as pisos
 from . import redactor_ra_tandas as tr
@@ -49,6 +52,7 @@ CLAVES_DE_ESTRUCTURA = frozenset(("riesgos", "exclusiones", "origenes", "tipo", 
 URS_MAX = 3
 UMBRAL_PLANO = 0.7
 MIN_PARA_JUZGAR = 5
+MAX_IDS = 100
 _NADA = object()            # «no hay un valor correcto que proponer»
 _RE_ID_RA = re.compile(r"RA-\d{3,4}")
 _RE_TC = re.compile(r"(?<![A-Za-z0-9])TC-(?:IQ|OQ|PQ)-\d{2,4}(?![A-Za-z0-9])")
@@ -416,6 +420,33 @@ def _g_ids(ctx) -> list:
     return out
 
 
+def _listados(codigo: str, ids: list) -> list:
+    return [(codigo, i) for i in ids[:MAX_IDS]] + ([(codigo + "_resto", "0")] if len(ids) > MAX_IDS else [])
+
+
+def _g_criterio_de_aceptacion(ctx) -> list:
+    """El documento declara que el residual aceptable es BAJO (`_aceptacion`, el nivel de `clasificar_riesgo`). Un riesgo que no lo cumple y
+    que no lleva una mitigacion escrita queda listado. Sin correccion automatica: la persona lo guarda igual con su decision."""
+    ids = []
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        if (None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO")
+                and not _txt(r["f"].get("mitigacion"))):
+            ids.append(r["id"])
+    return _listados("criterio_de_aceptacion_incumplido", ids)
+
+
+def _g_alto_sin_control(ctx) -> list:
+    """RI ALTO (la escala de la conclusion y del resumen) sin control existente citado ni mitigacion escrita."""
+    ids = []
+    for r in _filas(ctx):
+        v = _vals(r["f"])
+        if (None not in (v["S"], v["P"], v["D"]) and _nivel(v["S"], v["P"], v["D"])[1] == "ALTO"
+                and not _txt(r["f"].get("control")) and not _txt(r["f"].get("mitigacion"))):
+            ids.append(r["id"])
+    return _listados("riesgo_alto_sin_control_ni_mitigacion", ids)
+
+
 def _g_pendientes_citados(ctx) -> list:
     """Los riesgos que el texto nombra como pendientes (RR MEDIO o ALTO) son los que de verdad quedan asi."""
     g = generico()
@@ -454,10 +485,13 @@ def _g_exclusion_indebida(ctx) -> list:
     el codigo no puede escribir: la persona lo guarda igual con su decision."""
     con_riesgo = {u for r in _filas(ctx) for u in _urs_de_fila(r["f"])}
     por_id = {r["id"]: r for r in _urs_guardado(ctx)["requisitos"]}
+    al_ira = set((ctx["paquete"] or {}).get("urs_al_ira") or [])       # lo que el FRS mando a infraestructura: va al IRA por decision
     out = []
     for _n, urs, motivo in _exclusiones(ctx):
         for u in urs:
             r = por_id.get(u)
+            if u in al_ira and u not in con_riesgo and motivo.strip() == infra.MOTIVO_AL_IRA and not cob.pide_auditoria((r or {}).get("texto")):
+                continue
             if r is None or not (u in con_riesgo or ctl.exclusion_indebida(motivo, r.get("texto"), r.get("grupo"))):
                 continue
             out.append(("exclusion_indebida", u))
@@ -497,7 +531,7 @@ def calculos(ctx) -> list:
     for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_residual, _c_mitigacion, _c_rr):
         out += _por_fila(ctx, fn)
     for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso,
-               _g_exclusion_indebida, _g_sin_auditoria, _g_bloqueo_sin_riesgo):
+               _g_exclusion_indebida, _g_sin_auditoria, _g_bloqueo_sin_riesgo, _g_criterio_de_aceptacion, _g_alto_sin_control):
         out += _global(ctx, fn)
     return out
 

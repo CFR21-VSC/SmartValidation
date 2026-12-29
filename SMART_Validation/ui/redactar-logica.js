@@ -107,6 +107,10 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   verif_no_sostenido: 'un ítem aceptado que la segunda lectura no pudo respaldar y que nadie decidió',
   verif_sin_verificar: 'un ítem aceptado que no pasó por la segunda lectura',
   cita_frs_desactualizada: 'una cita a un requisito del FRS que ya no existe o que cambió después de redactar',
+  criterio_de_aceptacion_incumplido: 'un riesgo cuyo residual no cumple el criterio de aceptación del documento (BAJO) y no lleva una mitigación propuesta',
+  criterio_de_aceptacion_incumplido_resto: 'más riesgos que no cumplen el criterio de aceptación, además de los listados',
+  riesgo_alto_sin_control_ni_mitigacion: 'un riesgo alto sin control existente ni mitigación propuesta',
+  riesgo_alto_sin_control_ni_mitigacion_resto: 'más riesgos altos sin control ni mitigación, además de los listados',
   urs_sin_riesgo: 'un requisito en alcance sin riesgo ni exclusión con motivo', exclusion_con_piso: 'un requisito de un tema crítico que quedó sin riesgo', brecha_sin_riesgo: 'una brecha del HLRA o un punto abierto del URS que ningún riesgo trata', riesgo_urs_invalido: 'un riesgo que cita un requisito inexistente, fuera de alcance o de otra tanda',
   severidad_bajo_piso: 'una severidad por debajo del piso fijado para este tipo de función', severidad_contradice_hlra: 'una severidad que contradice el nivel de riesgo del HLRA',
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
@@ -822,13 +826,20 @@ export function valoresAConfirmar(campos, fila, sel) {
   return { valores };
 }
 
+// Una mitigación que no baja el residual (inicial y residual iguales) no es un control: se rotula como pendiente.
+const MITIGACION_PENDIENTE = 'Mitigación propuesta, pendiente de implementar y verificar';
+function rotuloDeCampo(fila, clave, rotulo) {
+  const c = fila && fila.clase === 'riesgo' && fila.calculado;
+  return clave === 'mitigacion' && c && esEntero(c.RI) && c.RI === c.RR ? MITIGACION_PENDIENTE : rotulo;
+}
+
 // Texto de la fila que no es el requisito mismo: [{rotulo, texto|null}] según la clase (impacto, control propuesto…).
 export function detalleDeFila(tipo, fila) {
   const lista = descriptorDe(tipo).detalle[fila && fila.clase] || [];
   const c = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
   const salida = [];
-  for (const [rotulo, clave, forma, vacio] of lista) {
-    const v = c[clave];
+  for (const [base, clave, forma, vacio] of lista) {
+    const v = c[clave], rotulo = rotuloDeCampo(fila, clave, base);
     if (forma === 'si') { if (v === true) salida.push({ rotulo, texto: null }); }
     else if (Array.isArray(v)) { const ids = v.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20); if (ids.length) salida.push({ rotulo, texto: ids.join(', ') }); }
     else if (typeof v === 'string' && v.trim()) salida.push({ rotulo, texto: v });
@@ -843,7 +854,7 @@ export function camposEditablesDe(tipo, fila) {
   const d = descriptorDe(tipo).editables;
   const lista = d && fila && typeof fila.clase === 'string' && Object.hasOwn(d, fila.clase) ? d[fila.clase] : [];
   const c = fila && fila.campos && typeof fila.campos === 'object' ? fila.campos : {};
-  return lista.map(([clave, rotulo]) => ({ clave, rotulo, valor: typeof c[clave] === 'string' ? c[clave] : '' }));
+  return lista.map(([clave, rotulo]) => ({ clave, rotulo: rotuloDeCampo(fila, clave, rotulo), valor: typeof c[clave] === 'string' ? c[clave] : '' }));
 }
 // Solo lo que cambió respecto de lo que ya tiene la fila, con espacios normalizados: {clave: texto} (vacío si no cambió nada).
 export function camposCambiados(tipo, fila, valores) {
@@ -982,17 +993,21 @@ export function filasCobertura(c) {
     const totalFunciones = Number.isInteger(c.total_funciones_sin_riesgo) ? c.total_funciones_sin_riesgo : funciones.length;
     const ira = (Array.isArray(c.pendientes_ira) ? c.pendientes_ira : []).filter((x) => x && typeof x.texto === 'string')
       .map((x) => (Array.isArray(x.urs) ? x.urs.join(', ') + ' · ' : '') + x.texto);
+    const alIra = (Array.isArray(c.urs_al_ira) ? c.urs_al_ira : []).map(String);
+    const totalAlIra = Number.isInteger(c.total_urs_al_ira) ? c.total_urs_al_ira : alIra.length;
     return { titulo: 'Lo que quedó sin riesgo', resumen: 'Cobertura: ' + total + ' requisito(s) sin riesgo ni exclusión con motivo.'
         + (totalBrechas ? ' Hay ' + totalBrechas + ' brecha(s) o punto(s) abierto(s) sin riesgo.' : '')
         + (totalFunciones ? ' Hay ' + totalFunciones + ' función(es) crítica(s) del HLRA sin riesgo.' : '')
         + (totalPerdidas ? ' Hay ' + totalPerdidas + ' fuente(s) sin revisar: no entraron en ninguna tanda.' : '')
-        + (ira.length ? ' Hay ' + ira.length + ' riesgo(s) pendiente(s) para el IRA (infraestructura): no entran en el RA.' : ''),
+        + (ira.length ? ' Hay ' + ira.length + ' riesgo(s) pendiente(s) para el IRA (infraestructura): no entran en el RA.' : '')
+        + (totalAlIra ? ' Hay ' + totalAlIra + ' requisito(s) de infraestructura según el FRS: no se mandan al agente, quedan excluidos con motivo y van al IRA.' : ''),
       listas: [{ titulo: 'Requisitos sin riesgo ni exclusión (' + total + ')', items: sin },
         { titulo: 'Brechas y puntos abiertos sin riesgo (' + totalBrechas + ')', items: brechas },
         { titulo: 'Funciones críticas del HLRA sin riesgo (' + totalFunciones + ')', items: funciones },
         { titulo: 'Fuentes que no entraron en ninguna tanda (' + totalPerdidas + ')',
           items: perdidas.map((id) => conTitulo(id, Object.hasOwn(titulos, id) ? titulos[id] : '')) }]
-        .concat(ira.length ? [{ titulo: 'Pendiente para el IRA (' + ira.length + ')', items: ira }] : []) };
+        .concat(ira.length ? [{ titulo: 'Pendiente para el IRA (' + ira.length + ')', items: ira }] : [])
+        .concat(totalAlIra ? [{ titulo: 'Requisitos de infraestructura, al IRA (' + totalAlIra + ')', items: alIra }] : []) };
   }
   if (Number.isInteger(c.total_funciones) || Number.isInteger(c.total_pasos)) {
     return { resumen: 'Cobertura: ' + (c.total_funciones || 0) + ' función(es) en uso y ' + (c.total_pasos || 0) + ' paso(s) del mapa sin requisito.',

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from test_lector_rutas import auditoria, pedir, sql  # noqa: E402
 from test_redactor_ra_rutas import (CONSOLIDACION_SIN_NADA, _riesgo, aceptar_todo, coherencia_sin_nada, confirmacion, crear, decidir, doc_ra, esperar, estimar, guardar,  # noqa: E402
-                                    huella_de_gasto, listo, n_trabajos, propuesta, rr)
+                                    huella_de_gasto, listo, n_trabajos, propuesta, rr, sin_residuales)
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
 PELIGRO_1 = "Una muestra se registra con un codigo repetido y se confunde con otra del mismo lote"
@@ -168,8 +168,9 @@ def test_control_sin_ninguna_fuente_no_baja_el_residual(srv_sin_origen):
     filas = confirmar_todo(s, pid, tid, aceptar_mitigacion=False)          # la persona confirma lo propuesto
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 422, r.text                                    # sin control ni mitigacion no baja, y se dice
-    assert [h["codigo"] for h in r.json()["hallazgos"]] == ["residual_sin_control"]            # solo la baja que dependia de la mitigacion rechazada
-    assert guardar(s, pid, tid, len(filas), corregir=[{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]).status_code == 200
+    hall = sin_residuales(r.json()["hallazgos"])
+    assert [h["codigo"] for h in hall] == ["residual_sin_control"]            # solo la baja que dependia de la mitigacion rechazada
+    assert guardar(s, pid, tid, len(filas), corregir=[{"codigo": h["codigo"], "donde": h["donde"]} for h in hall]).status_code == 200
     f1 = next(f for f in filas_fmea(s, pid) if f["urs"] == "URS-001")
     assert f1["control"] == "" and f1["RR"] == f1["S"] * f1["P"] * f1["D"]
 
@@ -216,7 +217,7 @@ def test_la_exclusion_senalada_se_ve_en_la_revision_y_frena_hasta_guardar_igual(
     filas = confirmar_todo(s, pid, tid)
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 422 and r.json()["salteable"] is True, r.text
-    assert [(h["codigo"], h["donde"]) for h in r.json()["hallazgos"]] == [("exclusion_indebida", "URS-NF-001")]
+    assert [(h["codigo"], h["donde"]) for h in sin_residuales(r.json()["hallazgos"])] == [("exclusion_indebida", "URS-NF-001")]
     assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=[{"codigo": "exclusion_indebida", "donde": "URS-NF-001"}]).status_code == 200
 
 
@@ -238,7 +239,7 @@ def test_si_la_consolidacion_falla_el_ra_queda_y_el_guardado_lo_dice(srv_sin_con
     filas = confirmar_todo(s, pid, tid)
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 422, r.text
-    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]
+    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in sin_residuales(r.json()["hallazgos"])]
     assert hall == [{"codigo": "consolidacion_no_realizada", "donde": "0"}]
     assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
     assert len(filas_fmea(s, pid)) == 4
@@ -339,7 +340,7 @@ def test_si_la_coherencia_falla_el_guardado_lo_dice_y_tiene_salida(srv_sin_coher
     filas = confirmar_todo(s, pid, tid)
     r = guardar(s, pid, tid, len(filas))
     assert r.status_code == 422 and r.json()["salteable"] is True, r.text
-    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in r.json()["hallazgos"]]
+    hall = [{"codigo": h["codigo"], "donde": h["donde"]} for h in sin_residuales(r.json()["hallazgos"])]
     assert hall == [{"codigo": "coherencia_no_realizada", "donde": "0"}]
     assert guardar(s, pid, tid, len(filas), autoverificacion_aceptada=hall).status_code == 200
 

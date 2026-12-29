@@ -12,7 +12,7 @@ import re
 
 from . import nombres_documentos
 from . import redactor_base_autoverificar as ab, redactor_frs_documento as fdoc, redactor_frs_urs as fu_urs, redactor_ra_calculo as ca
-from . import numeracion_secciones, redactor_ra_citas as citas, redactor_ra_modelo as rm, redactor_ra_tandas as tr
+from . import numeracion_secciones, redactor_ra_citas as citas, redactor_ra_infra as infra, redactor_ra_modelo as rm, redactor_ra_tandas as tr
 from .redactor_urs_documento import _lista_texto
 
 RAZONES = ("modo_no_soportado", "sin_items", "item_invalido")
@@ -158,6 +158,8 @@ def _fila(item: dict, ident: str, paquete: dict, urs: dict) -> dict:
             fila[clave] = valor
     if ca.mitigacion_aceptada(item):
         fila["mitigacion"] = ca._vigente(item, "mitigacion")
+        if (c["Pres"], c["Dres"]) == (v["P"], v["D"]):       # no baja el residual: el documento la rotula como pendiente de implementar
+            fila["mitigacionPendiente"] = True
     origen = columna_origen(item["campos"].get("origen_peligro"), paquete)
     if origen:
         fila["origen"] = origen
@@ -189,6 +191,15 @@ def _exclusiones(items: list, urs: dict) -> list:
     """Las exclusiones vivas con motivo escrito, con el numero de fila en la primera celda; un marcador sin editar no entra."""
     escritas = [i for i in items if i["clase"] == "exclusion" and i.get("estado") != "descartado" and tr._exclusion_escrita(i)]
     return [[str(n), SEPARADOR_URS.join(fdoc._ordenar_urs(i["campos"]["urs"], urs)), " ".join(i["texto"].split())] for n, i in enumerate(escritas, 1)]
+
+
+def _al_ira(paquete: dict, riesgos: list, exclusiones: list, urs: dict) -> list:
+    """La fila de exclusion, con motivo fijo, de los requisitos que el FRS mando a infraestructura: se evaluan en el IRA."""
+    ya = {u for i in riesgos for u in i["campos"]["urs"]} | {u for _n, texto, _m in exclusiones for u in texto.split(SEPARADOR_URS)}
+    fuera = [u for u in paquete.get("urs_al_ira") or [] if u not in ya]
+    if not fuera:
+        return []
+    return [[str(len(exclusiones) + 1), SEPARADOR_URS.join(fdoc._ordenar_urs(fuera, urs)), infra.MOTIVO_AL_IRA]]
 
 
 # ── Secciones ────────────────────────────────────────────────────────────────
@@ -391,6 +402,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     modulos = _modulos(riesgos, ids)
     calculos = {i["id"]: ca.calcular(i, paquete) for i in riesgos}
     exclusiones = _exclusiones(items, urs)
+    exclusiones += _al_ira(paquete, riesgos, exclusiones, urs)
     sin_riesgo = _sin_riesgo(items, exclusiones, urs)
     pkg = {"code": "", "systemName": "", "systemVersion": "", "systemSubtitle": "", "client": "", "qmsLabel": "Sistema de Gestión de Calidad GxP",
            "year": None}

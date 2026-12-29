@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _frs_helper import sembrar_frs  # noqa: E402
 from _ra_helper import frs_doc, urs_doc  # noqa: E402
 from _redactor_helper import sembrar_documento  # noqa: E402
+from test_redactor_ra_autoverificar import DE_RESIDUAL  # noqa: E402
 from test_lector_rutas import auditoria, nuevo, pedir, sql  # noqa: E402
 from test_redactor_urs_rutas import _fixture  # noqa: E402
 
@@ -142,8 +143,23 @@ def aceptar_todo(s, pid, tid, S_por_urs=None):
     return filas
 
 
+# Los dos avisos sobre el residual (criterio de aceptacion y altos sin control) salen en los guiones de estas pruebas, que no los miran:
+# cuando son lo unico que queda sin decidir, `guardar` los guarda igual. Sus pruebas: test_redactor_ra_destinos_y_criterio.py.
+def sin_residuales(hallazgos):
+    return [h for h in hallazgos if h["codigo"] not in DE_RESIDUAL]
+
+
 def guardar(s, pid, tid, total, usuario="adm_a", **extra):
-    return pedir(s, usuario, "POST", rr(pid, f"trabajos/{tid}/guardar"), json={"confirmo_total": total, **extra})
+    def post(cuerpo):
+        return pedir(s, usuario, "POST", rr(pid, f"trabajos/{tid}/guardar"), json={"confirmo_total": total, **cuerpo})
+    r = post(extra)
+    if r.status_code == 422 and r.json().get("reason") == "autoverificacion":
+        ya = {(h["codigo"], h["donde"]) for k in ("autoverificacion_aceptada", "corregir") for h in extra.get(k) or []}
+        faltan = [h for h in r.json()["hallazgos"] if (h["codigo"], h["donde"]) not in ya]
+        if faltan and not sin_residuales(faltan):
+            mas = [{"codigo": h["codigo"], "donde": h["donde"]} for h in faltan]
+            return post({**extra, "autoverificacion_aceptada": list(extra.get("autoverificacion_aceptada") or []) + mas})
+    return r
 
 
 def hasta_listo(s, **kw):

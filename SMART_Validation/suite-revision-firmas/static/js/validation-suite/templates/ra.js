@@ -455,7 +455,7 @@
             const celdaControlFinal = !mitigacion ? celdaControl : {
                 stack: [
                     { text: f.control || '', fontSize: T.tamano.chico, lineHeight: 1.3 },
-                    { text: 'Mitigaci\u00f3n adicional: ' + mitigacion, fontSize: T.tamano.chico, lineHeight: 1.3, italics: true, margin: [0, 3, 0, 0] }
+                    { text: (f.mitigacionPendiente === true ? 'Mitigaci\u00f3n propuesta, pendiente de implementar y verificar: ' : 'Mitigaci\u00f3n adicional: ') + mitigacion, fontSize: T.tamano.chico, lineHeight: 1.3, italics: true, margin: [0, 3, 0, 0] }
                 ],
                 fillColor: bg,
                 margin: celdaControl.margin

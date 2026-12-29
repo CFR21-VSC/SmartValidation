@@ -42,6 +42,20 @@ for (const [app, VS] of Object.entries(VSS)) {
   });
 }
 
+for (const [app, VS] of Object.entries(VSS)) {
+  t(`[${app}] una mitigación que no baja el residual se rotula como pendiente y no como control`, () => {
+    const doc = JSON.parse(JSON.stringify(docs.ra));
+    const filas = doc.secciones.find((x) => x.tipo === 'tabla-fmea').filas.filter((f) => f.id);
+    Object.assign(filas[0], { control: '', mitigacion: 'Revisar cada semana', mitigacionPendiente: true });
+    Object.assign(filas[1], { mitigacion: 'Doble carga' });
+    delete filas[1].mitigacionPendiente;
+    const s = N.textos(VS.armarContenidoDocumento(doc)).join('\n');
+    assert.ok(s.includes('Mitigación propuesta, pendiente de implementar y verificar: Revisar cada semana'), 'falta el rótulo');
+    assert.ok(s.includes('Mitigación adicional: Doble carga'), 'la que sí baja cambió de rótulo');
+    assert.ok(!s.includes('Mitigación adicional: Revisar cada semana'));
+  });
+}
+
 let fallos = 0;
 for (const [n, f] of tests) { try { f(); console.log('ok   ' + n); } catch (e) { fallos++; console.log('FAIL ' + n + '\n     ' + String(e.message).slice(0, 600)); } }
 console.log(`${tests.length - fallos}/${tests.length} ok`);

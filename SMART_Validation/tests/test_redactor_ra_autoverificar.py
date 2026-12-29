@@ -55,14 +55,21 @@ def armado(items, p, inventario=None):
     return trd.armar(items, p, inventario=inventario)
 
 
-def ver(items=None, doc=None, d=None, inventario=None, arm=None):
+# Los dos informativos sobre el residual salen en casi cualquier fila que estas pruebas empeoran a proposito: se prueban aparte
+# (test_redactor_ra_destinos_y_criterio.py, con `todos=True`).
+DE_RESIDUAL = ("criterio_de_aceptacion_incumplido", "criterio_de_aceptacion_incumplido_resto", "riesgo_alto_sin_control_ni_mitigacion",
+               "riesgo_alto_sin_control_ni_mitigacion_resto")
+
+
+def ver(items=None, doc=None, d=None, inventario=None, arm=None, todos=False):
     """(hallazgos, correcciones) del documento armado de `items` (o de `doc` si se da) contra los documentos guardados `d`."""
     items = items if items is not None else items_base()
     d = d or docs()
     p = pq(d)
     a = arm or armado(items, p)
-    return av.verificar(PERFIL, doc if doc is not None else a["documento"], paquete=p, inventario=inventario or trd.inv(), items=items, ids=a["ids"],
-                        documentos=d)
+    h, fx = av.verificar(PERFIL, doc if doc is not None else a["documento"], paquete=p, inventario=inventario or trd.inv(), items=items,
+                         ids=a["ids"], documentos=d)
+    return ([x for x in h if todos or x["codigo"] not in DE_RESIDUAL], fx)
 
 
 def claves(h):

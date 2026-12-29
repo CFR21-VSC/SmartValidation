@@ -11,13 +11,25 @@ import re
 from . import redactor_base_modelo as bm, redactor_frs_tandas as frs_ta, redactor_urs_fuentes as fu, redactor_urs_modelo as um
 from . import redactor_urs_tandas as urs_ta
 
-verificar_particion = frs_ta.verificar_particion
 urs_de_tanda = frs_ta.urs_de_tanda
 
 CONTEXTO_MAX_CAR = frs_ta.CONTEXTO_MAX_CAR      # 12000
 TOPE_SIN_RIESGO = 200
 GRUPO_SIN_REQUISITO = "Fuentes sin requisito"     # la tanda final: fuentes, pasos y brechas que no entran en la de ningun requisito
 TEXTO_MARCADOR = "Requisito sin riesgo propuesto: escribí el motivo de la exclusión o descartá este ítem."
+
+
+def sin_ira(paquete: dict) -> dict:
+    """El paquete sin los requisitos que el FRS mando a infraestructura (`urs_al_ira`): se evaluan en el IRA, no se piden al modelo."""
+    fuera = set(paquete.get("urs_al_ira") or [])
+    if not fuera:
+        return paquete
+    urs = paquete["urs"]
+    return {**paquete, "urs": {**urs, "requisitos": [r for r in urs.get("requisitos") or [] if r["id"] not in fuera]}}
+
+
+def verificar_particion(tandas: list, paquete: dict) -> None:
+    frs_ta.verificar_particion(tandas, sin_ira(paquete))
 
 
 def brechas(paquete: dict) -> list:
@@ -101,7 +113,7 @@ _ULTIMO = (None, None)        # (huella de las fuentes, reparto): se pide varias
 
 def _sueltos(paquete: dict) -> dict:
     global _ULTIMO
-    huella = hashlib.sha256(json.dumps([paquete.get(k) for k in ("urs", "documentos", "mapa", "ficha", "hlra", "calificado")],
+    huella = hashlib.sha256(json.dumps([paquete.get(k) for k in ("urs", "documentos", "mapa", "ficha", "hlra", "calificado", "urs_al_ira")],
                                        sort_keys=True, default=str).encode()).hexdigest()
     anterior = _ULTIMO
     if anterior[0] == huella:
@@ -116,6 +128,7 @@ def _repartir(paquete: dict) -> dict:
     URS mas palabras comparten con el; si no se relaciona con ninguna, o en las que se relaciona no hay lugar, a las tandas finales (se abren las
     que hagan falta). Lo que solo ya pasa el tope queda en `sin_lugar`. Cada brecha y punto abierto va con un solo requisito.
     {"items": {ref: tanda}, "pasos": {id: tanda}, "por_id": {tanda: tanda}, "brechas": {id: [URS]}, "extras": [...], "sin_lugar": [ids]}."""
+    paquete = sin_ira(paquete)
     tandas = frs_ta.particionar(paquete)
     items = {i["ref"]: i for d in paquete.get("documentos") or [] for i in d["items"] if i.get("decision") == "usa"}
     pasos = {p["id"]: p for p in (paquete.get("mapa") or {}).get("pasos") or []}
@@ -161,7 +174,7 @@ def particionar(paquete: dict, existentes=None) -> list:
     """Las tandas del FRS («un URS, una tanda») y, si hace falta, las tandas finales sin requisito propio (`items` vacio)."""
     finales = [{"id": tid, "clase": "funcional", "grupo": GRUPO_SIN_REQUISITO, "items": [], "pasos": [], "existentes": []}
                for tid in _sueltos(paquete)["extras"]]
-    return frs_ta.particionar(paquete) + finales
+    return frs_ta.particionar(sin_ira(paquete)) + finales
 
 
 def es_final(tanda: dict) -> bool:
@@ -174,6 +187,7 @@ def contexto_de_tanda(tanda: dict, paquete: dict) -> dict:
     el reparto le suma (tope CONTEXTO_MAX_CAR en items y pasos sumados); las funciones del HLRA son las que el grupo o los URS de la tanda
     nombran; cada brecha aparece solo con el requisito mas cercano."""
     reparto = _sueltos(paquete)
+    paquete = sin_ira(paquete)
     if es_final(tanda):
         suyo = reparto["extras"].get(tanda.get("id")) or {"items": [], "pasos": [], "gaps": []}
         return {"items": list(suyo["items"]), "pasos": list(suyo["pasos"]), "interfaces": [], "roles": False, "frs": [], "funciones": [],
@@ -223,7 +237,7 @@ def cubiertos(filas: list) -> set:
 
 def _sin_cubrir(filas: list, paquete: dict) -> list:
     hechos = cubiertos(filas)
-    return [r for r in paquete["urs"].get("requisitos") or [] if r["id"] not in hechos]
+    return [r for r in sin_ira(paquete)["urs"].get("requisitos") or [] if r["id"] not in hechos]
 
 
 # una brecha de copia de seguridad se evalua en el IRA: una exclusion que lo dice la trata (la usa tambien la autoverificacion)
@@ -264,7 +278,9 @@ def cobertura(filas: list, paquete: dict) -> dict:
     vivas = [f for f in filas or [] if isinstance(f, dict) and f.get("clase") == "exclusion" and f.get("estado") != "descartado"]
     perdidas = _sueltos(paquete)["sin_lugar"]
     sin_brecha, sin_funcion = _brechas_y_funciones_sin_riesgo(filas, paquete)
-    return {"brechas_sin_riesgo": sin_brecha[:TOPE_SIN_RIESGO], "total_brechas_sin_riesgo": len(sin_brecha),
+    al_ira = list(paquete.get("urs_al_ira") or [])
+    return {**({"urs_al_ira": al_ira[:TOPE_SIN_RIESGO], "total_urs_al_ira": len(al_ira)} if al_ira else {}),
+            "brechas_sin_riesgo": sin_brecha[:TOPE_SIN_RIESGO], "total_brechas_sin_riesgo": len(sin_brecha),
             "funciones_sin_riesgo": sin_funcion[:TOPE_SIN_RIESGO], "total_funciones_sin_riesgo": len(sin_funcion),
             "titulos_sin_tanda": _titulos_de_fuentes(perdidas[:TOPE_SIN_RIESGO], paquete),
             "urs_sin_riesgo": [{"id": r["id"]} for r in sin[:TOPE_SIN_RIESGO]], "total_sin_riesgo": len(sin),
@@ -275,7 +291,7 @@ def cobertura(filas: list, paquete: dict) -> dict:
 
 def repesca(filas: list, paquete: dict, tandas: list) -> list:
     """Tandas «R01»... solo con los URS en alcance que ni un riesgo ni una exclusion escrita cubren (mismas reglas que el FRS)."""
-    return frs_ta.repesca([{"id": r["id"]} for r in _sin_cubrir(filas, paquete)], paquete, tandas)
+    return frs_ta.repesca([{"id": r["id"]} for r in _sin_cubrir(filas, paquete)], sin_ira(paquete), tandas)
 
 
 def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, ronda: int) -> list:
@@ -286,7 +302,7 @@ def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, 
     pedir = [r["id"] for r in _sin_cubrir(filas, paquete)]
     if ronda == 1:
         pedir += [u for u in pendientes if u in hechos]
-    salida = frs_ta.repesca([{"id": u} for u in pedir], paquete, tandas)
+    salida = frs_ta.repesca([{"id": u} for u in pedir], sin_ira(paquete), tandas)
     for t in salida:
         t.update({"ronda": ronda, "sin_marcadores": True, "motivos": {u: list(pendientes[u]) for u in t["items"] if u in pendientes},
                   "cubiertos": [u for u in t["items"] if u in hechos]})
@@ -301,5 +317,5 @@ def marcadores(filas: list, paquete: dict, tandas: list, hechas) -> list:
     con_marcador = {u for f in filas or [] if (f.get("campos") or {}).get("marcador") for u in _urs_de_fila(f)}
     return [{"tanda": t["id"], "clase": "exclusion", "grupo": t["grupo"], "texto": TEXTO_MARCADOR, "origenes": [],
              "campos": {"urs": [u], "marcador": True}}
-            for r in paquete["urs"].get("requisitos") or [] for u in [r["id"]]
+            for r in sin_ira(paquete)["urs"].get("requisitos") or [] for u in [r["id"]]
             for t in [ultima.get(u)] if t is not None and u not in hechos and u not in con_marcador]

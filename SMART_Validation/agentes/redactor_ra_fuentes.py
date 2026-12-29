@@ -6,7 +6,7 @@ enriquecen: su ausencia informa pero no bloquea. Los codigos de faltantes y avis
 fuentes. De la ficha solo viajan roles e interfaces, sin nombres de personas. Reutiliza (sin editarlas) las lecturas del FRS y del URS.
 """
 from . import mapeador_almacen, proyecto, redactor_base_autoverificar as base_av, redactor_fuentes_procesos as fprocesos
-from . import redactor_frs_documento as fdoc, redactor_frs_fuentes as ff, redactor_frs_urs as fu_urs
+from . import redactor_frs_documento as fdoc, redactor_frs_fuentes as ff, redactor_frs_modelo as fm, redactor_frs_urs as fu_urs
 from . import redactor_hlra_fuentes as fh, redactor_urs_fuentes as fu
 from . import redactor_ra_citas as citas
 
@@ -40,6 +40,32 @@ def _frs_del_paquete(doc) -> dict:
     lectura = fdoc.frs_de_documento(doc)
     return {"existe": True, "requisitos": [{"id": r["id"], "urs": list(r["urs"]), "texto": r["texto"], "clase": r["clase"]}
                                            for r in lectura["requisitos"]]}
+
+
+def destinos_del_frs(doc) -> dict:
+    """{URS: «procedimiento» | «infraestructura» | «proveedor»} de la tabla de destinos del FRS guardado. Solo lee; no lanza."""
+    salida = {}
+    try:
+        clave_de = {fdoc._norm(v): k for k, v in fm.DESTINOS.items()}
+        for sec in doc.get("secciones") or []:
+            if not isinstance(sec, dict) or fdoc._norm(sec.get("titulo")) != fdoc._norm(fdoc.TITULO_SIN_FUNCION):
+                continue
+            for f in sec.get("filas") or []:
+                if isinstance(f, list) and len(f) >= 4:
+                    destino = clave_de.get(fdoc._norm(fdoc._txt(f[3])))
+                    for u in fu_urs.RE_ID_URS.findall(fdoc._txt(f[0]).upper()):
+                        if destino:
+                            salida.setdefault(u, destino)
+    except Exception:      # noqa: BLE001
+        return {}
+    return salida
+
+
+def _solo_destino(frs_doc, frs: dict, urs: dict, destino: str) -> list:
+    """Los URS en alcance que el FRS mando a `destino` y que ningun requisito del FRS traza (con requisito, la funcion existe y se evalua)."""
+    destinos = destinos_del_frs(frs_doc)
+    con_requisito = {u for r in frs.get("requisitos") or [] for u in r["urs"]}
+    return [r["id"] for r in urs.get("requisitos") or [] if destinos.get(r["id"]) == destino and r["id"] not in con_requisito]
 
 
 def _hlra_del_paquete(hlra) -> tuple:
@@ -141,6 +167,9 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
                "codigo": "RA-" + ff.codigo_de(urs["codigo"], project_id)[len("FRS-"):]}
     paquete = {"sistema": sistema, "gamp": gamp, "urs": urs, "frs": frs, "hlra": hlra_paquete, "documentos": documentos,
                "mapa": mapa or {"pasos": []}, "ficha": ficha, "sin_decidir": sin_decidir}
+    al_ira = _solo_destino(frs_doc, frs, urs, "infraestructura") if frs_doc is not None else []
+    if al_ira:          # van al IRA: el codigo los excluye y no se mandan al modelo
+        paquete["urs_al_ira"] = al_ira
     if multi is not None:
         paquete.update({"calificado": True, "procesos": multi["procesos"], "procesos_no_incluidos": multi["no_incluidos"]})
         paquete["mapa"]["rev"] = multi["rev"]

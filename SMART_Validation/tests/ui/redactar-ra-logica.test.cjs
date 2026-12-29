@@ -331,6 +331,30 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.deepStrictEqual(L.avisosDeControlConsiderado(riesgo()), []);
   });
 
+  caso('RA: la mitigación de un riesgo cuyo residual no baja se rotula como pendiente, nunca como control', () => {
+    const PEND = 'Mitigación propuesta, pendiente de implementar y verificar';
+    const con = (RR) => riesgo({ campos: { ...riesgo().campos, control: '', mitigacion: 'm' }, calculado: { RI: 12, RR } });
+    assert.ok(L.detalleDeFila('RA', con(12)).some((x) => x.rotulo === PEND && x.texto === 'm'));
+    assert.ok(L.camposEditablesDe('RA', con(12)).some((x) => x.clave === 'mitigacion' && x.rotulo === PEND));
+    assert.ok(L.detalleDeFila('RA', con(6)).some((x) => x.rotulo === 'Mitigación propuesta'));
+    assert.ok(L.camposEditablesDe('RA', con(6)).some((x) => x.rotulo === 'Mitigación propuesta'));
+  });
+  caso('RA: el criterio de aceptación y los riesgos altos sin control se leen en frases', () => {
+    const t = (codigo, donde) => L.textoHallazgoAutoverificacion({ codigo, donde });
+    for (const c of ['criterio_de_aceptacion_incumplido', 'criterio_de_aceptacion_incumplido_resto', 'riesgo_alto_sin_control_ni_mitigacion', 'riesgo_alto_sin_control_ni_mitigacion_resto']) {
+      const s = t(c, 'RA-003');
+      assert.ok(!s.includes('_') && s.split(' (')[0] !== 'una inconsistencia' && s.split(' (')[0] !== 'una cifra o dato que no coincide con el recuento real', c);
+    }
+    assert.match(t('criterio_de_aceptacion_incumplido', 'RA-003'), /criterio de aceptación.*\(RA-003\)/);
+    const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'riesgo_alto_sin_control_ni_mitigacion', donde: 'RA-002' }] });
+    assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[0], v.salteable), ['volver', 'guardar_igual']);
+  });
+  caso('RA: la cobertura dice cuántos requisitos van al IRA y no se mandaron al agente', () => {
+    const d = L.filasCobertura({ urs_sin_riesgo: [], total_sin_riesgo: 0, urs_al_ira: ['URS-NF-001'], total_urs_al_ira: 1 });
+    assert.match(d.resumen, /1 requisito\(s\) de infraestructura según el FRS/);
+    assert.deepStrictEqual(d.listas.find((x) => /infraestructura/.test(x.titulo)).items, ['URS-NF-001']);
+  });
+
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

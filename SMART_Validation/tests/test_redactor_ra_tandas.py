@@ -34,7 +34,7 @@ def _fila(clase, urs, estado="propuesto", editado=False, texto="texto", marcador
 
 def test_sin_fuentes_ni_brechas_sueltas_las_tandas_son_las_del_frs():
     p = paquete()
-    assert ta.particionar(p) == frs_ta.particionar(p) and ta.verificar_particion is frs_ta.verificar_particion
+    assert ta.particionar(p) == frs_ta.particionar(p)
 
 
 def test_cada_urs_en_una_sola_tanda():
