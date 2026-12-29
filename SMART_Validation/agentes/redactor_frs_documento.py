@@ -10,7 +10,7 @@ import copy
 import re
 
 from . import nombres_documentos
-from . import numeracion_secciones, redactor_afirmaciones as af, redactor_frs_modelo as mod, redactor_frs_urs as fu_urs
+from . import numeracion_secciones, redactor_afirmaciones as af, redactor_frs_modelo as mod, redactor_frs_tandas as tn, redactor_frs_urs as fu_urs
 from .redactor_urs_documento import (AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS, _criticidad_de_celda, _lista_texto, _norm,
                                      _RE_PREFIJO_GRUPO, _txt)
 
@@ -244,7 +244,7 @@ TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
 TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
 TITULO_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
 TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA A CONFIRMAR"
-ACCION_LOGICA = "Confirmar contra el manual completo o con el proveedor antes de la calificación operacional"
+ACCION_LOGICA = "Confirmar en el manual completo o verificar el comportamiento en la prueba OQ"
 SIN_PAGINAS = "No recibió ninguna página del manual"
 SIN_REGISTRO_PAGINAS = "Sin registro de las páginas consultadas"      # filas guardadas antes de registrarlas
 TITULO_ORIGENES = "ORÍGENES POR REQUISITO"
@@ -409,7 +409,6 @@ def _puntos_heredados(items: list, puntos: list, paquete: dict) -> list:
 
 
 def _documentos_citados(items: list, paquete: dict) -> list:
-    from . import redactor_frs_tandas as tn
     refs = {o["ref"] for i in items for o in i["origenes"] if o.get("tipo") == "manual"}
     docs = {(tn.pagina_de(paquete, o["ref"]) or {}).get("documento_id") for i in items for o in i["origenes"] if o.get("tipo") == "pagina"} - {None}
     for i in items:          # los manuales que cita el URS que cada requisito traza (un punto abierto no traza URS)
@@ -457,10 +456,15 @@ def _filas_origenes(ordenados: list, ids: dict, paquete: dict) -> list:
     return [[str(n), ident, tipo, ref] for n, (ident, tipo, ref) in enumerate(pares, 1)]
 
 
-def _fila_logica(d: dict, paginas: dict) -> list:
+def _pagina_consultada(ref: str, paquete: dict) -> str:
+    """La referencia, con la marca si de esa pagina entro solo una parte."""
+    return ref + (" (parcial)" if (tn.pagina_de(paquete, ref) or {}).get("recortada") else "")
+
+
+def _fila_logica(d: dict, paginas: dict, paquete: dict) -> list:
     return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
             _celda_crit(d["criticidad"]),
-            (", ".join(paginas[d["id"]]) or SIN_PAGINAS) if d["id"] in paginas else SIN_REGISTRO_PAGINAS, ACCION_LOGICA]
+            (", ".join(_pagina_consultada(r, paquete) for r in paginas[d["id"]]) or SIN_PAGINAS) if d["id"] in paginas else SIN_REGISTRO_PAGINAS, ACCION_LOGICA]
 
 
 def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=(), paginas_logica=None) -> list:
@@ -558,9 +562,10 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
                            intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))
     if cob["urs_logica_no_documentada"]:
         secs.append(_tabla(TITULO_LOGICA, ["URS", "Tipo", "Criticidad", "Páginas consultadas", "Acción"], [70, 30, 65, 125, 165],
-                           [_fila_logica(d, paginas_logica or {}) for d in cob["urs_logica_no_documentada"]], compact=True,
+                           [_fila_logica(d, paginas_logica or {}, paquete) for d in cob["urs_logica_no_documentada"]], compact=True,
                            intro="Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica no se encontró en las páginas "
-                                 "consultadas para ese requerimiento. Debe confirmarse contra el manual completo o con el proveedor."))
+                                 "consultadas para ese requerimiento. Debe confirmarse en el manual completo o verificarse el comportamiento "
+                                 "en la prueba OQ."))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))

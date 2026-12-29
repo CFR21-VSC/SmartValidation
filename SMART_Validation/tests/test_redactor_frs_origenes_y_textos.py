@@ -60,8 +60,8 @@ def test_la_tabla_dice_lo_verificado_y_lista_las_paginas():
     assert t["columnas"] == ["URS", "Tipo", "Criticidad", "Páginas consultadas", "Acción"] and sum(t["widths"]) == 455
     (f,) = t["filas"]
     assert f[0]["text"] == "URS-002" and f[3] == "MAN:p3, MAN:p6"
-    assert f[4] == "Confirmar contra el manual completo o con el proveedor antes de la calificación operacional"
-    assert "no se encontró en las páginas consultadas" in t["intro"] and "manual completo o con el proveedor" in t["intro"]
+    assert f[4] == "Confirmar en el manual completo o verificar el comportamiento en la prueba OQ"
+    assert "no se encontró en las páginas consultadas" in t["intro"] and "en la prueba OQ" in t["intro"] and "proveedor" not in t["intro"]
     assert "ninguna fuente describe" not in json.dumps(doc, ensure_ascii=False)
 
 

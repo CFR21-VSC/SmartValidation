@@ -396,6 +396,8 @@ class Trabajador:
                 def actualizar(fila_id, campos, origenes=None):
                     return alm.actualizar_campos(db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos,
                                                  self._duenio, origenes=origenes)
+                for fila_id, campos in perfil.anotar_tanda(tanda, paquete, otras):
+                    actualizar(fila_id, campos)
                 sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras, actualizar)
                 # lo que repite una fila de otra tanda le suma sus datos en vez de perderlos (mismo mecanismo: si no se puede escribir, se conserva)
                 propios, unidos = unir_vinculos(perfil.fusionar, res["items"], otras, actualizar)

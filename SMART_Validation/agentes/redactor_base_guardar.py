@@ -225,11 +225,22 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
             if agregados or cambiaron:
                 try:
                     armado = armar(items_v, base)
+                    hallazgos, fixes = verificar(armado["documento"], items_v)
+                    # una correccion puede destapar otro hallazgo que la persona tambien pidio corregir: se aplica en la misma pasada
+                    for _vuelta in range(2):
+                        destapados = {clave(h) for h in hallazgos if clave(h) in pedidas - pedidos and (h["codigo"], h["donde"]) in fixes}
+                        pasos = [p for h in hallazgos if clave(h) in destapados for p in fixes[(h["codigo"], h["donde"])]["aplicar"]
+                                 if p[0] == "item"]
+                        con_items = av.aplicar_items(items_v, pasos, paquete, perfil) if pasos else items_v
+                        if con_items == items_v:
+                            break
+                        items_v, pedidos = con_items, pedidos | destapados
+                        armado = armar(items_v, base)
+                        hallazgos, fixes = verificar(armado["documento"], items_v)
                 except Exception as e:
                     if type(e).__name__ != "ErrorDocumento":
                         raise
                     return _error(422, "documento_invalido")
-                hallazgos, fixes = verificar(armado["documento"], items_v)
                 aplicar = de_documento(a_aplicar(hallazgos, fixes))        # el resto de las correcciones, sobre el documento rearmado
             else:
                 aplicar = de_documento(aplicar)

@@ -598,6 +598,22 @@ const UI = path.join(RAIZ, 'ui');
     assert.deepStrictEqual(d.listas.find((l) => /lógica a confirmar/.test(l.titulo)).items, ['URS-002 · obligatorio · criticidad alta']);
     assert.ok(!/Cálculos/.test(L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 5 }).resumen));
   });
+  caso('FRS: los controles de lógica, acceso y cálculo se explican, dicen qué hace la corrección y siempre dejan guardar igual', () => {
+    const d = { salteable: true, hallazgos: [{ codigo: 'logica_posible_en_otra_regla', donde: 'URS-002.regla-3', correccion: { a: 'vincular a la regla' } },
+      { codigo: 'acceso_a_procedimiento', donde: 'URS-003', correccion: { a: 'quitar el destino' } },
+      { codigo: 'calculo_sin_regla', donde: 'URS-NF-001', correccion: { a: 'sumar a logica a confirmar' } },
+      { codigo: 'logica_posible_en_otra_regla', donde: 'URS-004.regla-1' }] };
+    const v = L.hallazgosDeAutoverificacion(d);
+    assert.match(v.hallazgos[0].texto, /regla del FRS que cita otro URS \(URS-002, regla de la fila 3 de cálculos y reglas\)$/);
+    assert.match(v.hallazgos[1].texto, /control de acceso.*\(URS-003\)$/);
+    assert.match(v.hallazgos[2].texto, /no tiene regla.*\(URS-NF-001\)$/);
+    assert.match(L.textoCorreccion(v.hallazgos[0]), /^Se quita el URS de la lista de lógica a confirmar y se lo vincula a esa regla\.$/);
+    assert.match(L.textoCorreccion(v.hallazgos[1]), /vuelve a necesitar un requisito funcional/);
+    assert.match(L.textoCorreccion(v.hallazgos[2]), /Se agrega el URS a la lista de lógica a confirmar/);
+    for (const h of v.hallazgos) assert.ok(L.salidasDeHallazgo(h, v.salteable).includes('guardar_igual'));
+    assert.deepStrictEqual(L.salidasDeHallazgo(v.hallazgos[3], true), ['volver', 'guardar_igual']);
+    assert.strictEqual(L.rotuloCorreccion(v.hallazgos[0]), 'Aplicar corrección');
+  });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');
 })();

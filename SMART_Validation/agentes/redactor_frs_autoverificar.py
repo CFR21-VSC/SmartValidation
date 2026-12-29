@@ -4,6 +4,7 @@ import re
 
 from .redactor_base_autoverificar import Afirmacion, Declaracion, _h, generico
 from . import redactor_afirmaciones as _af
+from . import redactor_frs_raices as _rz
 from . import redactor_procesos_verificar as _pv
 
 _ORDEN = {"MEDIO": 0, "ALTO": 1, "CRITICO": 2}
@@ -29,7 +30,7 @@ def _crit(c):
 
 
 def urs_guardado(ctx) -> dict:
-    """{id: {"tipo","crit","nf","en_alcance","legible"}} leido del JSON del URS guardado (filas con un id URS en la primera celda)."""
+    """{id: {"tipo","crit","nf","en_alcance","legible","texto"}} leido del JSON del URS guardado (filas con un id URS en la primera celda)."""
     g = generico()
     cache = ctx.setdefault("_urs", None)
     if cache is not None:
@@ -46,7 +47,8 @@ def urs_guardado(ctx) -> dict:
                 tipo = g._texto_celda(f[3]).upper() if len(f) > 3 else ""
                 crit = _crit(f[4]) if len(f) > 4 else ""
                 out[ident] = {"tipo": tipo, "crit": crit, "nf": ident.startswith("URS-NF-"), "en_alcance": not fuera,
-                              "legible": tipo in ("M", "D") and bool(crit)}
+                              "legible": tipo in ("M", "D") and bool(crit),
+                              "texto": g._texto_celda(f[2]) if len(f) > 2 else ""}
     ctx["_urs"] = out
     return out
 
@@ -284,6 +286,114 @@ def completitud(ctx):
     return out
 
 
+# ── 9. logica, acceso y calculos: cada hallazgo se puede guardar igual; la correccion, donde el codigo puede calcularla ──
+
+LOGICA_EN_REGLA, ACCESO_A_PROCEDIMIENTO, CALCULO_SIN_REGLA = "logica_posible_en_otra_regla", "acceso_a_procedimiento", "calculo_sin_regla"
+# pasos ("item", referencia, clave, valor) que cambian las filas del trabajo para armar el documento (ver `corregir_filas`)
+VINCULAR_LOGICA, QUITAR_DESTINO, AGREGAR_LOGICA = "vincular_logica", "quitar_destino", "agregar_logica"
+
+
+def _ofrecer(ctx, codigo, donde, a, ref, clave, valor=""):
+    ctx["fixes"][(codigo, donde)] = {"a": a, "aplicar": [("item", ref, clave, valor)]}
+
+
+def _filas_de_tabla(ctx, titulo):
+    return [f for s, _c in _tablas(ctx, titulo=titulo) for f in s.get("filas") or [] if isinstance(f, list) and f]
+
+
+def _logica_en_otra_regla(ctx, urs) -> list:
+    """Un URS con logica a confirmar que trata de lo mismo que una regla del FRS que cita otro URS. Solo la regla mas afin."""
+    g, out = generico(), []
+    reglas = [f for f in _filas_de_tabla(ctx, T_REGLAS) if len(f) > 4]
+    if not reglas:
+        return out
+    from . import redactor_frs_documento as dfr, redactor_frs_modelo as fm
+    items = dfr._ordenados_por_tanda([i for i in ctx["items"] if i.get("clase") == fm.CLASE_REGLA], fm.CLASE_REGLA)     # el orden de la tabla
+    for u in sorted(_con_logica_pendiente(ctx) & set(urs)):
+        candidatas = [(_rz.afinidad(urs[u].get("texto"), " ".join(g._texto_celda(c) for c in f[:4])), -k)
+                      for k, f in enumerate(reglas, 1) if u not in _RE_URS.findall(g._texto_celda(f[4]).upper())]
+        mejor, k = max(candidatas, default=(0, 0))
+        if not mejor:
+            continue
+        donde = f"{u}.regla-{-k}"
+        out.append((LOGICA_EN_REGLA, donde))
+        it = items[-k - 1] if -k <= len(items) else None
+        if it is not None and fm._union_urs(it["campos"]["urs_origen"], [u]) is not None:
+            _ofrecer(ctx, LOGICA_EN_REGLA, donde, "vincular a la regla", it["id"], VINCULAR_LOGICA, u)
+    return out
+
+
+def _acceso_a_procedimiento(ctx, urs) -> list:
+    from . import redactor_frs_modelo as fm
+    g, out = generico(), []
+    for f in _filas_de_tabla(ctx, T_SIN_FUNCION):
+        u = g._texto_celda(f[0]).upper()
+        if len(f) > 3 and u in urs and g._texto_celda(f[3]) == fm.DESTINOS["procedimiento"] and _rz.trata_de_acceso(urs[u].get("texto")):
+            out.append((ACCESO_A_PROCEDIMIENTO, u))
+            _ofrecer(ctx, ACCESO_A_PROCEDIMIENTO, u, "quitar el destino", u, QUITAR_DESTINO)
+    return out
+
+
+def _calculo_sin_regla(ctx, urs) -> list:
+    """Solo criticos: el texto trata de un calculo o de una decision y no tiene regla, ni logica a confirmar, ni destino (ese lo decide
+    la persona con `critico_sin_funcion`)."""
+    g = generico()
+    con_regla = {u for f in _filas_de_tabla(ctx, T_REGLAS) if len(f) > 4 for u in _RE_URS.findall(g._texto_celda(f[4]).upper())}
+    tratados = con_regla | _con_logica_pendiente(ctx) | _con_destino(ctx)
+    out = []
+    for u in sorted(_en_alcance(ctx) - tratados):
+        if urs[u]["crit"] == "CRITICO" and _rz.trata_de_calculo(urs[u].get("texto")):
+            out.append((CALCULO_SIN_REGLA, u))
+            _ofrecer(ctx, CALCULO_SIN_REGLA, u, "sumar a logica a confirmar", u, AGREGAR_LOGICA)
+    return out
+
+
+def logica_y_destinos(ctx):
+    urs = urs_guardado(ctx)
+    return _logica_en_otra_regla(ctx, urs) + _acceso_a_procedimiento(ctx, urs) + _calculo_sin_regla(ctx, urs)
+
+
+def _fila_de_logica(filas, urs_id, paquete):
+    """La fila de «logica a confirmar» de un URS, con las paginas de su tanda solo si esa tanda respondio. None si el URS no existe."""
+    from . import redactor_frs_modelo as fm, redactor_frs_tandas as tn
+    r = next((r for r in paquete["urs"]["requisitos"] if r["id"] == urs_id), None)
+    tanda = next((t for t in tn.particionar(paquete, max_urs=tn.TANDA_MAX_URS) if urs_id in t["items"]), None)
+    if r is None or tanda is None:
+        return None
+    campos = {"urs_origen": [urs_id]}
+    if any(f.get("tanda") == tanda["id"] for f in filas):
+        campos["paginas"] = tn.contexto_de_tanda(tanda, paquete, por_citas=True)["paginas"]
+    return {"id": f"agregada-{urs_id}", "tanda": tanda["id"], "orden": 0, "clase": fm.CLASE_LOGICA, "grupo": tanda["grupo"],
+            "texto": fm._plano(r["texto"]), "origenes": [], "campos": campos, "estado": "aceptado", "confirmado": {}}
+
+
+def corregir_filas(filas, ref, clave, valor, paquete):
+    """Las filas con la correccion aplicada, o None si el paso no es de estos o no se puede aplicar. No muta las entradas. Cada paso se
+    vuelve a validar aca con las filas y el paquete del propio trabajo."""
+    from . import redactor_frs_modelo as fm
+
+    def de(f, clase, urs_id):
+        return f.get("clase") == clase and urs_id in ((f.get("campos") or {}).get("urs_origen") or [])
+
+    if clave == VINCULAR_LOGICA:
+        regla = next((f for f in filas if f.get("id") == ref and f.get("clase") == fm.CLASE_REGLA), None)
+        if regla is None or not any(de(f, fm.CLASE_LOGICA, valor) for f in filas):
+            return None
+        union = fm._union_urs(regla["campos"]["urs_origen"], [valor])
+        if union is None:
+            return None
+        nueva = {**regla, "campos": {**regla["campos"], "urs_origen": union}}
+        return [nueva if f is regla else f for f in filas if not de(f, fm.CLASE_LOGICA, valor)]
+    if clave == QUITAR_DESTINO:
+        return [f for f in filas if not de(f, fm.CLASE_SIN_FUNCION, ref)]
+    if clave == AGREGAR_LOGICA:
+        if any(de(f, fm.CLASE_LOGICA, ref) or de(f, fm.CLASE_REGLA, ref) for f in filas):
+            return None
+        nueva = _fila_de_logica(filas, ref, paquete)
+        return None if nueva is None else list(filas) + [nueva]
+    return None
+
+
 # ── 5. afirmaciones ──────────────────────────────────────────────────────────
 
 def _n_frs(ctx):
@@ -316,6 +426,6 @@ AFIRMACIONES = (
 DECLARACION = Declaracion(
     prefijos=(("FRS", None), ("FRS-IF", None)),
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
-    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.frs), completitud=(completitud,),
+    afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.frs), completitud=(completitud, logica_y_destinos), filas=corregir_filas,
     menciones=((r"^Sección (\d+)$", T_IF),), cita=CITA,
     ignorables=(r"^\d+$", r"tiene al menos 1 FRS", r"^interfaces\.\d{1,3}$"))     # el ultimo: la referencia de la ficha en el anexo de origenes

@@ -165,6 +165,11 @@ def _sin_vinculos(vinculos, previas=()):
     return [v["item"] for v in vinculos or []], [], 0
 
 
+def _sin_anotacion(tanda, paquete, previas=()):
+    """Ninguna fila de otra tanda cambia por haberse redactado esta."""
+    return []
+
+
 def _sin_fusion(items, previas=()):
     """Nada se fusiona con las filas de otras tandas: (items, [], 0)."""
     return list(items), [], 0
@@ -207,6 +212,7 @@ class Perfil:
     repetidos: Callable = _ninguno         # (items, previos, existentes, previas=filas de las otras tandas) -> (items, {motivo: n})
     vincular: Callable = _sin_vinculos     # (vinculos, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
     fusionar: Callable = _sin_fusion       # (items, filas de otras tandas) -> (items a conservar, [(id de fila, campos nuevos)], fusionados)
+    anotar_tanda: Callable = _sin_anotacion   # (tanda redactada, paquete, filas de otras tandas) -> [(id de fila, campos nuevos)]
     repesca: Callable = _sin_repesca       # (filas del trabajo, paquete, tandas del plan) -> tandas nuevas para lo que quedo sin cubrir ([] = nada)
     rondas_repesca: int = 1               # cuantas veces como maximo se vuelve a pedir lo que quedo sin cubrir en un trabajo
     repesca_informada: Callable | None = None   # (filas, paquete, plan, progreso, ronda) -> tandas; reemplaza a `repesca`

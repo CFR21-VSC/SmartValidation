@@ -59,6 +59,7 @@ class Declaracion:
     ignorables: tuple = ()          # regex de textos fijos con digitos que NO son afirmaciones (solo para la prueba de «frases sin declarar»)
     cita: object = None             # redactor_afirmaciones.Cita: como se leen y se agregan las fuentes de un item (la correccion de cita_incompleta)
     items: Callable | None = None   # (fila, clave, valor, paquete) -> bool: valida un paso ("item", fila_id, clave, valor); None = ningun paso item vale
+    filas: Callable | None = None   # (filas, ref, clave, valor, paquete) -> filas|None: pasos "item" que cambian la lista (quitar, sumar, vincular)
     ids_propios: Callable | None = None     # doc -> ids que el documento define y `ids_definidos` del motor no ve (filas-objeto, como las del FMEA del RA)
 
 
@@ -217,18 +218,26 @@ def aplicar_items(filas: list, pasos: list, paquete: dict, perfil) -> list:
     """Copia de las filas con los pasos ("item", fila_id, clave, valor) aplicados: S, P, D, Pres y Dres van a `confirmado`; control y mitigacion, a
     `confirmado["campos"]` (lo vigente: una edicion previa de la persona no tapa la correccion); urs, a `campos`. Las filas que se pasan no se tocan y lo guardado en el trabajo no cambia: vale solo para armar y verificar.
     Cada paso lo valida el perfil (`autoverificacion.items`, con el paquete del propio proyecto): sin validador, o si no valida, se omite
-    (el hallazgo sigue). Nunca lanza."""
+    (el hallazgo sigue). Un paso que cambia la lista (quitar, sumar o vincular filas) lo resuelve `autoverificacion.filas`. Nunca lanza."""
     nuevas = [dict(f) for f in filas or [] if isinstance(f, dict)]
     decl = getattr(perfil, "autoverificacion", None)
-    valida = getattr(decl, "items", None)
-    if valida is None:
+    valida, de_lista = getattr(decl, "items", None), getattr(decl, "filas", None)
+    if valida is None and de_lista is None:
         return nuevas
     por_id = {f.get("id"): f for f in nuevas}
     for p in pasos or []:
         try:
-            if not (isinstance(p, tuple) and len(p) == 4 and p[0] == "item" and isinstance(p[2], str) and p[2] in CLAVES_ITEM):
+            if not (isinstance(p, tuple) and len(p) == 4 and p[0] == "item" and isinstance(p[2], str)):
                 continue
             _i, fid, clave, valor = p
+            if de_lista is not None:
+                cambiadas = de_lista(nuevas, fid, clave, valor, paquete)
+                if cambiadas is not None:
+                    nuevas = list(cambiadas)
+                    por_id = {f.get("id"): f for f in nuevas}
+                    continue
+            if valida is None or clave not in CLAVES_ITEM:
+                continue
             fila = por_id.get(fid)
             if fila is None or valida(fila, clave, valor, paquete) is not True:
                 continue

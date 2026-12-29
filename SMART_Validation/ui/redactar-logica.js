@@ -77,6 +77,9 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
   critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
   critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión no se encontró en las páginas consultadas',
+  logica_posible_en_otra_regla: 'un URS con lógica a confirmar que parece estar descrita en una regla del FRS que cita otro URS',
+  acceso_a_procedimiento: 'un URS sobre control de acceso que se cierra con un procedimiento, sin una función del sistema',
+  calculo_sin_regla: 'un URS de criticidad crítica que trata de un cálculo o de una decisión y no tiene regla ni figura en lógica a confirmar',
   urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
   fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
@@ -132,6 +135,8 @@ export function textoHallazgoAutoverificacion(h) {
   if (/^verif_/.test(h.codigo)) return t;       // el «dónde» de estos hallazgos es el id interno de un ítem: no le dice nada a la persona
   const sinId = typeof h.donde === 'string' ? /^([a-z]+(?:_[a-z]+)*)-(\d{1,4})$/.exec(h.donde) : null;      // un ítem que todavía no tiene id: «clase-orden»
   if (sinId && Object.hasOwn(CLASES, sinId[1])) return t + ' (' + CLASES[sinId[1]].toLowerCase() + ', ítem ' + sinId[2] + ')';
+  const enRegla = typeof h.donde === 'string' ? /^(URS(?:-NF)?-\d{3,4})\.regla-(\d{1,4})$/.exec(h.donde) : null;
+  if (enRegla) return t + ' (' + enRegla[1] + ', regla de la fila ' + enRegla[2] + ' de cálculos y reglas)';
   if (typeof h.donde === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.\-]{0,40}$/.test(h.donde) && h.donde !== '0') t += ' (' + (/^\d+(?:\.\d+)?$/.test(h.donde) ? 'sección ' : '') + h.donde + ')';
   return t;
 }
@@ -174,8 +179,15 @@ export const AVISO_CONCLUSION_DESACTUALIZADA = 'Cambiaron los ítems que entran 
 export function rotuloCorreccion(h) {
   return vuelveALaCalculada(h) ? 'Volver a la conclusión calculada' : 'Aplicar corrección';
 }
+// Lo que hace la corrección de los controles que cambian qué figura en el documento (el valor que manda el servidor no lleva tildes).
+const TEXTO_DE_CORRECCION = Object.freeze({
+  logica_posible_en_otra_regla: 'Se quita el URS de la lista de lógica a confirmar y se lo vincula a esa regla.',
+  acceso_a_procedimiento: 'Se quita el destino: el URS vuelve a necesitar un requisito funcional.',
+  calculo_sin_regla: 'Se agrega el URS a la lista de lógica a confirmar.'
+});
 export function textoCorreccion(h) {
   if (!h || !h.correccion) return '';
+  if (Object.hasOwn(TEXTO_DE_CORRECCION, h.codigo)) return TEXTO_DE_CORRECCION[h.codigo];
   return vuelveALaCalculada(h) ? 'Se reemplaza por la conclusión que arma el sistema con los ítems que quedan.' : 'Corrección propuesta: ' + h.correccion + '.';
 }
 // ¿Cada hallazgo tiene al menos una salida? «Guardar igual» (si es salteable) y «Volver a revisar» siempre; la corrección es extra.

@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.36"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.37"
 CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
 CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
@@ -804,9 +804,42 @@ def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descart
             descartados[motivo] = descartados.get(motivo, 0) + 1
             continue
         vistos.add(e["urs"])
+        consultadas = _paginas_consultadas(tanda, e["urs"], paquete, paginas)
         out.append({"tanda": tanda["id"], "clase": CLASE_LOGICA, "grupo": tanda["grupo"], "texto": _plano(por_id[e["urs"]]["texto"]),
-                    "origenes": [], "campos": {"urs_origen": [e["urs"]], "paginas": list(paginas)}})
+                    "origenes": [], "campos": {"urs_origen": [e["urs"]], "paginas": consultadas}})
     return out
+
+
+def _es_repesca(tanda: dict) -> bool:
+    return str(tanda.get("id") or "").startswith("R")
+
+
+def _paginas_consultadas(tanda: dict, urs_id: str, paquete: dict, paginas: list) -> list:
+    """Las paginas de la tanda; en una repesca, ademas y antes las de la tanda original del URS, que tambien se consultaron."""
+    antes = []
+    if _es_repesca(tanda):
+        original = next((t for t in tf.particionar(paquete, max_urs=tf.TANDA_MAX_URS) if urs_id in t["items"]), None)
+        if original is not None:
+            antes = tf.contexto_de_tanda(original, paquete, por_citas=True)["paginas"]
+    return list(dict.fromkeys([*antes, *paginas]))
+
+
+def anotar_paginas(tanda: dict, paquete: dict, previas) -> list:
+    """[(id de fila, campos)]: un URS que vuelve en una repesca suma sus paginas a la fila de logica que ya tenia, diga lo que diga el
+    modelo esta vez. No muta las entradas."""
+    if not _es_repesca(tanda):
+        return []
+    paginas, cambios = tf.contexto_de_tanda(tanda, paquete, por_citas=True)["paginas"], []
+    for f in previas or []:
+        c = f.get("campos") or {}
+        if f.get("clase") != CLASE_LOGICA or f.get("estado") == "descartado" or "paginas" not in c:
+            continue
+        if not set(c.get("urs_origen") or []) & set(tanda.get("items") or []):
+            continue
+        union = list(dict.fromkeys([*c["paginas"], *paginas]))
+        if union != c["paginas"]:
+            cambios.append((f["id"], {**c, "paginas": union}))
+    return cambios
 
 
 def _misma_regla(a: dict, b: dict) -> bool:
