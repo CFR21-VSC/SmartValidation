@@ -57,22 +57,30 @@ def _doc(s, pid, codigo, paginas=3):
 
 
 def _con_espera(f):
-    """El servidor atiende dos cuerpos a la vez y limita por minuto: un 429 «ocupado» o «limite» se reintenta (no cuenta como respuesta)."""
-    for _ in range(60):
+    """El servidor atiende dos cuerpos a la vez: un 429 «ocupado» se reintenta (no cuenta como respuesta). Un 429 «limite» falla en el
+    acto: contra PostgreSQL el servidor ignora los *_POR_MIN de ENV y rige el limite real (6 por usuario y minuto), asi que cada caso
+    tiene que entrar en esa ventana; reintentarlo dejaba la prueba esperando varios minutos."""
+    for _ in range(100):
         r = f()
-        if r.status_code == 429 and r.json().get("reason") in ("ocupado", "limite"):
-            time.sleep(0.3 if r.json()["reason"] == "ocupado" else 4.0)    # «limite»: ventana de un minuto del servidor
+        if r.status_code == 429 and r.json().get("reason") == "ocupado":
+            time.sleep(0.3)
             continue
+        assert not (r.status_code == 429 and r.json().get("reason") == "limite"), "el caso no entra en el limite por minuto del servidor"
         return r
     return r
 
 
-def _iniciar(s, pid, doc):
+def _estimar(s, pid, doc):
+    """El cuerpo para iniciar, con el maximo que mostro el servidor ya confirmado."""
     c = cuerpo_lev()
     e = _con_espera(lambda: requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar/estimar", json=c, timeout=120))
-    if e.status_code != 200:
-        return e.status_code, e.json()
+    assert e.status_code == 200, e.text
     c["confirmo_maximo_usd"] = e.json()["maximo_usd"]
+    return c
+
+
+def _iniciar(s, pid, doc, cuerpo=None):
+    c = _estimar(s, pid, doc) if cuerpo is None else cuerpo
     r = _con_espera(lambda: requests.post(f"{s.base}/api/projects/{pid}/lector/documentos/{doc}/levantar", json=c, timeout=120))
     return r.status_code, r.json()
 
@@ -96,16 +104,26 @@ def srv_lev(url_base):
     shutil.rmtree(d, ignore_errors=True)
 
 
+@pytest.fixture
+def srv_solo(url_base):
+    """Un servidor por caso: la ventana del limite por minuto arranca vacia."""
+    s, d = _servidor(url_base)
+    yield s
+    s.stop()
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def test_arranque_crea_las_tablas_del_levantamiento(srv_lev, pg):
     for t in ("lector_levantamientos", "lector_levantamiento_textos", "lector_levantamiento_decisiones"):
         assert pg.uno("SELECT to_regclass(?) AS t", (t,))["t"] == t
 
 
 @pytest.mark.parametrize("modo", ["libre", "puerta", "libre", "puerta"])
-def test_inicios_simultaneos_del_mismo_manual_solo_uno_arranca(srv_lev, url_base, pg, modo):
+def test_inicios_simultaneos_del_mismo_manual_solo_uno_arranca(srv_solo, url_base, pg, modo):
     pid = sembrar(pg)
-    doc = _doc(srv_lev, pid, "MAN-0001")
-    res = disparar(srv_lev, url_base, pid, [lambda: _iniciar(srv_lev, pid, doc) for _ in range(4)], modo)
+    doc = _doc(srv_solo, pid, "MAN-0001")
+    cuerpo = _estimar(srv_solo, pid, doc)       # una sola estimacion: lo simultaneo son los cuatro inicios
+    res = disparar(srv_solo, url_base, pid, [lambda: _iniciar(srv_solo, pid, doc, cuerpo) for _ in range(4)], modo)
     estados = sorted(e for e, _ in res)
     assert estados.count(202) == 1, res
     for e, j in res:
