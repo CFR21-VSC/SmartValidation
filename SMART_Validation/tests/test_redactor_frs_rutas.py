@@ -160,7 +160,7 @@ def test_recorrido_completo_frs(srv):
     fila = sql(srv, "SELECT json_data, status FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]
     assert fila["status"] == "draft"
     contenido = json.loads(fila["json_data"])
-    assert len(contenido["secciones"]) == 10
+    assert len(contenido["secciones"]) == 11
     assert contenido["document"]["extras"]["Total de FRS"] == "6 requerimientos funcionales (5 funcionales + 1 de interfaz)"
     from agentes import redactor_frs_documento as dfr
     assert [x["id"] for x in dfr.frs_de_documento(contenido)["requisitos"]] == ["FRS-001", "FRS-002", "FRS-003", "FRS-004", "FRS-005", "FRS-IF-001"]
@@ -190,7 +190,7 @@ def test_recorrido_con_calculo_y_logica_no_documentada(srv_logica):
     doc = json.loads(sql(s, "SELECT json_data FROM documents WHERE project_id = ? AND doc_type = 'FRS'", (pid,))[0]["json_data"])
     tablas = {x.get("titulo"): x for x in doc["secciones"]}
     assert tablas["CÁLCULOS Y REGLAS DEL SISTEMA"]["filas"][0][1] == "el prefijo del sector y el correlativo"
-    assert tablas["REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"]["filas"][0][0]["text"] == "URS-002"
+    assert tablas["REQUERIMIENTOS CON LÓGICA A CONFIRMAR"]["filas"][0][0]["text"] == "URS-002"
     assert not [a for a in auditoria(s, pid) if "prefijo del sector" in json.dumps(a, default=str, ensure_ascii=False)]
 
 

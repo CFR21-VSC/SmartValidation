@@ -17,7 +17,7 @@ CAMPOS_TEXTO = frozenset(("protocolo", "rotulo", "notificacion", "entradas", "re
 # `cita` es texto copiado de la fuente (cita_no_literal lo verifica contra ella) y `hecho` es el dato en disputa en pocas palabras: ninguno de los
 # dos llega a un item ni al documento, solo sirven para aceptar o descartar la contradiccion (el hecho debe figurar en todas las citas literales);
 # lo que si se publica de la contradiccion, su `texto`, ya pasa por el control de terminos como el de cualquier item.
-CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho", "urs", "destino"))
+CAMPOS_NO_TEXTO = frozenset(("urs_origen", "cita", "hecho", "urs", "destino", "paginas"))      # `paginas`: referencias que pone el codigo
 CLAVES_DE_ESTRUCTURA = frozenset(("requisitos", "sin_funcion", "logica_no_documentada", "puntos_abiertos", "contradicciones", "clase", "texto", "origenes", "tipo", "ref"))
 T_FUNC, T_IF, T_DES, T_ERR, T_CRIT = ("REQUERIMIENTOS FUNCIONALES", "REQUERIMIENTOS DE INTERFAZ", "REQUERIMIENTOS DE PERFORMANCE",
                                       "MANEJO DE ERRORES Y EXCEPCIONES", "CRITERIOS DE ACEPTACIÓN DEL FRS")
@@ -164,7 +164,7 @@ def _con_destino(ctx) -> set:
 
 
 T_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
-T_LOGICA = "REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"
+T_LOGICA = "REQUERIMIENTOS CON LÓGICA A CONFIRMAR"
 
 
 def _con_logica_pendiente(ctx) -> set:
@@ -318,4 +318,4 @@ DECLARACION = Declaracion(
     refs={"URS": "URS", "URS-NF": "URS", "FRS": None, "FRS-IF": None},
     afirmaciones=AFIRMACIONES, calculos=(calculos, terminos, _af.hallazgos_de_puntos, puntos_sin_tema, _pv.frs), completitud=(completitud,),
     menciones=((r"^Sección (\d+)$", T_IF),), cita=CITA,
-    ignorables=(r"^\d+$", r"tiene al menos 1 FRS",))
+    ignorables=(r"^\d+$", r"tiene al menos 1 FRS", r"^interfaces\.\d{1,3}$"))     # el ultimo: la referencia de la ficha en el anexo de origenes

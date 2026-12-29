@@ -173,15 +173,15 @@ TITULOS_10 = ["PROPÓSITO", "ALCANCE", "RESPONSABILIDADES", "DEFINICIONES", "REF
 
 def test_las_secciones_en_orden_y_tipos():
     doc = doc_escenario()
-    assert [s["titulo"] for s in doc["secciones"]] == TITULOS_10
+    assert [s["titulo"] for s in doc["secciones"]] == TITULOS_10 + [dfr.TITULO_ORIGENES]
     assert [s["tipo"] for s in doc["secciones"]] == ["texto", "lista-incluido-excluido", "tabla", "tabla", "tabla-info", "tabla", "tabla", "tabla",
-                                                   "tabla", "tabla"]
+                                                   "tabla", "tabla", "tabla"]
     assert doc["type"] == "FRS" and doc["document"]["status"] == "Borrador" and doc["schemaVersion"] == "1.0"
     con_error = armar(items_escenario() + [{**item_de("error", "rechazo del registro y aviso al analista"), "id": "e1",
                                             "campos": {"urs_origen": ["URS-001"], "protocolo": "", "rotulo": "Código duplicado",
                                                        "notificacion": "Al analista, en pantalla"}}])["documento"]
     t = [s["titulo"] for s in con_error["secciones"]]
-    assert len(t) == 11 and t.index("MANEJO DE ERRORES Y EXCEPCIONES") == t.index("CRITERIOS DE ACEPTACIÓN DEL FRS") - 1
+    assert len(t) == 12 and t.index("MANEJO DE ERRORES Y EXCEPCIONES") == t.index("CRITERIOS DE ACEPTACIÓN DEL FRS") - 1
     assert seccion(con_error, "MANEJO DE ERRORES Y EXCEPCIONES")["filas"] == [["Código duplicado", "rechazo del registro y aviso al analista",
                                                                               "Al analista, en pantalla"]]
 

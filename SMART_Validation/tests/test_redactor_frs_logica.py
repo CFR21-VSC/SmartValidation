@@ -207,7 +207,7 @@ def test_logica_no_documentada_invalida(entrada, motivo):
 def test_logica_no_documentada_valida_con_regla_y_duplicada():
     v = ver(logica=[{"urs": "URS-002"}, {"urs": "URS-002"}])
     (it,) = v["items"]
-    assert it["clase"] == "logica_no_documentada" and it["campos"] == {"urs_origen": ["URS-002"]} and it["origenes"] == []
+    assert it["clase"] == "logica_no_documentada" and it["campos"] == {"urs_origen": ["URS-002"], "paginas": ["MAN:p3", "MAN:p6"]} and it["origenes"] == []
     assert it["texto"].startswith("dar de baja una muestra") and v["descartados"] == {"duplicado": 1}
     v = ver([regla()], logica=[{"urs": "URS-001"}])
     assert [i["clase"] for i in v["items"]] == ["regla"] and v["descartados"] == {"logica_con_regla": 1}
@@ -246,7 +246,7 @@ def test_la_revision_edita_los_campos_de_la_regla_y_no_la_logica():
     logica = filas(ver(logica=[{"urs": "URS-002"}])["items"])[0]
     assert mod.verificar_texto_editado("otro texto suficientemente largo", logica, T01, PAQUETE) == "forma"
     assert mod.verificar_campos_editados({"rotulo": "Otro nombre"}, logica, T01, PAQUETE) == "campos_de_clase"
-    assert pf.campos_de_item(logica) == {"urs_origen": ["URS-002"]}
+    assert pf.campos_de_item(logica) == {"urs_origen": ["URS-002"], "paginas": ["MAN:p3", "MAN:p6"]}
     with pytest.raises(pf.ErrorPerfil):
         pf.campos_de_item({"clase": "logica_no_documentada", "campos": {"urs_origen": []}})
 
@@ -268,9 +268,9 @@ def test_el_documento_trae_las_dos_tablas():
                            "se toma el prefijo del sector y se le agrega un correlativo de 7 digitos", "código único de la muestra",
                            "URS-001", "MAN pág. 3"]]
     lg = seccion(doc, dfr.TITULO_LOGICA)
-    assert lg["columnas"] == ["URS", "Tipo", "Criticidad", "Acción"] and sum(lg["widths"]) == 455
-    assert [[f[0]["text"], f[1]["text"], f[2]["text"], f[3]] for f in lg["filas"]] == [
-        ["URS-002", "M", "ALTO", "Solicitar al proveedor o definir antes de la calificación operacional"]]
+    assert lg["columnas"] == ["URS", "Tipo", "Criticidad", "Páginas consultadas", "Acción"] and sum(lg["widths"]) == 455
+    assert [[f[0]["text"], f[1]["text"], f[2]["text"], f[3], f[4]] for f in lg["filas"]] == [
+        ["URS-002", "M", "ALTO", "MAN:p3, MAN:p6", dfr.ACCION_LOGICA]]
     refs = seccion(doc, "REFERENCIAS")["filas"]
     assert "MAN-X-001 v1" in [f[0] for f in refs]
 

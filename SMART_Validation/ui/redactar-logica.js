@@ -76,7 +76,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   urs_obligatorio_sin_frs: 'un URS obligatorio o crítico que quedó sin requisito',
   destino_y_frs_a_la_vez: 'un URS que figura con un destino fuera del FRS y además tiene un requisito',
   critico_sin_funcion: 'un URS de criticidad crítica que se cierra sin una función del sistema',
-  critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión ninguna fuente describe',
+  critico_con_logica_no_documentada: 'un URS de criticidad crítica cuya lógica de cálculo o de decisión no se encontró en las páginas consultadas',
   urs_obligatorio_sin_frs_resto: 'hay más URS obligatorios o críticos sin requisito que los que se listan (el documento los nombra a todos como pendientes)',
   fila_ausente: 'un elemento aceptado que no figura en el documento', conteo_distinto: 'una cantidad de elementos que no coincide con lo aceptado',
   iro_indice: 'un índice de riesgo mal calculado', iro_nivel: 'un nivel de riesgo mal calculado', iro_factores: 'factores de riesgo distintos de los confirmados',
@@ -384,7 +384,7 @@ export const unidadDe = (tipo, n) => descriptorDe(tipo).unidad[n === 1 ? 0 : 1];
 
 export const CLASES = {
   funcional: 'Funcional', no_funcional: 'No funcional', interfaz: 'Interfaz', desempeno: 'Desempeño', error: 'Manejo de errores', funcion: 'Función crítica', proceso: 'Proceso', brecha: 'Brecha', riesgo: 'Riesgo', exclusion: 'Requisito sin riesgo',
-  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', sin_funcion: 'Requerimiento sin función del sistema', regla: 'Cálculo o regla', logica_no_documentada: 'Lógica no documentada en las fuentes', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
+  proposito: 'Propósito', responsable: 'Responsabilidad', cronograma: 'Etapa del cronograma', alcance_incluido: 'Alcance incluido', alcance_excluido: 'Alcance excluido', estrategia: 'Estrategia', conclusion: 'Conclusión', punto_abierto: 'Punto abierto', sin_funcion: 'Requerimiento sin función del sistema', regla: 'Cálculo o regla', logica_no_documentada: 'Lógica a confirmar', contradiccion_no_declarada: 'Contradicción no declarada en el URS'
 };
 export const rotuloClase = (c) => (typeof c === 'string' && Object.hasOwn(CLASES, c) ? CLASES[c] : 'Elementos');
 
@@ -981,7 +981,7 @@ export function filasCobertura(c) {
     const totalSinFuente = Number.isInteger(c.total_requisitos_sin_fuente) ? c.total_requisitos_sin_fuente : sinFuente.length;
     const conLogica = (Array.isArray(c.urs_logica_no_documentada) ? c.urs_logica_no_documentada : []).filter((u) => u && typeof u.id === 'string' && /^URS(?:-NF)?-\d{3,4}$/.test(u.id));
     const totalLogica = Number.isInteger(c.total_logica_no_documentada) && c.total_logica_no_documentada >= conLogica.length ? c.total_logica_no_documentada : conLogica.length;
-    const logica = Number.isInteger(c.total_reglas) ? ' Cálculos y reglas: ' + c.total_reglas + '. URS con lógica no documentada: ' + totalLogica + '.' : '';
+    const logica = Number.isInteger(c.total_reglas) ? ' Cálculos y reglas: ' + c.total_reglas + '. URS con lógica a confirmar: ' + totalLogica + '.' : '';
     return { resumen: 'Cobertura: ' + totalSin + ' de ' + total + ' requisito(s) del URS sin FRS' + (Number.isInteger(c.urs_obligatorios_sin_frs) ? ' (' + c.urs_obligatorios_sin_frs + ' obligatorio(s))' : '') + '.'
         + (totalDestino ? ' ' + totalDestino + ' con destino fuera del FRS.' : '') + logica,
       listas: [{ titulo: 'URS sin FRS (' + funcionales.length + ')', items: funcionales.map(etiqueta) },
@@ -989,7 +989,7 @@ export function filasCobertura(c) {
         { titulo: 'Interfaces de la ficha sin requisito (' + ifs.length + ')', items: ifs }]
         .concat(totalDestino ? [{ titulo: 'URS con destino fuera del FRS (' + totalDestino + ')',
           items: conDestino.map((u) => etiqueta(u) + ' · ' + rotuloOpcion('destino', u.destino)) }] : [])
-        .concat(totalLogica ? [{ titulo: 'URS con lógica no documentada (' + totalLogica + ')', items: conLogica.map(etiqueta) }] : [])
+        .concat(totalLogica ? [{ titulo: 'URS con lógica a confirmar (' + totalLogica + ')', items: conLogica.map(etiqueta) }] : [])
         .concat(totalSinFuente ? [{ titulo: 'Requisitos sin detalle de una fuente (repiten el URS) (' + totalSinFuente + ')', items: sinFuente }] : [])
         .concat(enPunto.length ? [{ titulo: 'Tratados como punto abierto (' + enPunto.length + ')', items: enPunto.map(etiqueta) }] : []),
       notas: (totalSin > sin.length ? ['Se muestran los primeros ' + sin.length + ' de ' + totalSin + ' requisitos sin FRS; el documento los lista todos.'] : [])
@@ -1015,7 +1015,7 @@ const MOTIVOS = {
   item_citado_sin_lugar: 'aviso, no es un requisito: ítem del manual citado por un URS que no entró en la tanda por el tope de tamaño',
   pagina_citada_sin_lugar: 'aviso, no es un requisito: página del manual citada por un URS que no entró en la tanda por el tope de tamaño',
   pagina_recortada: 'aviso, no es un requisito: página del manual citada que entró recortada por el tope de tamaño',
-  regla_sin_fuente: 'un cálculo o regla sin una página o un ítem que lo describa', logica_con_regla: 'una «lógica no documentada» de un URS que ya tiene su cálculo o regla',
+  regla_sin_fuente: 'un cálculo o regla sin una página o un ítem que lo describa', logica_con_regla: 'una «lógica a confirmar» de un URS que ya tiene su cálculo o regla',
   desempeno_sin_cifra: 'desempeño sin cifra', destino_con_funcion: 'un destino fuera del FRS para un URS que ya tiene un requisito funcional', duplicado_consolidacion: 'el mismo riesgo repetido en otra fila (se unieron)', infraestructura_al_ira: 'un riesgo solo de infraestructura: va al IRA', riesgo_sobre_alcance: 'un riesgo sobre un requisito que solo delimita el alcance o el entorno: el requisito queda excluido', exclusion_reemplazada: 'una exclusión señalada, reemplazada por un riesgo', peligro_sin_cita: 'un peligro que no citaba de dónde sale', exclusion_indebida: 'una exclusión que no se sostiene: el requisito necesita un riesgo', control_sin_fuente: 'un control que su fuente no dice', control_sin_accion: 'un control que solo enumera roles o permisos, sin decir qué hace el sistema'
 };
 // [{motivo, texto, n}] de los descartes automáticos del trabajo ({motivo: n}); motivo desconocido -> «otro motivo».

@@ -16,7 +16,7 @@ from . import lector_descripcion as ld, redactor_base_modelo as bm, redactor_frs
 from . import redactor_afirmaciones as af, redactor_urs_documento as udo, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_frs", "FRS"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.35"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-FRS-INS-0.13", "R-FRS-VER-0.36"
 CLASE_REGLA = "regla"          # un calculo o una regla de decision del sistema, con nombre, entradas y resultado
 CLASES = ("funcional", "interfaz", "desempeno", "error", CLASE_REGLA)
 TIPOS_ORIGEN = ("manual", "mapa", "ficha", "pagina")
@@ -745,6 +745,21 @@ def _motivo(r, tanda: dict, paquete: dict, ctx: dict):
     return None
 
 
+def _union_urs(actuales: list, nuevos: list):
+    """Los dos grupos de URS en orden y sin repetir, o None si no entran en URS_MAX."""
+    union = list(dict.fromkeys([*actuales, *nuevos]))
+    return union if len(union) <= URS_MAX else None
+
+
+def _absorbe(regla: dict, urs_ids: list) -> bool:
+    """Suma a `regla` los URS de su repetida. False (y no la toca) si no entran todos: entonces quedan las dos."""
+    union = _union_urs(regla["campos"]["urs_origen"], urs_ids)
+    if union is None:
+        return False
+    regla["campos"]["urs_origen"] = union
+    return True
+
+
 def _fusionar_urs(item: dict, urs_ids: list) -> None:
     """Suma al item que se queda los URS de origen de su duplicado (hasta URS_MAX), en orden y sin repetir."""
     actuales = item["campos"]["urs_origen"]
@@ -774,9 +789,9 @@ def _destinos(entradas: list, items: list, vinculos: list, tanda: dict, paquete:
     return out
 
 
-def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descartados: dict) -> list:
+def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descartados: dict, paginas: list) -> list:
     """Los items de `logica_no_documentada` que valen: un URS de la tanda, una sola vez y sin una regla valida que lo cite en esta misma
-    respuesta. El texto del item es el del URS guardado: del modelo solo entra el id."""
+    respuesta. El texto del item es el del URS guardado: del modelo solo entra el id. `paginas` son las que llevo el mensaje de la tanda."""
     con_regla = {u for i in items if i["clase"] == CLASE_REGLA for u in i["campos"]["urs_origen"]}
     por_id, vistos, out = fu_urs.por_id(paquete["urs"]), set(), []
     for e in entradas:
@@ -790,7 +805,7 @@ def _sin_logica(entradas: list, items: list, tanda: dict, paquete: dict, descart
             continue
         vistos.add(e["urs"])
         out.append({"tanda": tanda["id"], "clase": CLASE_LOGICA, "grupo": tanda["grupo"], "texto": _plano(por_id[e["urs"]]["texto"]),
-                    "origenes": [], "campos": {"urs_origen": [e["urs"]]}})
+                    "origenes": [], "campos": {"urs_origen": [e["urs"]], "paginas": list(paginas)}})
     return out
 
 
@@ -822,12 +837,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             continue
         if motivo is None and r["clase"] == CLASE_REGLA:
             nueva = _item_de(r, tanda)
-            igual = next((i for i in items if i["clase"] == CLASE_REGLA and _misma_regla(i, nueva)), None)
-            if igual is None:
-                items.append(nueva)
-            else:
-                _fusionar_urs(igual, r["urs_origen"])
+            if any(i["clase"] == CLASE_REGLA and _misma_regla(i, nueva) and _absorbe(i, r["urs_origen"]) for i in items):
                 descartados["duplicado"] = descartados.get("duplicado", 0) + 1
+            else:
+                items.append(nueva)
             continue
         if motivo is None:
             previos = vistos.setdefault(r["clase"], [])
@@ -843,7 +856,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         items.append(_item_de(r, tanda))
         vistos[r["clase"]][-1] = (vistos[r["clase"]][-1][0], items[-1])
     items += _destinos(crudo.get("sin_funcion", []), items, vinculos, tanda, paquete, descartados)
-    items += _sin_logica(crudo.get(CLASE_LOGICA, []), items, tanda, paquete, descartados)
+    items += _sin_logica(crudo.get(CLASE_LOGICA, []), items, tanda, paquete, descartados, ctx.get("paginas") or [])
     # Puntos abiertos: lo que las fuentes dicen distinto; sin URS de origen, tipo ni criticidad.
     textos_puntos = []
     for k, p in enumerate(crudo.get("contradicciones", [])):          # una clave «puntos_abiertos» de una respuesta antigua no crea nada
@@ -899,6 +912,25 @@ def verificar_texto_editado(texto, item: dict, tanda: dict, paquete: dict):
     return None
 
 
+def fusionar_reglas(items: list, previas) -> tuple:
+    """(items a conservar, [(id de fila, campos nuevos)], fusionadas). Una regla que repite la de otra tanda no se pierde: sus URS se suman
+    a la que queda. Si no entran todos, se conservan las dos. No muta las entradas."""
+    reglas = [f for f in previas or [] if f.get("clase") == CLASE_REGLA and f.get("estado") != "descartado"]
+    sueltos, cambios, n = [], {}, 0
+    for it in items:
+        for fila in (f for f in reglas if it["clase"] == CLASE_REGLA and _misma_regla(f, it)):
+            campos = cambios.get(fila["id"]) or fila["campos"]
+            union = _union_urs(campos["urs_origen"], it["campos"]["urs_origen"])
+            if union is not None:
+                if union != campos["urs_origen"]:
+                    cambios[fila["id"]] = {**campos, "urs_origen": union}
+                n += 1
+                break
+        else:
+            sueltos.append(it)
+    return sueltos, list(cambios.items()), n
+
+
 def repetidos(items: list, previos, existentes, previas=()) -> tuple:
     """Pasada global al unir tandas: descarta lo casi igual a un requisito ya aceptado en otra tanda (`previos`, textos) o a otro de esta
     lista. Devuelve (aceptados, {"duplicado": n} o {}). `existentes` no se usa: esta version no agrega a un FRS guardado."""
@@ -924,7 +956,11 @@ def repetidos(items: list, previos, existentes, previas=()) -> tuple:
             aceptados.append(it)
             continue
         if it["clase"] == CLASE_REGLA:
-            if any(_misma_regla(r, it) for r in reglas):
+            urs_ids = it["campos"]["urs_origen"]
+            iguales = [r for r in reglas if _misma_regla(r, it)]
+            # solo se descarta si sus URS quedan en la otra: ya los tiene, o es de esta misma lista y le entran
+            if (any(set(urs_ids) <= set(r["campos"]["urs_origen"]) for r in iguales)
+                    or any(any(r is a for a in aceptados) and _absorbe(r, urs_ids) for r in iguales)):
                 n += 1
                 continue
             reglas.append(it)
@@ -993,8 +1029,14 @@ def campos_destino_ok(c) -> bool:
 
 
 def campos_logica_ok(c) -> bool:
-    """Forma exacta de `campos` de una fila de logica no documentada: un solo URS."""
-    return (isinstance(c, dict) and set(c) == _CLAVES_CAMPOS_LOGICA and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
+    """Forma exacta de `campos` de una fila de logica no documentada: un solo URS y, desde que se registran, las referencias «SIGLA:pN» de las
+    paginas que recibio su tanda (las filas guardadas antes no las traen)."""
+    if not isinstance(c, dict):
+        return False
+    paginas = c.get("paginas", [])
+    if not isinstance(paginas, list) or not all(isinstance(x, str) and tf._RE_REF_PAGINA.fullmatch(x) for x in paginas):
+        return False
+    return (set(c) - {"paginas"} == _CLAVES_CAMPOS_LOGICA and isinstance(c["urs_origen"], list) and len(c["urs_origen"]) == 1
             and isinstance(c["urs_origen"][0], str) and bool(fu_urs.RE_ID_URS.fullmatch(c["urs_origen"][0])))
 
 

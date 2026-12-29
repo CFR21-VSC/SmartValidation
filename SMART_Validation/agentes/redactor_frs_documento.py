@@ -243,8 +243,13 @@ TITULO_ERRORES = "MANEJO DE ERRORES Y EXCEPCIONES"
 TITULO_CRITERIOS = "CRITERIOS DE ACEPTACIÓN DEL FRS"
 TITULO_SIN_FUNCION = "REQUERIMIENTOS DE USUARIO QUE NO SE RESUELVEN CON UNA FUNCIÓN DEL SISTEMA"
 TITULO_REGLAS = "CÁLCULOS Y REGLAS DEL SISTEMA"
-TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA EN LAS FUENTES"
-ACCION_LOGICA = "Solicitar al proveedor o definir antes de la calificación operacional"
+TITULO_LOGICA = "REQUERIMIENTOS CON LÓGICA A CONFIRMAR"
+ACCION_LOGICA = "Confirmar contra el manual completo o con el proveedor antes de la calificación operacional"
+SIN_PAGINAS = "No recibió ninguna página del manual"
+SIN_REGISTRO_PAGINAS = "Sin registro de las páginas consultadas"      # filas guardadas antes de registrarlas
+TITULO_ORIGENES = "ORÍGENES POR REQUISITO"
+CLAVE_ORIGENES = "origenesPorRequisito"
+ROTULO_ORIGEN = {"manual": "Manual", "pagina": "Página", "mapa": "Mapa de procesos", "ficha": "Ficha"}
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
 _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
 _CLAVES_PAQUETE = ("code", "systemName", "systemVersion", "systemSubtitle", "client", "qmsLabel", "year")
@@ -341,7 +346,8 @@ def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = (), hay_destin
         cada += " o un destino declarado fuera del FRS"
     filas = [(cada, verif),
              ("Cada FRS es verificable mediante un test case en el POQ", "Trazabilidad FRS↔TC en MTR"),
-             ("Cada FRS describe QUÉ debe hacer el sistema (no CÓMO)", "Revisión de redacción"),
+             ("Cada FRS describe cómo se espera que el sistema se comporte, con los cálculos y las reglas que las fuentes documentan",
+              "Revisión de redacción"),
              ("Cada FRS de criticidad CRÍTICA tiene criterios de aceptación cuantitativos", "Revisión Process Owner + QA")]
     if hay_interfaces:
         filas.append(("Las interfaces externas (FRS-IF-XXX) tienen protocolo y frecuencia definidos", f"Sección {_IF}"))
@@ -428,12 +434,36 @@ def _fila_regla(item: dict, urs: dict, paquete: dict) -> list:
             perfil.columna_fuente(item["origenes"], paquete)]
 
 
-def _fila_logica(d: dict) -> list:
+def _paginas_por_urs(filas_logica: list) -> dict:
+    """{urs: [refs de pagina]} de las filas de logica vigentes que las registraron (sin filas registradas, el URS no esta)."""
+    out = {}
+    for i in _vivos(filas_logica):
+        if "paginas" in i["campos"]:
+            for u in i["campos"]["urs_origen"]:
+                out[u] = list(dict.fromkeys(out.get(u, []) + i["campos"]["paginas"]))
+    return out
+
+
+def _filas_origenes(ordenados: list, ids: dict, paquete: dict) -> list:
+    """Una fila por origen de cada requisito: solo tipo y referencia (nunca texto de la fuente). El que no cita ninguna tambien figura."""
+    from . import redactor_perfil_frs as perfil
+    pares = []
+    for it in ordenados:
+        propios = []
+        for o in it["origenes"]:
+            legible = perfil.columna_fuente([o], paquete) if o["tipo"] in ("manual", "pagina") else ""
+            propios.append((ids[it["id"]], ROTULO_ORIGEN.get(o["tipo"], o["tipo"]), legible or o["ref"]))
+        pares += list(dict.fromkeys(propios)) or [(ids[it["id"]], "—", "Sin fuente propia; se apoya en sus URS de origen")]
+    return [[str(n), ident, tipo, ref] for n, (ident, tipo, ref) in enumerate(pares, 1)]
+
+
+def _fila_logica(d: dict, paginas: dict) -> list:
     return [_celda_id(d["id"]), {"text": d["tipo"], "bold": True, "alignment": "center", "color": AZUL if d["tipo"] == "M" else GRIS},
-            _celda_crit(d["criticidad"]), ACCION_LOGICA]
+            _celda_crit(d["criticidad"]),
+            (", ".join(paginas[d["id"]]) or SIN_PAGINAS) if d["id"] in paginas else SIN_REGISTRO_PAGINAS, ACCION_LOGICA]
 
 
-def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=()) -> list:
+def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: str, cob: dict, puntos=(), destinos=(), paginas_logica=None) -> list:
     urs, gamp4 = paquete["urs"], str(paquete["gamp"]) == "4"
     ficha = paquete.get("ficha") or {}
     funcionales = [i for i in ordenados if i["clase"] == "funcional"]
@@ -493,7 +523,9 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     secs = [
         {"tipo": "texto", "titulo": "PROPÓSITO", "bloques": [
             {"texto": f"El presente documento especifica los requerimientos funcionales (FRS) de {nombre}. Traduce cada requerimiento de usuario (URS) en "
-                      "requerimientos técnicos verificables que describen QUÉ funciones debe ejecutar el sistema y no CÓMO las implementa."},
+                      "requerimientos verificables que describen cómo se espera que el sistema los cumpla, incluidos los cálculos y las reglas de "
+                      "decisión cuando las fuentes los documentan. No es obligatorio un requisito por cada URS: lo exigible es la trazabilidad de "
+                      "cada requisito con los URS que le dan origen."},
             {"texto": "Sirve como entrada directa para la especificación de diseño (DS) y para el protocolo de calificación operacional (POQ). La "
                       "trazabilidad URS → FRS → caso de prueba es bidireccional: cada FRS indica el URS que lo origina en la columna «URS Origen»."}]},
         {"tipo": "lista-incluido-excluido", "titulo": "ALCANCE", "subIncluido": f"{_SEC}.1 Incluido", "incluido": incluido,
@@ -525,9 +557,10 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
         secs.append(_tabla(TITULO_SIN_FUNCION, ["URS", "Tipo", "Criticidad", "Destino"], [80, 40, 75, 260], [_fila_destino(d) for d in destinos],
                            intro="Requerimientos de usuario que se cumplen fuera del sistema. No tienen FRS: cada uno declara dónde se atiende."))
     if cob["urs_logica_no_documentada"]:
-        secs.append(_tabla(TITULO_LOGICA, ["URS", "Tipo", "Criticidad", "Acción"], [80, 40, 75, 260],
-                           [_fila_logica(d) for d in cob["urs_logica_no_documentada"]],
-                           intro="Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica ninguna fuente describe."))
+        secs.append(_tabla(TITULO_LOGICA, ["URS", "Tipo", "Criticidad", "Páginas consultadas", "Acción"], [70, 30, 65, 125, 165],
+                           [_fila_logica(d, paginas_logica or {}) for d in cob["urs_logica_no_documentada"]], compact=True,
+                           intro="Requerimientos de usuario que tratan de un cálculo o de una decisión cuya lógica no se encontró en las páginas "
+                                 "consultadas para ese requerimiento. Debe confirmarse contra el manual completo o con el proveedor."))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
     secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))
@@ -541,6 +574,9 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
                     ["ICH Q9(R1)", "Quality Risk Management"], ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
                     ["EU GMP Annex 11", "Computerised Systems"]]
     secs.append({"tipo": "tabla", "titulo": "REFERENCIAS", "columnas": ["Código / Referencia", "Título"], "widths": [180, 275], "filas": referencias})
+    secs.append(_tabla(TITULO_ORIGENES, ["#", "Requisito", "Tipo de origen", "Referencia"], [25, 80, 90, 260],
+                       _filas_origenes(ordenados, ids, paquete), compact=True,
+                       intro="Anexo. Fuentes registradas para cada requisito funcional y de interfaz, además de sus URS de origen."))
     _numerar_subtitulos(secs)
     return secs
 
@@ -603,7 +639,8 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
         "controlCambios": [{"version": meta["version"], "fecha": meta["fecha"], "autor": meta["autor"], "descripcion": "Versión inicial."}],
         "matrizAprobaciones": [{"rol": r, "nombre": "", "iniciales": "", "fecha": ""} for r in roles],
         "trazabilidad": {"recibeDe": ["URS"], "alimentaA": ["DS", "POQ", "MTR"]},
-        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos, destinos)}
+        "secciones": _secciones(items, ordenados, ids, paquete, nombre, cob, puntos, destinos, _paginas_por_urs(filas_logica)),
+        CLAVE_ORIGENES: {ids[i["id"]]: [{"tipo": o["tipo"], "ref": o["ref"]} for o in i["origenes"]] for i in ordenados}}
     return {"documento": doc, "ids": ids}
 
 

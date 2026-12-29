@@ -569,7 +569,7 @@ const UI = path.join(RAIZ, 'ui');
   const LOGICA = { clase: 'logica_no_documentada', estado: 'propuesto', confirmado: {}, campos: { urs_origen: ['URS-002'], tipo_heredado: 'M', criticidad_heredada: 'ALTO' } };
   caso('FRS: la regla muestra y deja corregir sus campos; la lógica no documentada no se edita', () => {
     assert.strictEqual(L.rotuloClase('regla'), 'Cálculo o regla');
-    assert.strictEqual(L.rotuloClase('logica_no_documentada'), 'Lógica no documentada en las fuentes');
+    assert.strictEqual(L.rotuloClase('logica_no_documentada'), 'Lógica a confirmar');
     assert.deepStrictEqual(L.detalleDeFila('FRS', REGLA).map((x) => x.rotulo), ['Nombre', 'Entradas', 'Resultado', 'URS de origen']);
     assert.deepStrictEqual(L.camposEditablesDe('FRS', REGLA).map((x) => x.clave), ['rotulo', 'entradas', 'resultado']);
     assert.deepStrictEqual(L.camposEditablesDe('FRS', LOGICA), []);
@@ -583,7 +583,7 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(L.etiquetaOrigen({ tipo: 'pagina', ref: '<img>' }), 'Manual');
     assert.match(L.resumenTanda({ tanda: 'T01', resultado: 'redactado', sin_aceptados: true, descartados: { largo: 1, pagina_recortada: 2, pagina_citada_sin_lugar: 3 } }), /\(1 descartado\)/);
     for (const m of ['pagina_citada_sin_lugar', 'pagina_recortada', 'regla_sin_fuente', 'logica_con_regla']) assert.ok(!/otro motivo/.test(L.descartesPorMotivo({ [m]: 1 })[0].texto), m);
-    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'critico_con_logica_no_documentada', donde: 'URS-001' }), /ninguna fuente describe.*\(URS-001\)/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'critico_con_logica_no_documentada', donde: 'URS-001' }), /no se encontró en las páginas consultadas.*\(URS-001\)/);
   });
   caso('FRS: el aviso de manual sin texto aparece con su conteo y desaparece cuando el servidor no lo manda', () => {
     const t = L.avisosDe({ avisos: ['manual_sin_texto'], detalle: { manual_sin_texto: { n: 1 } } }, 'FRS');
@@ -594,8 +594,8 @@ const UI = path.join(RAIZ, 'ui');
   });
   caso('FRS: la cobertura cuenta cálculos y lógica no documentada', () => {
     const d = L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 5, total_reglas: 2, total_logica_no_documentada: 1, urs_logica_no_documentada: [{ id: 'URS-002', tipo: 'M', criticidad: 'ALTO' }, { id: '<x>' }] });
-    assert.match(d.resumen, /Cálculos y reglas: 2\. URS con lógica no documentada: 1\./);
-    assert.deepStrictEqual(d.listas.find((l) => /lógica no documentada/.test(l.titulo)).items, ['URS-002 · obligatorio · criticidad alta']);
+    assert.match(d.resumen, /Cálculos y reglas: 2\. URS con lógica a confirmar: 1\./);
+    assert.deepStrictEqual(d.listas.find((l) => /lógica a confirmar/.test(l.titulo)).items, ['URS-002 · obligatorio · criticidad alta']);
     assert.ok(!/Cálculos/.test(L.filasCobertura({ urs_sin_frs: [], total_sin_frs: 0, total_urs: 5 }).resumen));
   });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }

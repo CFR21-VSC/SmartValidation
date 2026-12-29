@@ -392,14 +392,19 @@ class Trabajador:
                 # pasada global: contra lo ya propuesto en las otras tandas y contra lo que ya tiene el documento existente
                 otras = [f for f in alm.filas_de(db, tid) if f["tanda"] != tanda["id"] and f["estado"] != "descartado"]
                 previos = [f["texto"] for f in otras]
-                sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras,
-                                                    lambda fila_id, campos, origenes=None: alm.actualizar_campos(
-                                                        db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos,
-                                                        self._duenio, origenes=origenes))
-                res["items"] = list(res["items"]) + list(sueltos)
+
+                def actualizar(fila_id, campos, origenes=None):
+                    return alm.actualizar_campos(db, tid, fila_id, perfil.residual.marcar(campos) if perfil.residual else campos,
+                                                 self._duenio, origenes=origenes)
+                sueltos, fusionados = unir_vinculos(perfil.vincular, res.get("vinculos") or [], otras, actualizar)
+                # lo que repite una fila de otra tanda le suma sus datos en vez de perderlos (mismo mecanismo: si no se puede escribir, se conserva)
+                propios, unidos = unir_vinculos(perfil.fusionar, res["items"], otras, actualizar)
+                res["items"] = list(propios) + list(sueltos)
                 res["items"], extra = perfil.repetidos(res["items"], previos, existentes_texto, previas=otras)
                 if fusionados:
                     extra = {**extra, "duplica_interfaz": extra.get("duplica_interfaz", 0) + fusionados}
+                if unidos:
+                    extra = {**extra, "duplicado": extra.get("duplicado", 0) + unidos}
                 res["descartados"] = dict(res["descartados"])
                 for motivo, k in extra.items():
                     res["descartados"][motivo] = res["descartados"].get(motivo, 0) + k

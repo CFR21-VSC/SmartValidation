@@ -73,7 +73,7 @@ def urs_con_destino(frs: dict) -> list:
 
 
 def urs_con_logica_no_documentada(frs: dict) -> list:
-    return _tabla_de_urs(frs, "REQUERIMIENTOS CON LÓGICA NO DOCUMENTADA")
+    return _tabla_de_urs(frs, "REQUERIMIENTOS CON LÓGICA A CONFIRMAR")
 
 
 def urs_pendientes(frs: dict) -> list:
