@@ -21,9 +21,9 @@ VIEJOS = re.compile(
 
 # (archivo relativo a SMART_Validation, texto exacto que se tolera, motivo)
 EXCEPCIONES = [
-    ("js/validation-suite/core/book-builder.js", "Validation Suite",
+    ("js/validation-suite/core/template-base.js", "Validation Suite",
      "valor neutro de los metadatos (author/creator/producer) del PDF en marca blanca: no nombra productos"),
-    ("suite-revision-firmas/static/js/validation-suite/core/book-builder.js", "Validation Suite",
+    ("suite-revision-firmas/static/js/validation-suite/core/template-base.js", "Validation Suite",
      "copia del anterior (metadatos neutros en marca blanca)"),
     ("js/pdf-exportacion.js", "Validation Suite", "valor neutro del creator del PDF en marca blanca"),
     ("js/validation-suite/core/shared-renderers.js", "Suite de Revisión y Firmas",
