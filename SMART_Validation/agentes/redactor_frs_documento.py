@@ -9,7 +9,7 @@ desempeño y de errores se omiten si no hay ninguna fila. Los errores llevan un 
 import copy
 import re
 
-from . import nombres_documentos
+from . import codigo_documento, nombres_documentos
 from . import numeracion_secciones, redactor_afirmaciones as af, redactor_frs_modelo as mod, redactor_frs_tandas as tn, redactor_frs_urs as fu_urs
 from .redactor_urs_documento import (AZUL, CRITICIDAD_COLOR, CRITICIDAD_ROTULO, GRIS, _criticidad_de_celda, _lista_texto, _norm,
                                      _RE_PREFIJO_GRUPO, _txt)
@@ -674,7 +674,7 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
 
 
 def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
-    """Portada de un FRS nuevo, desde el URS guardado (codigo FRS-<sufijo>, responsable y datos del paquete) y la ficha del proyecto.
+    """Portada de un FRS nuevo, desde el URS guardado (codigo FRS-<sufijo> segun codigo_documento, responsable y datos del paquete) y la ficha del proyecto.
     Nada del modelo."""
     urs = (documentos or {}).get("URS") if isinstance((documentos or {}).get("URS"), dict) else {}
     paquete = urs.get("package") if isinstance(urs.get("package"), dict) else {}
@@ -686,7 +686,9 @@ def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
         if not pkg.get(clave) and isinstance(v, str) and 0 < len(v) <= 200 and re.fullmatch(r"[A-Za-z0-9._\- ]+", v):
             pkg[clave] = v
     m = re.fullmatch(r"URS-([A-Za-z0-9._\-]{1,70})", seccion.get("code") if isinstance(seccion.get("code"), str) else "")
-    codigo = f"FRS-{m.group(1)}" if m else "FRS-" + re.sub(r"[^A-Za-z0-9._\-]", "-", pid)[:70]
+    suf = codigo_documento.sufijo(datos.get("codigo_sistema"), m.group(1) if m else "", pid, pkg.get("code"))
+    codigo_documento.fijar_en_paquete(pkg, suf)
+    codigo = codigo_documento.codigo("FRS", suf)
     owner = seccion.get("processOwner") if isinstance(seccion.get("processOwner"), str) else ""
     return {"codigo": codigo[:80], "version": "1.0", "fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "proceso_owner": owner,
             "package": pkg}

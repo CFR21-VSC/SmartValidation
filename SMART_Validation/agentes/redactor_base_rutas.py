@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
-from . import redactor_fuentes_procesos as fprocesos
+from . import codigo_documento, redactor_fuentes_procesos as fprocesos
 from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_modelo import descartes_pendientes, redondear_arriba
@@ -1456,7 +1456,8 @@ class RedactorRutas:
                 return self._send_json(bq.ESTADO_HTTP[cierre], {"ok": False, "reason": cierre, "error": bq.mensaje(cierre, tipo)})
             def datos_proyecto(d, p):
                 f = d.execute("SELECT system_name, cliente FROM projects WHERE id = ?", (p,)).fetchone()
-                return {"system_name": f["system_name"], "cliente": f["cliente"]} if f else {}
+                return {"system_name": f["system_name"], "cliente": f["cliente"],
+                        "codigo_sistema": codigo_documento.codigo_sistema_de_ficha(d, p)} if f else {}
 
             r = gu.guardar(
                 db, perfil, pid, tid, usuario, ip, confirmo_total=total, leer_documentos=S._docs_for_engine,

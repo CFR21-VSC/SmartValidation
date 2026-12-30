@@ -16,7 +16,7 @@ import re
 import sys
 import threading
 
-from . import nombres_documentos
+from . import codigo_documento, nombres_documentos
 from . import numeracion_secciones, redactor_afirmaciones as af, redactor_urs_documento as udoc
 
 RAZONES = ("indice_invalido", "categoria_sin_matriz", "sin_funciones", "tema_desconocido", "norma_no_confirmada",
@@ -224,7 +224,7 @@ def _sec_definiciones(gamp: str, cat: dict, propios: list = ()) -> dict:
         ["GAP", "Brecha regulatoria que requiere un control compensatorio"]] + [list(x) for x in propios]}
 
 
-def _sec_descripcion(s: dict, paquete: dict) -> dict:
+def _sec_descripcion(s: dict, paquete: dict, suf: str) -> dict:
     ficha = paquete.get("ficha") or {}
     aloj = (ficha.get("instalacion") or {}).get("alojamiento")
     detalle = (ficha.get("instalacion") or {}).get("alojamiento_detalle")
@@ -233,14 +233,11 @@ def _sec_descripcion(s: dict, paquete: dict) -> dict:
         hosting = detalle.strip() if hosting == "—" else f"{hosting} — {detalle.strip()}"
     preguntas = (paquete.get("arbol") or {}).get("preguntas") or []
     tipo = preguntas[0]["respuesta"] if preguntas else "A completar"
-    ident = ficha.get("identificacion") or {}
-    codigo = ident.get("codigo_sistema") if isinstance(ident.get("codigo_sistema"), str) and ident.get("codigo_sistema").strip() \
-        else s["codigo"][len("HLRA-"):]
     estado = ESTADO_ROTULO.get((ficha.get("mantenimiento") or {}).get("estado_validado"), "—")
 
     def v(x):
         return x if x else "—"
-    filas = [("Nombre Comercial", v(s["nombre"])), ("Cliente", v(s["cliente"])), ("Código de Inventario", codigo),
+    filas = [("Nombre Comercial", v(s["nombre"])), ("Cliente", v(s["cliente"])), ("Código de Inventario", v(suf)),
              ("Vendor / Proveedor", v(s["proveedor"])), ("Versión Validada", v(s["version"])), ("Tipo de Sistema", tipo),
              ("URL de Acceso", "—"), ("Hosting", hosting), ("Disponibilidad SLA", "—"), ("Estado", estado)]
     return {"tipo": "tabla-info", "titulo": "DESCRIPCIÓN DEL SISTEMA", "filas": [{"campo": c, "valor": x} for c, x in filas]}
@@ -302,9 +299,9 @@ def _sec_documentos_aplicables(estados: list, gamp: str, cat: dict) -> dict:
             + [{"documento": ANEXOS_ETIQUETA, "estado": "Obligatorio", "aplicacion": ANEXOS_APLICACION}]}
 
 
-def _sec_documentos(estados: list, codigo: str) -> dict:
+def _sec_documentos(estados: list, suf: str) -> dict:
     por_sigla = {d["sigla"]: d["titulo"] for d in matriz()["documentos"]}
-    filas = [[str(n), f"{sigla}-{codigo}", por_sigla[sigla], ""]
+    filas = [[str(n), codigo_documento.codigo(sigla, suf), por_sigla[sigla], ""]
              for n, (sigla, estado, _t) in enumerate([e for e in estados if e[1] != "No aplica"], 1)]
     return {"tipo": "tabla", "titulo": "Documentos de la Validación", "columnas": ["#", "Código", "Documento", "Responsable"],
             "widths": [25, 110, 200, 120], "filas": filas}
@@ -449,7 +446,9 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
 
     sis = paquete["sistema"]
     nombre = sis["nombre"] or "el sistema"
-    codigo = sis["codigo"]
+    ident = (paquete.get("ficha") or {}).get("identificacion") or {}
+    suf = codigo_documento.sufijo((meta or {}).get("codigo_sistema"), ident.get("codigo_sistema"), sis["codigo"][len("HLRA-"):])
+    codigo = codigo_documento.codigo("HLRA", suf)
     fecha, autor = meta.get("fecha", ""), meta.get("autor", "")
     anio = meta.get("anio")
     secciones = [
@@ -457,7 +456,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
         _sec_alcance(nombre, sis["version"], [x["texto"] for x in por_clase.get("alcance_incluido", [])],
                      [x["texto"] for x in por_clase.get("alcance_excluido", [])]),
         _sec_responsabilidades(), _sec_definiciones(gamp, cat, _terminos_propios(funciones, ids, paquete)),
-        _sec_descripcion(sis, paquete),
+        _sec_descripcion(sis, paquete, suf),
         _sec_arbol(paquete["arbol"], gamp, cat),
         {"tipo": "caja-resultado", "titulo": f"GAMP {gamp} — {cat['nombre']}", "subtitulo": cat["subtitulo"], "icono": "✓", "color": "primary"},
         _sec_documentos_aplicables(estados, gamp, cat),
@@ -475,7 +474,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
             f"La estrategia se define según la categoría GAMP {gamp} ({cat['nombre']}) y el nivel de riesgo operativo calculado."
             + (f" {TEXTO_ESTRATEGIA_PROPUESTA}" if len(estrategia) >= MIN_ESTRATEGIA else "")),
             "bullets": estrategia if len(estrategia) >= MIN_ESTRATEGIA else list(cat["estrategia"])}]},
-        _sec_documentos(estados, codigo[len("HLRA-"):]),
+        _sec_documentos(estados, suf),
         {"tipo": "caja-conclusion", "titulo": "CONCLUSIÓN", "parrafos": [
             f"El sistema {nombre} queda categorizado como GAMP {gamp} — {cat['nombre']}.",
             *[x["texto"] if x.get("estado") == "editado" or x.get("editado") else armar_conclusion(items, paquete)["texto"] for x in por_clase.get("conclusion", [])[:1]],
@@ -484,7 +483,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
              else "No se identificaron brechas en las fuentes del análisis.")]},
         _sec_referencias(paquete)]
     _numerar_subtitulos(secciones)
-    pkg = {"code": codigo[len("HLRA-"):], "systemName": sis["nombre"], "systemVersion": sis["version"], "systemSubtitle": "",
+    pkg = {"code": suf, "systemName": sis["nombre"], "systemVersion": sis["version"], "systemSubtitle": "",
            "client": sis["cliente"], "vendor": sis["proveedor"], "qmsLabel": "Sistema de Gestión de Calidad GxP",
            "normativeFramework": MARCO_PAQUETE}
     if _entero(anio):
@@ -504,4 +503,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
 
 def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
     """Portada de un HLRA nuevo: fecha (mes y año), autor y año. El resto sale del paquete de fuentes."""
-    return {"fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "anio": ahora.year, "version": "1.0"}
+    meta = {"fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "anio": ahora.year, "version": "1.0"}
+    if (datos_proyecto or {}).get("codigo_sistema"):
+        meta["codigo_sistema"] = datos_proyecto["codigo_sistema"]
+    return meta

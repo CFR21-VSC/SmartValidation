@@ -3,7 +3,7 @@
 `meta_de` (la portada de un URS nuevo, desde HLRA/VP y la ficha) es propio del URS y queda aca."""
 import re
 
-from . import redactor_base_guardar as bg, redactor_perfil_urs
+from . import codigo_documento, redactor_base_guardar as bg, redactor_perfil_urs
 from .redactor_base_guardar import (ESTADOS_QUE_ENTRAN, MAX_BLOQUEOS, MAX_IDS_AUDITORIA, RAZONES, _bloqueos_seguros,  # noqa: F401
                                     _cerrojo_de, _clave_bloqueo, _error)
 
@@ -17,7 +17,8 @@ def _token_valido(valor, maximo=80) -> bool:
 
 def meta_de(documentos: dict, project_id: str, usuario: str, datos_proyecto, ahora) -> dict:
     """Portada de un URS nuevo, desde lo que el proyecto ya tiene (HLRA primero, despues VP) y la ficha del proyecto. Nada del
-    modelo: el codigo sale del codigo del HLRA/VP (HLRA-X -> URS-X) o del paquete."""
+    modelo: el codigo sale de la ficha, del codigo del HLRA/VP (HLRA-X -> URS-X), del paquete o del id legible del proyecto
+    (codigo_documento: el id interno no se imprime)."""
     origen = next((d for d in (documentos.get("HLRA"), documentos.get("VP")) if isinstance(d, dict)), {})
     paquete = origen.get("package") if isinstance(origen.get("package"), dict) else {}
     seccion = origen.get("document") if isinstance(origen.get("document"), dict) else {}
@@ -29,12 +30,12 @@ def meta_de(documentos: dict, project_id: str, usuario: str, datos_proyecto, aho
         pkg["client"] = datos["cliente"]
     codigo_origen = seccion.get("code") if isinstance(seccion.get("code"), str) else ""
     m = re.fullmatch(r"(?:HLRA|VP)-([A-Za-z0-9._\-]{1,70})", codigo_origen.strip())
-    if m:
-        codigo = f"URS-{m.group(1)}"
-    elif isinstance(pkg.get("code"), str) and re.fullmatch(r"[A-Za-z0-9._\-]{1,70}", pkg["code"]):
-        codigo = pkg["code"] if pkg["code"].upper().startswith("URS-") else f"URS-{pkg['code']}"
-    else:
-        codigo = "URS-" + re.sub(r"[^A-Za-z0-9._\-]", "-", project_id)[:70]
+    del_paquete = pkg.get("code") if isinstance(pkg.get("code"), str) and re.fullmatch(r"[A-Za-z0-9._\-]{1,70}", pkg["code"]) else ""
+    if del_paquete.upper().startswith("URS-"):
+        del_paquete = del_paquete[4:]
+    suf = codigo_documento.sufijo(datos.get("codigo_sistema"), m.group(1) if m else "", del_paquete, project_id)
+    codigo_documento.fijar_en_paquete(pkg, suf)
+    codigo = codigo_documento.codigo("URS", suf)
     owner = seccion.get("processOwner") if isinstance(seccion.get("processOwner"), str) else ""
     return {"codigo": codigo[:80], "version": "1.0", "fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario,
             "proceso_owner": owner, "package": pkg}

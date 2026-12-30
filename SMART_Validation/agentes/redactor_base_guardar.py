@@ -11,7 +11,7 @@ import re
 import threading
 import weakref
 
-from . import redactor_base_almacen as alm, redactor_base_autoverificar as av, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+from . import codigo_documento, redactor_base_almacen as alm, redactor_base_autoverificar as av, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
 from . import redactor_fuentes_usadas as rfu
 
 RAZONES = ("trabajo_no_encontrado", "en_marcha", "no_listo", "ya_guardado", "faltan_confirmaciones", "total_distinto", "urs_cambio",
@@ -166,6 +166,7 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     meta = {}
     if base is None and meta_de is not None:
         meta = meta_de(documentos, pid, usuario, datos_proyecto(db, pid) if datos_proyecto else None, ahora)
+        codigo_documento.sin_guion_colgante(meta)
     def armar(filas_, base_):
         extra = {"propuesta": t.get("propuesta_doc") or {}} if perfil.usa_propuesta_doc else {}
         return perfil.armar(filas_, paquete, inventario=pack["idInventory"], base=base_, meta=meta, confirmaciones=t.get("confirmaciones") or {}, **extra)

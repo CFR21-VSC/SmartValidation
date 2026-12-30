@@ -345,7 +345,7 @@ def test_meta_de_toma_el_codigo_y_el_responsable_del_urs():
     assert m == {"codigo": "FRS-P1", "version": "1.0", "fecha": "Diciembre 2026", "autor": "usuario.prueba", "proceso_owner": "Persona Ejemplo",
                  "package": {"code": "P1", "systemName": "Sistema Ejemplo", "client": "Cliente Ejemplo"}}
     sin = dfr.meta_de({}, "proyecto 1", "u", {"system_name": "Sistema X", "cliente": "Cliente X"}, datetime(2026, 1, 5, tzinfo=timezone.utc))
-    assert sin["codigo"] == "FRS-proyecto-1" and sin["package"] == {"systemName": "Sistema X", "client": "Cliente X"} and sin["fecha"] == "Enero 2026"
+    assert sin["codigo"] == "FRS-proyecto-1" and sin["package"] == {"systemName": "Sistema X", "client": "Cliente X", "code": "proyecto-1"} and sin["fecha"] == "Enero 2026"
 
 
 # ── T7: lector del FRS guardado ──────────────────────────────────────────────

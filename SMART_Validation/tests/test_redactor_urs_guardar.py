@@ -319,8 +319,8 @@ def test_meta_de_un_urs_nuevo_sale_del_hlra_y_del_proyecto():
     assert m["codigo"] == "URS-LIMS-007" and m["fecha"] == "Diciembre 2026" and m["autor"] == "adm" and m["proceso_owner"] == "Dueño Ejemplo"
     assert m["package"] == {"code": "LIMS-007", "systemName": "LIMS Aurora", "client": "Laboratorio Ejemplo", "year": 2026}
     sin = gu.meta_de({}, "proj_1 raro/..", "adm", {"system_name": "LIMS Aurora", "cliente": "Laboratorio Ejemplo"}, AHORA)
-    assert sin["codigo"] == "URS-proj_1-raro-.." and sin["package"] == {"systemName": "LIMS Aurora", "client": "Laboratorio Ejemplo"}
-    assert gu.meta_de({}, "p", "adm", {"system_name": "<img src=x>"}, AHORA)["package"] == {}
+    assert sin["codigo"] == "URS" and sin["package"] == {"systemName": "LIMS Aurora", "client": "Laboratorio Ejemplo"}
+    assert gu.meta_de({}, "p", "adm", {"system_name": "<img src=x>"}, AHORA)["package"] == {"code": "p"}
 
 
 def test_razones_cerradas_cubren_todo_lo_que_devuelve():
