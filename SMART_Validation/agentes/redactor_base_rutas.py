@@ -301,12 +301,15 @@ def resumen(t: dict) -> dict:
              "sin_aceptados": bool(p.get("sin_aceptados"))}
             for p in t["progreso"] if p.get("tanda") not in ("VERIF", "RESIDUAL", "CONSOLIDA", "COHERENCIA")]      # VERIF en `verificacion`; RESIDUAL, en cada fila; las dos ultimas, aparte
     sin_rehacer: dict = {}
-    for motivos in descartes_pendientes(t["progreso"], t.get("plan") or []).values():
+    pendientes = descartes_pendientes(t["progreso"], t.get("plan") or [])
+    for motivos in pendientes.values():
         for m in motivos:
             sin_rehacer[m] = sin_rehacer.get(m, 0) + 1          # conteo de requisitos por codigo
+    por_cifra = sorted(u for u, motivos in pendientes.items() if "cifra_sin_origen" in motivos)
     consolidacion = next((p for p in reversed(t["progreso"]) if p.get("tanda") == "CONSOLIDA"), None)
     coherencia = coherencia_de(t["progreso"])
     return {**({"riesgos_sin_rehacer": sin_rehacer} if sin_rehacer else {}),
+            **({"urs_sin_rehacer_por_cifra": por_cifra} if por_cifra else {}),
             **({"coherencia": coherencia} if coherencia else {}),
             **({"consolidacion": consolidacion} if consolidacion else {}),
             "id": t["id"], "tipo": tipo, "modo": t["modo"], "estado": t["estado"],

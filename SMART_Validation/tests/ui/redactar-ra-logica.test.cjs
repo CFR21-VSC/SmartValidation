@@ -142,6 +142,10 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: { cifra_sin_origen: 2, juicio_de_aptitud: 1 } }),
       'Hay requisitos con un riesgo descartado que no se pudo rehacer. Revisalos antes de guardar: 2 · cifra sin origen; 1 · afirmaba viabilidad o aptitud, o recomendaba.');
     assert.ok(!L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: { '<img>': 1 } }).includes('<'));
+    const porCifra = L.avisoDeRiesgosSinRehacer({ riesgos_sin_rehacer: { cifra_sin_origen: 2 },
+      urs_sin_rehacer_por_cifra: ['URS-002', 'URS-NF-001', '<img>'] });
+    assert.ok(porCifra.includes('2 · cifra sin origen (URS-002, URS-NF-001).'));
+    assert.ok(!porCifra.includes('<'));
   });
   caso('RA: hallazgo con corrección ofrece las dos salidas', () => {
     const v = L.hallazgosDeAutoverificacion({ hallazgos: [{ codigo: 'rr_calculo', donde: 'RA-001', correccion: { a: 'RR 6' } }] });

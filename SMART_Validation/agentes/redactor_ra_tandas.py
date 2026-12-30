@@ -350,7 +350,15 @@ def repesca_informada(filas: list, paquete: dict, tandas: list, progreso: list, 
     if ronda == 1:
         pedir += [u for u in pendientes if u in hechos]
     salida = frs_ta.repesca([{"id": u} for u in pedir], sin_ira(paquete), tandas, max_urs=TANDA_MAX_URS)
+    orden, cifras = {t.get("id"): t.get("items") or [] for t in tandas or []}, {}
+    for p in progreso or []:          # como `descartes_pendientes`: cada tanda que vuelve a pedir un requisito reemplaza lo que habia de el
+        if p.get("resultado") != "redactado":
+            continue
+        for u in orden.get(p.get("tanda"), []):
+            cifras.pop(u, None)
+        cifras.update(p.get("urs_cifras") or {})
     for t in salida:
+        t["cifras"] = {u: list(cifras[u]) for u in t["items"] if u in cifras}
         t.update({"ronda": ronda, "sin_marcadores": True, "motivos": {u: list(pendientes[u]) for u in t["items"] if u in pendientes},
                   "cubiertos": [u for u in t["items"] if u in hechos]})
     return salida

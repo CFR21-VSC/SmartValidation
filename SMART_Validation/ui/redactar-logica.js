@@ -1083,7 +1083,13 @@ export function avisoDeRiesgosSinRehacer(trabajo) {
   const lista = descartesPorMotivo(trabajo && trabajo.riesgos_sin_rehacer);
   if (!lista.length) return '';
   return 'Hay requisitos con un riesgo descartado que no se pudo rehacer. Revisalos antes de guardar: '
-    + lista.map((d) => d.n + ' · ' + d.texto).join('; ') + '.';
+    + lista.map((d) => d.n + ' · ' + d.texto + (d.motivo === 'cifra_sin_origen' ? requisitosPorCifra(trabajo) : '')).join('; ') + '.';
+}
+
+function requisitosPorCifra(trabajo) {
+  const ids = Array.isArray(trabajo.urs_sin_rehacer_por_cifra) ? trabajo.urs_sin_rehacer_por_cifra : [];
+  const validos = ids.filter((x) => typeof x === 'string' && /^URS(-NF)?-\d{1,4}$/.test(x));
+  return validos.length ? ' (' + validos.join(', ') + ')' : '';
 }
 
 // ── errores ─────────────────────────────────────────────────────────────────────────────────────────────────────

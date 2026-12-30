@@ -466,6 +466,8 @@ class Trabajador:
                              "sin_aceptados": _sin_aceptados(ok, res)})   # devolvio items y se descartaron todos: no pasa en silencio
             if ok and res.get("urs_descartados"):
                 progreso[-1]["urs_descartados"] = res["urs_descartados"]
+            if ok and res.get("urs_cifras"):
+                progreso[-1]["urs_cifras"] = res["urs_cifras"]      # solo URS, campo y cifra normalizada
             if ok and res.get("al_ira"):
                 progreso[-1]["al_ira"] = res["al_ira"]
             if ok and res.get("reglas_descartadas"):

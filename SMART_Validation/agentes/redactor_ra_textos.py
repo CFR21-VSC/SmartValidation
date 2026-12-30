@@ -77,6 +77,15 @@ _ESCALA_EN_PROSA = re.compile(r"\b(" + _FACTOR + r"(?:(?:\s*,\s*|\s+(?:y|e)\s+)(
 # «una hora errónea» o «de referencia» es un dato, no una duracion de una hora
 _UNA_HORA = re.compile(r"\b(un|una)\s+(?=(?:hora|d[ií]a|minuto|segundo)\s+(?:de\s+referencia\b|err[oó]ne|equivocad|incorrect|falsa?\b|"
                        r"distint|diferent|inv[aá]lid|inexact|que\s+no\b))", re.IGNORECASE)
+# «un/una» + unidad de tiempo es articulo («pierde un dia de registros») salvo que un gatillo de plazo lo vuelva cantidad («durante un mes»,
+# «un dia despues»). Solo se aplica al texto evaluado de la prosa del RA, nunca a la base ni al control
+_TIEMPO = r"(?:milisegundo|segundo|minuto|hora|d[ií]a|semana|mes|a[ñn]o)"
+_ARTICULO_DE_TIEMPO = re.compile(r"\b(?:un|una)\b(?=\s+" + _TIEMPO + r"\b)", re.IGNORECASE)
+_GATILLO_ANTES = re.compile(r"\b(?:durante|cada|por|en|tras|hasta|m[aá]s de|menos de|al cabo de|luego de|despu[eé]s de|dentro de|antes de|s[oó]lo|"
+                            r"pasad[oa]s?|m[aá]ximo|m[ií]nimo|quedan?|esperan?|duran?|demoran?|tardan?|llegan?|se entrega|abiert[oa])\s+$",
+                            re.IGNORECASE)
+_GATILLO_DESPUES = re.compile(r"\s+" + _TIEMPO + r"\s+(?:despu[eé]s|antes|m[aá]s tarde|de m[aá]s|de atraso|de demora|de retraso|entero|"
+                              r"y medi[oa]|de inactividad|fuera|sin)\b", re.IGNORECASE)
 _CONTEO = re.compile(r"\b(?:dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b(?!" + _SIGUE_MEDIDA + r")(?!\s+(?:mil\b|millon))", re.IGNORECASE)
 _ANTES_DE_UN_NUMERO_LARGO = re.compile(r"(?:(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|veinte)\s+y|mil|cientos?)\s+$",
                                        re.IGNORECASE)
@@ -87,12 +96,32 @@ def _sin_conteos(texto: str) -> str:
     return _CONTEO.sub(lambda m: m.group(0) if _ANTES_DE_UN_NUMERO_LARGO.search(texto[:m.start()]) else "varios", texto)
 
 
-def cifras_respaldadas(texto: str, base: str) -> bool:
-    """Cada cantidad del texto figura en la base. Con una unidad de medida tiene que ser la misma unidad; si la palabra que sigue no es una
-    unidad de medida («80 frente a 85»), alcanza con el numero."""
+def sin_respaldo(texto: str, base: str) -> list:
+    """Las cantidades [(numero, unidad|None)] del texto que no figuran en la base. Con una unidad de medida tiene que ser la misma unidad; si
+    la palabra que sigue no es una unidad de medida («80 frente a 85»), alcanza con el numero."""
     del_origen = um.figuras_de(base)
-    return all(any(n == n2 and (u is None or u == u2 or u not in _MEDIDAS) for n2, u2 in del_origen)
-               for n, u in um.figuras_de(_sin_conteos(sin_expresiones_de_lenguaje(texto))))
+    return [(n, u) for n, u in um.figuras_de(_sin_conteos(sin_expresiones_de_lenguaje(texto)))
+            if not any(n == n2 and (u is None or u == u2 or u not in _MEDIDAS) for n2, u2 in del_origen)]
+
+
+def cifras_respaldadas(texto: str, base: str) -> bool:
+    return not sin_respaldo(texto, base)
+
+
+def nombre_de_cifra(figura: tuple) -> str:
+    """La cifra con su unidad normalizada; una palabra que no es unidad de medida es texto del riesgo y no se repite."""
+    n, u = figura
+    return f"{n} {u}" if u in _MEDIDAS else n
+
+
+def _articulos_sin_gatillo(texto: str) -> str:
+    def cambiar(m):
+        antes = texto[:m.start()]
+        if (_GATILLO_ANTES.search(antes) or _ANTES_DE_UN_NUMERO_LARGO.search(antes)          # «treinta y un dias» es un numero
+                or _GATILLO_DESPUES.match(texto, m.end())):
+            return m.group(0)
+        return "la"
+    return _ARTICULO_DE_TIEMPO.sub(cambiar, texto)
 
 
 _SEGUNDO = re.compile(r"\b(un|el|al|del)\s+segundo\s+(?!(?:de|despues|antes|y|o|como|por|para|a|en|tras|mas|menos|completo|entero|luego|desde|"
@@ -106,7 +135,7 @@ _LOS_DOS = re.compile(r"\b(los|las)\s+dos\b(?!\s*(?:%|por ciento|veces|d[ií]as?
 
 def sin_expresiones_de_lenguaje(texto: str) -> str:
     """El texto sin lo que parece un numero y no es una cantidad. Solo sirve para volver a mirar las cifras, nunca se guarda."""
-    t = _UNA_HORA.sub("la ", texto)
+    t = _articulos_sin_gatillo(_UNA_HORA.sub("la ", texto))       # `_UNA_HORA`: con gatillo, «en una hora equivocada» sigue siendo un dato
     t = _ESCALA_EN_PROSA.sub("la escala", t)
     t = _ESCALA.sub("la escala", t)
     t = _ESCALA_EN_LETRAS.sub(r"\1", t)

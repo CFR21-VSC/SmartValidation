@@ -17,7 +17,7 @@ from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as
 from . import config, redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.2", "R-RA-VER-0.6"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.2", "R-RA-VER-0.7"
 CLASES = ("riesgo", "exclusion")
 TIPOS_ORIGEN, TIPOS_CITA = ctl.TIPOS_ORIGEN, ctl.TIPOS_CITA
 URS_MAX, ORIGENES_MAX = 3, 3
@@ -248,6 +248,9 @@ def _bloques_de_repesca(tanda: dict) -> list:
         cods = [c for c in motivos.get(u) or [] if c in EXPLICACION_DE_MOTIVO]
         texto = (" ".join(f"Se descartó ({c}): {EXPLICACION_DE_MOTIVO[c]}." for c in cods)
                  or "El pedido anterior no dejó ni riesgo ni exclusión para este requisito.")
+        cifras = (tanda.get("cifras") or {}).get(u)
+        if cifras and "cifra_sin_origen" in cods:
+            texto += " No repitas: " + ", ".join(f'«{_attr(c["cifra"])}» en {_attr(c["campo"])}' for c in cifras) + "."
         if tanda.get("dirigida"):
             texto = TEXTO_BLOQUEO if "bloqueo_sin_riesgo" in (motivos.get(u) or []) else TEXTO_DIRIGIDA
         partes_si = "si" if u in cubiertos else "no"
@@ -379,6 +382,22 @@ def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict, c
     if control and not fm._cifras_ok(control, base):
         return "cifra_sin_origen"
     return "cifra_sin_origen" if any(not _cifras_respaldadas(t, base + " " + mostrado) for t in textos) else None
+
+
+def _cifras_causa(x: dict, clase: str, paquete: dict, mostrado: str) -> list:
+    """[{"campo", "cifra"}] de lo que descarto un item por `cifra_sin_origen`: solo el campo y la cifra normalizada, nunca el texto."""
+    origenes = x["origenes"] if clase == "riesgo" else []
+    base = _base(x["urs"], origenes, paquete) + " " + ctl.texto_de_reglas(origenes, paquete)
+    del_origen = um.figuras_de(base)
+    salida = []
+    for campo in ("peligro", "control", "mitigacion", "fundamento") if clase == "riesgo" else ("motivo",):
+        t = _plano(x[campo])
+        if campo == "control":       # el control se mira estricto, como en `_motivo_textos`
+            figuras = [(n, u) for n, u in um.figuras_de(t) if not any(n == n2 and (u is None or u == u2) for n2, u2 in del_origen)]
+        else:
+            figuras = [] if _cifras_respaldadas(t, base + " " + mostrado) else tx.sin_respaldo(t, base + " " + mostrado)
+        salida += [{"campo": campo, "cifra": c} for c in sorted({tx.nombre_de_cifra(f) for f in figuras})]
+    return salida
 
 
 def _motivo_riesgo(r, tanda: dict, paquete: dict, ctx: dict, mostrado: str = ""):
@@ -534,6 +553,7 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
         return vacio
     descartados: dict = {}
     urs_descartados: dict = {}
+    urs_cifras: dict = {}
     en_tanda = set(tanda.get("items") or [])
     ctx = tr.contexto_de_tanda(tanda, paquete)
     mostrado = respaldo_del_mensaje(tanda, paquete)
@@ -553,6 +573,10 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
             if motivo is not None:
                 descartados[motivo] = descartados.get(motivo, 0) + 1
                 citados = x.get("urs") if isinstance(x, dict) and (clase == "riesgo" or motivo == "exclusion_indebida") else None
+                if motivo == "cifra_sin_origen" and isinstance(citados, list):
+                    causa = _cifras_causa(x, clase, paquete, mostrado)
+                    for u in [u for u in citados if isinstance(u, str) and u in en_tanda]:
+                        urs_cifras[u] = urs_cifras.get(u, []) + [c for c in causa if c not in urs_cifras.get(u, [])]
                 for u in citados if isinstance(citados, list) else []:
                     if (isinstance(u, str) and u in en_tanda and motivo not in urs_descartados.get(u, [])
                             and not (motivo == "exclusion_indebida" and u in con_riesgo_propuesto)):
@@ -589,12 +613,15 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     for u in tanda.get("cubiertos") or []:          # se volvio a pedir el riesgo perdido y no llego: sigue pendiente
         if u not in con_riesgo and u not in urs_descartados:
             urs_descartados[u] = list((tanda.get("motivos") or {}).get(u) or [])
+            if (tanda.get("cifras") or {}).get(u):
+                urs_cifras[u] = list(tanda["cifras"][u])
     _huerfanos_de_infra(al_ira, tanda, paquete, con_riesgo, items, urs_descartados)
     _excluir_delimitados(delimitados, tanda, con_riesgo, items, urs_descartados)       # solo si la infraestructura no lo excluyo ya
     if str(tanda.get("id", "")).startswith("R") and not tanda.get("sin_marcadores"):
         cubiertos = tr.cubiertos([{"clase": i["clase"], "estado": "propuesto", "texto": i["texto"], "campos": i["campos"]} for i in items])
         items += [_marcador(tanda["id"], tanda["grupo"], u) for u in tanda.get("items") or [] if u not in cubiertos]
-    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "urs_descartados": urs_descartados, "al_ira": al_ira}
+    return {"forma_ok": True, "items": items, "documento": {}, "descartados": descartados, "urs_descartados": urs_descartados, "urs_cifras": urs_cifras,
+            "al_ira": al_ira}
 
 
 def _excluir_delimitados(urs: list, tanda: dict, con_riesgo: set, items: list, urs_descartados: dict) -> None:
