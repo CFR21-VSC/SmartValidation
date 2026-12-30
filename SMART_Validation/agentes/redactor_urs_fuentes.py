@@ -193,6 +193,20 @@ def ficha_para_redactor(datos) -> dict:
     return {k: v for k, v in res.items() if v}
 
 
+def declaracion_de_integridad(datos) -> dict:
+    """Los dos datos de integridad de la ficha que estan respondidos (lista cerrada). Los usa el control de integridad del URS; no van en
+    el mensaje al modelo. {} si no hay ninguno."""
+    areas = datos.get("areas") if isinstance(datos, dict) and isinstance(datos.get("areas"), dict) else {}
+    a = areas.get("identificacion") if isinstance(areas.get("identificacion"), dict) else {}
+    out = {}
+    for k in ("registros_electronicos", "firma_electronica"):
+        d = a.get(k)
+        v = d.get("valor") if isinstance(d, dict) else None
+        if v in ("si", "no", "no_se"):
+            out[k] = v
+    return out
+
+
 # ── levantamientos ───────────────────────────────────────────────────────────
 
 def items_por_documento(db, project_id: str) -> list:
@@ -308,6 +322,9 @@ def reunir(db, project_id: str, documentos_motor: dict, alcance=None) -> dict:
     ficha = ficha_para_redactor(actual_ficha["datos"] if actual_ficha else None)
     if not ficha:
         avisos.append("ficha_vacia")
+    integridad = declaracion_de_integridad(actual_ficha["datos"] if actual_ficha else None)
+    if integridad:
+        ficha = {**ficha, "integridad": integridad}
     if faltantes:
         return {"ok": False, "faltantes": faltantes, "avisos": avisos, "paquete": None}
 

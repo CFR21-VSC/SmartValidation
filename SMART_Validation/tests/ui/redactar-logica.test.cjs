@@ -639,6 +639,8 @@ const UI = path.join(RAIZ, 'ui');
     const t = L.textoHallazgoAutoverificacion({ codigo: 'integridad_de_datos_sin_requisito', donde: 'pista_de_auditoria' });
     assert.strictEqual(t, 'ningún requisito del URS trata la pista de auditoría');
     assert.match(L.avisoDeDocumento('integridad_de_datos_sin_declarar', 'URS'), /quedó sin hacer/);
+    assert.match(L.textoHallazgoAutoverificacion({ codigo: 'integridad_de_datos_sin_requisito_asumido', donde: 'sesion' }),
+      /sesión.*no declarado en la ficha: se asume que sí/);
   });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');

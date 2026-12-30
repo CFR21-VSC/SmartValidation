@@ -199,10 +199,10 @@ def completitud(ctx):
 
 
 def integridad(ctx):
-    """Temas de integridad de datos que ningun requisito en alcance toca (solo si la ficha declara registros o firma electronica)."""
+    """Temas de integridad de datos que ningun requisito en alcance toca (ver `redactor_urs_integridad`)."""
     g = generico()
     textos = [g._texto_celda(f[1]) for _i, f, fuera, _s in filas_req(ctx) if not fuera and len(f) > 1]
-    return [(_int.CODIGO, tema) for tema in _int.temas_faltantes(textos, ctx.get("paquete"))]
+    return _int.temas_faltantes(textos, ctx.get("paquete"))
 
 
 def _por_seccion(ctx, sec):

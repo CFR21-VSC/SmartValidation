@@ -55,6 +55,8 @@ _CAMPOS = {
     "identificacion.version_sistema": _t(80),
     "identificacion.categoria_gamp": _t(50, editable=False),
     "identificacion.criticidad_gxp": _l(_NIVEL),
+    "identificacion.registros_electronicos": _l(_SI_NO),
+    "identificacion.firma_electronica": _l(_SI_NO),
     "instalacion.planta": _t(120),
     "instalacion.area": _t(120),
     "instalacion.alojamiento": _l(_ALOJAMIENTO),

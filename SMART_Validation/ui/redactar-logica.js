@@ -132,6 +132,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   alcance_pq_distinto: 'un alcance de calificación PQ distinto del que dice el HLRA', hlra_ppq_no_obligatorio: 'El HLRA no marca el PPQ como obligatorio y para GAMP 4 y 5 lo es por defecto: revisalo antes de guardar',
   cita_inexistente: 'una afirmación sin una fuente que exista', texto_con_juicio: 'un texto que afirma viabilidad o aptitud o recomienda algo',
   integridad_de_datos_sin_requisito: 'ningún requisito del URS trata un tema de integridad de datos',
+  integridad_de_datos_sin_requisito_asumido: 'ningún requisito del URS trata un tema de integridad de datos (registros electrónicos no declarado en la ficha: se asume que sí)',
   hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 const TEMAS_DE_INTEGRIDAD = Object.freeze({
@@ -141,6 +142,9 @@ const TEMAS_DE_INTEGRIDAD = Object.freeze({
 export function textoHallazgoAutoverificacion(h) {
   if (!h || typeof h !== 'object' || typeof h.codigo !== 'string') return '';
   if (h.codigo === 'integridad_de_datos_sin_requisito' && Object.hasOwn(TEMAS_DE_INTEGRIDAD, h.donde)) return 'ningún requisito del URS trata ' + TEMAS_DE_INTEGRIDAD[h.donde];
+  if (h.codigo === 'integridad_de_datos_sin_requisito_asumido' && Object.hasOwn(TEMAS_DE_INTEGRIDAD, h.donde)) {
+    return 'ningún requisito del URS trata ' + TEMAS_DE_INTEGRIDAD[h.donde] + ' (registros electrónicos no declarado en la ficha: se asume que sí)';
+  }
   let t = Object.hasOwn(HALLAZGOS_AUTOVERIFICACION, h.codigo) ? HALLAZGOS_AUTOVERIFICACION[h.codigo]
     : /^(?:afirmacion_|total_|resumen_|frs_generados|ratio_|pendientes_|interfaces_|brechas_|iro_|filas_de_|documento_base|celda_)/.test(h.codigo) ? 'una cifra o dato que no coincide con el recuento real' : 'una inconsistencia';
   if (/^verif_/.test(h.codigo)) return t;       // el «dónde» de estos hallazgos es el id interno de un ítem: no le dice nada a la persona
@@ -463,7 +467,7 @@ export function estadoDeDocumento(e) {
 const AVISOS_DOC = {
   desactualizado: (t) => 'Un documento del que parte este ' + t + ' cambió desde que se empezó el trabajo: conviene empezar uno nuevo.',
   vp_desactualizado: (t) => 'Revisá si el VP sigue vigente: es anterior a este ' + t + '.',
-  integridad_de_datos_sin_declarar: (t) => 'La ficha del sistema no dice si usa registros electrónicos o firma electrónica, así que el control de integridad de datos quedó sin hacer, en todo o en parte. Revisá a mano que el ' + t + ' trate pista de auditoría, control de acceso, sesión, firma, respaldo y fecha y hora, según corresponda.'
+  integridad_de_datos_sin_declarar: (t) => 'La ficha del sistema no dice si usa firma electrónica, así que ese tema del control de integridad de datos quedó sin hacer. Si el sistema firma, revisá a mano que el ' + t + ' lo trate.'
 };
 export function avisoDeDocumento(codigo, tipo) {
   return typeof codigo === 'string' && Object.hasOwn(AVISOS_DOC, codigo) ? AVISOS_DOC[codigo](ROTULO_DOC[tipo] || 'documento') : null;

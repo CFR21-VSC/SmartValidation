@@ -22,6 +22,8 @@ export const ETIQUETAS_CAMPO = {
   'identificacion.version_sistema': 'Versión del sistema',
   'identificacion.categoria_gamp': 'Categoría GAMP',
   'identificacion.criticidad_gxp': 'Criticidad GxP',
+  'identificacion.registros_electronicos': '¿El sistema crea, modifica o guarda registros electrónicos GxP?',
+  'identificacion.firma_electronica': '¿El sistema usa firma electrónica?',
   'instalacion.planta': 'Planta',
   'instalacion.area': 'Área',
   'instalacion.alojamiento': 'Alojamiento',
@@ -70,6 +72,8 @@ export const ETIQUETAS_VALOR = {
 
 export const GRUPO_DE_CLAVE = {
   'identificacion.criticidad_gxp': 'nivel',
+  'identificacion.registros_electronicos': 'si_no',
+  'identificacion.firma_electronica': 'si_no',
   'instalacion.alojamiento': 'alojamiento',
   'proveedor.evaluacion': 'evaluacion',
   'ia.incluye_ia': 'si_no',

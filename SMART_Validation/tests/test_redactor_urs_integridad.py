@@ -12,6 +12,7 @@ from test_redactor_urs_documento import PAQUETE
 from test_redactor_urs_guardar import Fakes, trabajo
 
 CODIGO = "integridad_de_datos_sin_requisito"
+ASUMIDO = "integridad_de_datos_sin_requisito_asumido"
 AVISO = "integridad_de_datos_sin_declarar"
 SIN_FIRMA = ["pista_de_auditoria", "control_de_acceso", "sesion", "respaldo_y_recuperacion", "fecha_y_hora"]
 TODOS = ["pista_de_auditoria", "control_de_acceso", "sesion", "firma_electronica", "respaldo_y_recuperacion", "fecha_y_hora"]
@@ -25,9 +26,12 @@ UNO_POR_TEMA = {
 }
 
 
+SIN_DECLARAR = {**PAQUETE, "ficha": {k: v for k, v in PAQUETE["ficha"].items() if k != "integridad"}}
+
+
 def declara(registros=None, firma=None):
     d = {k: v for k, v in (("registros_electronicos", registros), ("firma_electronica", firma)) if v is not None}
-    return {**PAQUETE, "ficha": {**PAQUETE["ficha"], "integridad": d}} if d else PAQUETE
+    return {**SIN_DECLARAR, "ficha": {**SIN_DECLARAR["ficha"], "integridad": d}} if d else SIN_DECLARAR
 
 
 def ctx(textos, paquete, fuera=()):
@@ -41,7 +45,7 @@ def ctx(textos, paquete, fuera=()):
 
 def temas(textos, paquete, **kw):
     out = autov.integridad(ctx(textos, paquete, **kw))
-    assert all(c == CODIGO for c, _d in out)
+    assert all(c in (CODIGO, ASUMIDO) for c, _d in out)
     return [d for _c, d in out]
 
 
@@ -79,8 +83,8 @@ def test_la_firma_solo_se_mira_si_la_ficha_la_declara():
     assert temas(["Imprimir la etiqueta"], declara(firma="si")) == TODOS
 
 
-@pytest.mark.parametrize("paquete", [declara("no", "no"), declara("no"), declara(), declara("no_se", "no_se"), declara(firma="no")])
-def test_sin_declaracion_positiva_no_hay_hallazgos(paquete):
+@pytest.mark.parametrize("paquete", [declara("no", "no"), declara("no"), declara("no", "no_se")])
+def test_con_los_registros_declarados_que_no_y_sin_firma_no_hay_hallazgos(paquete):
     assert temas(["Imprimir la etiqueta"], paquete) == []
 
 
@@ -89,12 +93,37 @@ def test_lo_que_esta_fuera_del_alcance_no_cuenta():
 
 
 @pytest.mark.parametrize("paquete,sale", [
-    (declara(), True), (declara("no_se"), True), (declara(firma="no"), True), (declara("si"), True),
-    (declara("si", "no"), False), (declara("si", "si"), False), (declara("no"), False), (declara("no", "no"), False),
+    (declara(), True), (declara("no_se"), True), (declara("si"), True), (declara("no"), True), (declara("si", "no_se"), True),
+    (declara(firma="no"), False), (declara("si", "no"), False), (declara("si", "si"), False), (declara("no", "no"), False),
     (declara(firma="si"), False),
 ])
-def test_aviso_solo_cuando_falta_el_dato(paquete, sale):
+def test_aviso_solo_cuando_la_firma_no_esta_declarada(paquete, sale):
     assert integ.avisos(paquete) == ([AVISO] if sale else [])
+
+
+def codigos(paquete):
+    return {(d, c) for c, d in autov.integridad(ctx(["Imprimir la etiqueta del envase"], paquete))}
+
+
+@pytest.mark.parametrize("registros", [None, "no_se"])
+def test_registros_sin_declarar_se_asume_que_si_y_el_hallazgo_lo_dice(registros):
+    assert codigos(declara(registros)) == {(t, ASUMIDO) for t in SIN_FIRMA}
+    assert codigos(declara(registros, "no")) == {(t, ASUMIDO) for t in SIN_FIRMA}
+    assert codigos(declara(registros, "si")) == {(t, ASUMIDO) for t in SIN_FIRMA} | {("firma_electronica", CODIGO)}
+
+
+def test_con_los_registros_declarados_el_hallazgo_no_dice_que_se_asume():
+    assert codigos(declara("si")) == {(t, CODIGO) for t in SIN_FIRMA}
+    assert codigos(declara("no", "si")) == {(t, CODIGO) for t in TODOS}
+    assert codigos(declara("no")) == set() and codigos(declara("no", "no")) == set()
+
+
+def test_sin_paquete_no_hay_ficha_que_leer():
+    assert codigos(None) == set()
+
+
+def test_el_codigo_asumido_pasa_el_filtro_de_los_hallazgos_aceptados():
+    assert bg.normalizar_hallazgos([{"codigo": ASUMIDO, "donde": "sesion"}]) == [(ASUMIDO, "sesion")]
 
 
 def test_esta_en_la_declaracion_de_autoverificacion_y_no_tiene_correccion():
@@ -117,10 +146,17 @@ def _trabajo_con(db, paquete):
     return tid
 
 
-def test_sin_dato_en_la_ficha_se_guarda_y_queda_el_aviso(db):
-    fk = Fakes()
-    r = _guardar(db, fk, _trabajo_con(db, PAQUETE), PAQUETE)
+def test_sin_firma_declarada_se_guarda_y_queda_el_aviso(db):
+    fk, paquete = Fakes(), declara("no")
+    r = _guardar(db, fk, _trabajo_con(db, paquete), paquete)
     assert r["ok"] and r["avisos"] == [AVISO] and fk.escribir.llamadas == 1
+
+
+def test_sin_dato_en_la_ficha_el_guardado_pide_decidir_sobre_lo_asumido(db):
+    fk = Fakes()
+    r = _guardar(db, fk, _trabajo_con(db, SIN_DECLARAR), SIN_DECLARAR)
+    assert r["status"] == 422 and r["salteable"] and fk.escribir.llamadas == 0
+    assert {h["codigo"] for h in r["hallazgos"]} == {ASUMIDO}
 
 
 def test_guardar_igual_registra_la_decision_una_vez_y_solo_al_escribir(db):

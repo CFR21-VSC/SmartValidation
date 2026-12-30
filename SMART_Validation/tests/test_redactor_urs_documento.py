@@ -52,7 +52,8 @@ PAQUETE = {
                            {"ref": "H3", "funcion": "Reportes", "criticidad": None}],
              "gaps": [{"id": "GAP-002", "titulo": "Sin firma electrónica nativa", "severidad": "MAYOR", "norma": "Norma ejemplo Punto 14", "seccion": 13}]},
     "vp": {"limitaciones": ["El respaldo corre fuera del sistema."]},
-    "ficha": {"roles_usuarios": [{"rol": "Analista", "cantidad": 4}], "interfaces": [{"nombre": "Equipo HPLC", "sentido": "entrada"}]},
+    "ficha": {"roles_usuarios": [{"rol": "Analista", "cantidad": 4}], "interfaces": [{"nombre": "Equipo HPLC", "sentido": "entrada"}],
+              "integridad": {"registros_electronicos": "no", "firma_electronica": "no"}},      # el control de integridad se prueba aparte
     "gamp": "4", "sin_decidir": 0}
 META = {"codigo": "URS-LIMS-001", "version": "1.0", "fecha": "Diciembre 2026", "autor": "Persona Ejemplo", "proceso_owner": "Dueño Ejemplo",
         "package": {"systemName": "LIMS Aurora", "client": "Laboratorio Ejemplo"}}

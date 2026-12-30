@@ -158,7 +158,7 @@ def _particionar_procesos(paquete: dict, existentes) -> list:
         for trozo in _partir(pasos_mapa[p["codigo"]], lambda pid: _largo_paso(por_id[pid])):
             tandas.append({"clase": "mapa", "grupo": _etiqueta(p), "proceso": p["codigo"], "items": [], "pasos": trozo})
     tandas += [{"clase": "funcional", **x} for k, x in enumerate(partes) if k not in set(orden_partes)]
-    if nf_items or paquete.get("ficha") or paquete["hlra"].get("gaps"):
+    if nf_items or set(paquete.get("ficha") or {}) - {"integridad"} or paquete["hlra"].get("gaps"):
         for trozo in _partir(nf_items, _largo_item) or [[]]:
             tandas.append({"clase": "no_funcional", "grupo": GRUPO_NF, "proceso": None, "items": [i["ref"] for i in trozo], "pasos": []})
     for n, t in enumerate(tandas, 1):
@@ -219,7 +219,7 @@ def particionar(paquete: dict, existentes=None) -> list:
     por_id = {p["id"]: p for p in paquete["mapa"]["pasos"]}
     for trozo in _partir(pasos_mapa, lambda pid: _largo_paso(por_id[pid])):
         tandas.append({"clase": "mapa", "grupo": GRUPO_MAPA, "items": [], "pasos": trozo})
-    if nf_items or paquete.get("ficha") or paquete["hlra"].get("gaps"):
+    if nf_items or set(paquete.get("ficha") or {}) - {"integridad"} or paquete["hlra"].get("gaps"):
         for trozo in _partir(nf_items, _largo_item) or [[]]:
             tandas.append({"clase": "no_funcional", "grupo": GRUPO_NF, "items": [i["ref"] for i in trozo], "pasos": []})
     for n, t in enumerate(tandas, 1):

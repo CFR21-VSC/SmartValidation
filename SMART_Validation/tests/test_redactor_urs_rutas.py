@@ -19,6 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _permisos_helper import _con, _insertar, sembrar_usuario
+from ficha import almacen as ficha_almacen, esquema as ficha_esquema
 from agentes import (lector_levantamientos as lv, mapeador_almacen as alm_mapa, mapeador_modelo as mm, proyecto,
                      redactor_urs_fuentes as fu, redactor_urs_modelo as mod, redactor_base_rutas as rutas)
 from test_hallazgos_servidor import Srv
@@ -163,6 +164,11 @@ def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimi
             m["sig_id"] += 1
             m["inicio"] = "P1"
             assert alm_mapa.guardar(con, pid, 0, m, tipo="inicio", turno=0, autor="adm") == 1
+        if ficha_almacen.rev_actual(con, pid) == 0:       # el control de integridad de datos se prueba aparte: aca se declara que no
+            datos = ficha_esquema.ficha_vacia()
+            for k in ("registros_electronicos", "firma_electronica"):
+                datos["areas"]["identificacion"][k] = {"valor": "no", "origen": ficha_esquema.origen("declarado", "Cliente", "adm", 1.0)}
+            assert ficha_almacen.guardar(con, pid, 0, datos, motivo=None, autor="adm", campos_cambiados=[]) == 1
     finally:
         con.close()
 

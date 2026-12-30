@@ -3,12 +3,14 @@
 Sin modelo, sin base ni red. Se compara como en `redactor_frs_raices` (sin tildes ni mayusculas, por palabra o raiz). Las listas son amplias
 a proposito: si un requisito toca el tema aunque sea en parte, el tema cuenta como presente (es preferible no senalar que senalar de mas).
 
-La declaracion se lee de `ficha["integridad"]`: {"registros_electronicos": "si"|"no"|"no_se", "firma_electronica": idem}. El catalogo de la
-ficha todavia no tiene esos dos datos, asi que mientras no los tenga solo sale el aviso de que no se pudo controlar.
+La declaracion se lee de `ficha["integridad"]`: {"registros_electronicos": "si"|"no"|"no_se", "firma_electronica": idem}. La ficha no tiene
+un dato que diga con certeza que un sistema no es GxP, asi que todo sistema se trata como GxP: con los registros sin declarar (o «no se») se
+asume que si y el hallazgo lo dice. La firma sin declarar no dispara su tema: solo queda el aviso.
 """
 from .redactor_frs_raices import _compilar, normalizar
 
 CODIGO = "integridad_de_datos_sin_requisito"
+ASUMIDO = "integridad_de_datos_sin_requisito_asumido"      # los registros electronicos no estan declarados: se asume que si
 AVISO = "integridad_de_datos_sin_declarar"
 TEMA_FIRMA = "firma_electronica"
 
@@ -48,17 +50,17 @@ def _declarado(paquete) -> tuple:
 
 
 def temas_faltantes(textos: list, paquete) -> list:
-    """Los temas que ningun texto toca. [] si la ficha no declara ni registros ni firma electronica."""
+    """[(codigo, tema)] de los temas que ningun texto toca. [] si la ficha declara que no hay registros ni firma, o si no hay paquete."""
+    if not isinstance(paquete, dict):
+        return []
     registros, firma = _declarado(paquete)
-    if "si" not in (registros, firma):
+    if registros == "no" and firma != "si":
         return []
     planos = [normalizar(t) for t in textos]
-    return [tema for tema, patron in _PATRONES
+    return [(ASUMIDO if registros is None and tema != TEMA_FIRMA else CODIGO, tema) for tema, patron in _PATRONES
             if (tema != TEMA_FIRMA or firma == "si") and not any(patron.search(p) for p in planos)]
 
 
 def avisos(paquete) -> list:
-    """El aviso (no frena) de que el control quedo sin hacer, en todo o en la firma, porque la ficha no tiene el dato."""
-    registros, firma = _declarado(paquete)
-    sin_dato = (registros is None and firma != "si") or (registros == "si" and firma is None)
-    return [AVISO] if sin_dato else []
+    """El aviso (no frena) de que el tema de la firma quedo sin mirar porque la ficha no dice si el sistema la usa."""
+    return [AVISO] if _declarado(paquete)[1] is None else []

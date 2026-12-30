@@ -16,7 +16,7 @@ from . import config, lector_descripcion as ld, lector_lecturas, redactor_afirma
 from .lector_entrada import normalizar_linea
 
 AGENTE = "redactor_urs"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.14", "R-URS-VER-0.33"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-URS-INS-0.14", "R-URS-VER-0.34"
 TEMAS = ("control_acceso", "contrasenas", "sesion", "auditoria", "integridad_datos", "respaldo_restauracion", "desempeno",
          "disponibilidad", "firma_electronica", "segregacion_funciones", "cifrado_transmision", "validacion_entrada", "ninguno")
 CLASES = ("funcional", "no_funcional")
@@ -175,9 +175,10 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
         por_codigo = {p["codigo"]: p for p in paquete.get("procesos") or []}
         partes.append("<procesos>\n" + "\n".join(f'<proceso codigo="{_attr(c)}">{_sanear(por_codigo[c]["nombre"])}</proceso>'
                                                  for c in tanda["procesos"] if c in por_codigo) + "\n</procesos>")
-    if tanda["clase"] == "no_funcional" and paquete.get("ficha"):
+    ficha = {k: v for k, v in (paquete.get("ficha") or {}).items() if k != "integridad"}      # la declaracion la usa solo el control
+    if tanda["clase"] == "no_funcional" and ficha:
         lineas = []
-        for k, v in paquete["ficha"].items():
+        for k, v in ficha.items():
             if isinstance(v, dict):
                 lineas += [f"{k}.{c}: {_sanear(x)}" for c, x in v.items()]
             else:
@@ -389,7 +390,7 @@ def _texto_de_ficha(valor) -> str:
 def _valor_ficha(ficha: dict, ref: str):
     """El valor del grupo de la ficha («ia») o de uno de sus campos («ia.detalle»); None si no existe."""
     grupo, _, campo = ref.partition(".")
-    v = ficha.get(grupo)
+    v = None if grupo == "integridad" else ficha.get(grupo)      # la declaracion de integridad la usa el control: no es una fuente
     if v is None:
         return None
     if not campo:
