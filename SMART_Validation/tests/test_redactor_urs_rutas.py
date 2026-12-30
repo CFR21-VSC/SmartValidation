@@ -111,7 +111,7 @@ def srv_parcial():
 
 
 # ------------------------------------------------------------------ datos del proyecto
-def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="4", urs=True, detalles=None):
+def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimiento="4", urs=True, detalles=None, declara_integridad=True):
     """Deja el proyecto listo para redactar: mapa cerrado, levantamiento con `items` funciones «usa», categoria, HLRA y VP."""
     con = _con(s.db_path)
     con.isolation_level = None
@@ -164,7 +164,7 @@ def sembrar(s, pid, *, items=3, mapa=True, categoria=True, hlra=True, consentimi
             m["sig_id"] += 1
             m["inicio"] = "P1"
             assert alm_mapa.guardar(con, pid, 0, m, tipo="inicio", turno=0, autor="adm") == 1
-        if ficha_almacen.rev_actual(con, pid) == 0:       # el control de integridad de datos se prueba aparte: aca se declara que no
+        if declara_integridad and ficha_almacen.rev_actual(con, pid) == 0:       # el control de integridad de datos se prueba aparte: aca se declara que no
             datos = ficha_esquema.ficha_vacia()
             for k in ("registros_electronicos", "firma_electronica"):
                 datos["areas"]["identificacion"][k] = {"valor": "no", "origen": ficha_esquema.origen("declarado", "Cliente", "adm", 1.0)}

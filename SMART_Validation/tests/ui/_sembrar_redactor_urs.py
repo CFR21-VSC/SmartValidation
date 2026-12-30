@@ -1,6 +1,6 @@
 """Deja un proyecto de prueba listo (o incompleto) para el redactor de URS, con datos inventados, usando la misma siembra que
 tests/test_redactor_urs_rutas.py.
-Uso: _sembrar_redactor_urs.py <ruta_db> <project_id> <ruta_guion> [--con-urs] [--incompleto] [--sin-consentimiento]
+Uso: _sembrar_redactor_urs.py <ruta_db> <project_id> <ruta_guion> [--con-urs] [--incompleto] [--sin-consentimiento] [--sin-declarar]
 El guion de tandas se escribe en <ruta_guion> (el servidor de prueba lo lee en cada llamada, proveedor simulado)."""
 import json
 import os
@@ -24,7 +24,8 @@ def main(argv):
     s = SimpleNamespace(db_path=db, ruta_guion=Path(guion), guion=t.GUION_OK)
     incompleto = "--incompleto" in banderas
     t.sembrar(s, pid, items=0 if incompleto else 3, mapa=not incompleto, categoria=not incompleto, hlra=not incompleto,
-              consentimiento=None if (incompleto or "--sin-consentimiento" in banderas) else "4", urs=False)
+              consentimiento=None if (incompleto or "--sin-consentimiento" in banderas) else "4", urs=False,
+              declara_integridad="--sin-declarar" not in banderas)      # sin declarar: el guardado pasa por «Guardar igual»
     if "--con-urs" in banderas:
         ahora = time.time()
         con = _con(db)

@@ -176,7 +176,7 @@ def sembrar_frs(s, pid, *, urs=True, ficha=True, categoria=True, **kw):
     from _permisos_helper import _con
     from _redactor_helper import sembrar_documento
     from test_redactor_urs_rutas import sembrar
-    sembrar(s, pid, urs=False, categoria=categoria, items=0, **kw)
+    sembrar(s, pid, urs=False, categoria=categoria, items=0, declara_integridad=False, **kw)      # la ficha la pone este escenario
     _sembrar_levantamiento(s, pid)
     if urs:
         sembrar_documento(s, pid, "URS", urs_doc())
@@ -184,7 +184,7 @@ def sembrar_frs(s, pid, *, urs=True, ficha=True, categoria=True, **kw):
         con = _con(s.db_path)
         con.isolation_level = None
         try:
-            ficha_almacen.guardar(con, pid, 0, ficha_frs(), motivo=None, autor="adm", campos_cambiados=[])
+            assert ficha_almacen.guardar(con, pid, 0, ficha_frs(), motivo=None, autor="adm", campos_cambiados=[]) == 1
         finally:
             con.close()
 

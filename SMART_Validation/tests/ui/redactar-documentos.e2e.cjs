@@ -55,7 +55,7 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
   ok(malos.length === 0, 'archivos nuevos sin innerHTML, style=, .style., onclick=, alert(, confirm(, prompt( ni colores literales' + (malos.length ? ': ' + malos : ''));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sv_red_'));
   const vivo = path.join(tmp, 'guion.json'), gUrs = path.join(tmp, 'urs.json'), gHlra = path.join(tmp, 'hlra.json'), gX = path.join(tmp, 'x.json'), gFrs = path.join(tmp, 'frs.json');
-  const siembra = () => { py('_sembrar_redactor_urs.py', s.dbPath, PU, gUrs); py('_sembrar_redactor_hlra.py', s.dbPath, PX, gX, '--con-hlra', '--vp-viejo'); py('_sembrar_redactor_hlra.py', s.dbPath, PH, gHlra, '--vp-viejo'); };
+  const siembra = () => { py('_sembrar_redactor_urs.py', s.dbPath, PU, gUrs, '--sin-declarar'); py('_sembrar_redactor_hlra.py', s.dbPath, PX, gX, '--con-hlra', '--vp-viejo'); py('_sembrar_redactor_hlra.py', s.dbPath, PH, gHlra, '--vp-viejo'); };
   try {
     // ── 1. solo el URS encendido: el selector no ofrece el HLRA ──────────────────────────────────────────────
     s = await A.arrancar({ auth: true, env: envServidor(vivo, { REDACTORES_HABILITADOS: 'URS' }) });
@@ -144,7 +144,15 @@ const docElegido = (p) => p.locator('.sv-redactar-doc--activo .sv-redactar-doc__
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar URS$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     await p.click('button:has-text("Guardar URS")');
     await p.click('dialog button:has-text("Guardar URS")');
+    // la ficha no declara los registros electrónicos: el guardado lo dice y la persona siempre puede «Guardar igual»
+    await p.locator('dialog[open] h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
+    ok(/se asume que sí/.test(await p.locator('dialog[open]').innerText()), 'URS: el hallazgo de integridad dice que se asume que sí');
+    const igual = p.locator('dialog[open] button[type="submit"]:has-text("Guardar igual")');
+    ok((await igual.count()) === 1 && await igual.isDisabled(), 'URS: ofrece «Guardar igual», con la casilla sin marcar');
+    await p.locator('dialog[open] input[type="checkbox"]').check();
+    await igual.click();
     await p.locator('h2:text("URS guardado")').waitFor({ timeout: 30000 });
+    ok(/Quedó registrado que se guardó con \d+ inconsistencia\(s\) aceptada\(s\)/.test(await p.locator('body').innerText()), 'URS: queda registrado que se guardó con las inconsistencias aceptadas');
     ok(/URS-001/.test(await p.locator('.sv-redactor-panel--bien').innerText()), 'URS: se guardó con sus ids');
     await p.locator('.sv-redactar-doc[data-doc="URS"] .sv-pildora:has-text("Guardado")').waitFor({ timeout: 20000 });
     ok(/Guardado/.test(await p.locator('.sv-redactar-doc[data-doc="URS"]').innerText()), 'URS: el selector pasa a «Guardado»');
