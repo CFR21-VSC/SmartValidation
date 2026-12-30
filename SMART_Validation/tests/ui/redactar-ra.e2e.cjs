@@ -27,6 +27,8 @@ const PEL3 = 'Una alarma de temperatura de la camara no suena y el personal no d
 const PEL4 = 'Un termometro patron pierde su calibracion y se registran lecturas erroneas en el laboratorio';
 const MITIGACION = 'Revision de cada baja por el responsable del laboratorio antes de confirmarla';
 const CONTROL_SIN_FUENTE = 'El procedimiento de calibracion mensual del termometro patron';
+const PENDIENTE = 'Mitigación propuesta, pendiente de implementar y verificar';
+const CRITERIO = 'criterio_de_aceptacion_incumplido', ALTO = 'riesgo_alto_sin_control_ni_mitigacion';
 const MOTIVO = 'La conservacion del registro no tiene un modo de falla funcional propio';
 const FUND = 'Afecta la confiabilidad del registro de la muestra en el laboratorio';
 const riesgo = (urs, peligro, S, P, D, extra) => ({ urs, peligro, control: '', origenes: [], mitigacion: '', S, P, D, Pres: P, Dres: D, respaldo_residual: 'ninguno', fundamento: FUND, gap: '', fc: '', origen_peligro: [{ tipo: 'urs', ref: urs[0] }], contradiccion: false, ...(extra || {}) });
@@ -146,6 +148,14 @@ async function memoriaLibreGb() {
     };
     const pedirGuardado = async () => { await p.click('button:has-text("Guardar RA")'); await p.click('dialog button:has-text("Guardar RA")'); };
     const dlg = () => p.locator('dialog[open]');
+    const li = (cod) => dlg().locator('li[data-hallazgo="' + cod + '"]');
+    const conAvisos = () => dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
+    const codigos = async () => (await dlg().locator('li[data-hallazgo]').evaluateAll((l) => l.map((x) => x.dataset.hallazgo))).filter((c, i, t) => t.indexOf(c) === i).join();
+    const guardarIgual = async () => {
+      await dlg().locator('input[type="checkbox"]').check();
+      await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
+      await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
+    };
     const docRa = (pid) => p.evaluate(async (id) => { const r = await fetch('/api/projects/' + id + '/documents/RA'); return { st: r.status, t: await r.text() }; }, pid);
     const idsDe = (t) => [...new Set(t.match(/\bRA-\d{3}\b/g) || [])].sort().join(',');
 
@@ -178,7 +188,8 @@ async function memoriaLibreGb() {
     ok(await sel(a2, 'mitigacion').count() === 1 && (await sel(a2, 'mitigacion').inputValue()) === '' && (await a2.innerText()).includes(MITIGACION), '3. la mitigación aparece en el riesgo que la trae y arranca sin elegir');
     ok(await sel(a4, 'mitigacion').count() === 1 && (await sel(a4, 'mitigacion').inputValue()) === '', '3. el control sin fuente pasa a mitigación propuesta y también pide decidirla');
     const t4 = await a4.innerText();
-    ok(!/Control existente:/.test(t4) && t4.includes(CONTROL_SIN_FUENTE) && /Mitigación propuesta:/.test(t4), '3. el control que ninguna fuente describe no se muestra como control existente');
+    ok(!/Control existente:/.test(t4) && t4.includes(CONTROL_SIN_FUENTE) && t4.includes(PENDIENTE + ': ' + CONTROL_SIN_FUENTE),
+      '3. el control que ninguna fuente describe no se muestra como control existente sino como mitigación pendiente: ' + t4.replace(/\s+/g, ' ').slice(0, 300));
     await poner(a2, { S: 3, P: 2, D: 3, Pres: 2, Dres: 2 });
     await a2.locator('button:has-text("Aceptar")').click();
     await a2.locator('[role="alert"]').waitFor({ timeout: 10000 });
@@ -194,6 +205,7 @@ async function memoriaLibreGb() {
     await poner(a2, { mitigacion: 'aceptada' });
     await a2.locator('button:has-text("Aceptar")').click(); await aceptado(a2);
     const rrAceptada = await rr(a2);
+    ok((await a2.innerText()).includes('Mitigación propuesta: ' + MITIGACION), '4. la mitigación aceptada que baja el residual conserva su rótulo: ' + (await a2.innerText()).replace(/\s+/g, ' ').slice(0, 260));
     ok(rrAceptada < rrRechazada, '4. aceptar la mitigación baja el RR mostrado (rechazada ' + rrRechazada + ', aceptada ' + rrAceptada + ')');
     await poner(a1, CONF['codigo repetido']);
     await a1.locator('button:has-text("Aceptar")').click(); await aceptado(a1);
@@ -206,17 +218,23 @@ async function memoriaLibreGb() {
     await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Guardar RA$/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 15000 });
     ok(await p.locator('button:has-text("Guardar RA")').isEnabled(), 'con todo decidido, «Guardar RA» se habilita');
 
-    // sin hallazgos: guarda directo
+    // sin inconsistencias de armado, quedan los dos avisos del criterio del documento: se listan y «Guardar igual» lo registra
     await pedirGuardado();
-    await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
+    await conAvisos();
+    const tCrit = (await li(CRITERIO).allInnerTexts()).join(' '), tAlto = (await li(ALTO).allInnerTexts()).join(' ');
+    ok((await codigos()) === [CRITERIO, ALTO].join(), '6. guardar avisa solo el criterio de aceptación y el riesgo alto sin control: ' + (await codigos()));
+    ok(['RA-001', 'RA-003', 'RA-004'].every((i) => tCrit.includes(i)) && !tCrit.includes('RA-002') && tAlto.includes('RA-001') && !/RA-00[234]/.test(tAlto),
+      '6. cada aviso nombra sus riesgos: ' + (tCrit + ' | ' + tAlto).replace(/\s+/g, ' '));
+    ok(await dlg().locator('button[data-corregir]').count() === 0 && (await docRa(PA)).st === 404, '6. sin corrección automática y todavía no se guardó nada');
+    await guardarIgual();
     const dA = await docRa(PA);
+    ok(dA.t.includes('autoverificacion_aceptada') && dA.t.includes(CRITERIO) && dA.t.includes(ALTO), '6. la decisión queda registrada en el documento');
     ok(dA.st === 200 && idsDe(dA.t) === 'RA-001,RA-002,RA-003,RA-004', '7. el RA queda guardado con ids RA-001…RA-004 continuos: ' + idsDe(dA.t));
     ok(!IA.test(await p.locator('body').innerText()) && !IA.test(dA.t), '9. ni la pantalla ni el documento dicen «asistencia de IA» ni «revisado por una persona»');
     const dirA = await p.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length, h: location.hash + location.search }));
     ok(dirA.l === 0 && dirA.s === 0 && dirA.h === '#proyecto/' + PA + '/redactar?doc=RA', '9. sin almacenamiento del navegador y solo el tipo de documento en la dirección');
 
     // ── PB. Hallazgo CON corrección: detección residual 1 sin control existente (residual_sin_control, corrección D = 2) ──────────────
-    const li = (cod) => dlg().locator('li[data-hallazgo="' + cod + '"]');
     await aTrabajo(PB);
     await aceptarTodo({ ...CONF, 'codigo repetido': { S: 4, P: 3, D: 2, Pres: 3, Dres: 1 } }, true);
     await pedirGuardado();
@@ -227,10 +245,14 @@ async function memoriaLibreGb() {
     ok(await dlg().locator('button[type="submit"]:has-text("Guardar igual")').isDisabled(), '6. «Guardar igual» queda deshabilitado hasta marcar la casilla');
     ok((await docRa(PB)).st === 404, '6. no se escribió ningún RA todavía');
     await dlg().locator('button[data-corregir]').click();
-    await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });
+    // aplicada la corrección, el diálogo vuelve con lo que queda para decidir
+    await li('residual_sin_control').waitFor({ state: 'detached', timeout: 30000 });
+    await conAvisos();
+    ok((await codigos()) === [CRITERIO, ALTO].join() && (await docRa(PB)).st === 404, '7. tras «Aplicar corrección» quedan solo los avisos del criterio y no se guardó todavía: ' + (await codigos()));
+    await guardarIgual();
     const dB = await docRa(PB);
-    ok(dB.st === 200 && idsDe(dB.t) === 'RA-001,RA-002,RA-003,RA-004', '7. «Aplicar corrección» guarda el RA con ids RA-001…RA-004: ' + idsDe(dB.t));
-    ok(!/autoverificacion_aceptada/.test(dB.t) && !IA.test(await p.locator('body').innerText()) && !IA.test(dB.t), '6. con la corrección aplicada no queda ninguna inconsistencia aceptada ni leyenda de IA');
+    ok(dB.st === 200 && idsDe(dB.t) === 'RA-001,RA-002,RA-003,RA-004', '7. el RA corregido se guarda con ids RA-001…RA-004: ' + idsDe(dB.t));
+    ok(dB.t.includes(CRITERIO) && !dB.t.includes('residual_sin_control') && !IA.test(await p.locator('body').innerText()) && !IA.test(dB.t), '6. lo corregido no queda como inconsistencia aceptada ni hay leyenda de IA');
 
     // ── PD. Hallazgo SIN corrección: matriz plana (aplanamiento); queda solo «Guardar igual» ──────────────────────────────────
     await p.goto('about:blank');
@@ -244,7 +266,7 @@ async function memoriaLibreGb() {
     await aceptarTodo(CONF_D, false);
     await pedirGuardado();
     await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
-    ok(await li('aplanamiento').count() === 1 && await dlg().locator('li').count() === 1 && await dlg().locator('button[data-corregir]').count() === 0 && await dlg().locator('button:has-text("Aplicar corrección")').count() === 0,
+    ok((await codigos()) === ['aplanamiento', CRITERIO].join() && await dlg().locator('button[data-corregir]').count() === 0 && await dlg().locator('button:has-text("Aplicar corrección")').count() === 0,
       '6. un hallazgo sin corrección no ofrece «Aplicar corrección»');
     ok(await dlg().locator('button:has-text("Guardar igual")').count() === 1 && (await docRa(PD)).st === 404, '6. ofrece solo «Guardar igual» (y «Volver a revisar») y no se guardó nada');
     await dlg().locator('input[type="checkbox"]').check();
@@ -265,6 +287,7 @@ async function memoriaLibreGb() {
     await dlg().locator('h2:has-text("El sistema encontró una inconsistencia")').waitFor({ timeout: 30000 });
     ok(await li('exclusion_indebida').count() === 1 && (await docRa(PE)).st === 404, '10. guardar avisa la exclusión señalada y no guarda todavía');
     ok(await li('coherencia_no_realizada').count() === 1, '12. si la lectura de coherencia falla, guardar también lo avisa');
+    ok(await li(CRITERIO).count() === 3 && await li(ALTO).count() === 1, '10. junto a eso se listan el criterio de aceptación y el riesgo alto sin control');
     await dlg().locator('input[type="checkbox"]').check();
     await dlg().locator('button[type="submit"]:has-text("Guardar igual")').click();
     await p.locator('h2:text("RA guardado")').waitFor({ timeout: 30000 });

@@ -54,10 +54,10 @@ def test_dos_rondas_solo_para_el_frs():
         assert redactor_perfiles.perfil_de(tipo).rondas_repesca == 1, tipo
 
 
-def test_el_ra_sigue_sin_tope_de_urs():
+def test_el_ra_tambien_tiene_tope_de_urs_y_el_reparto_base_no():
     p = _paquete_141()
     assert max(len(t["items"]) for t in ta.particionar(p)) > 15
-    assert max(len(t["items"]) for t in ra_ta.particionar(p)) > 15
+    assert max(len(t["items"]) for t in ra_ta.particionar(p)) <= 15
     assert max(len(t["items"]) for t in ta.repesca([{"id": r["id"]} for r in p["urs"]["requisitos"]], p, [])) > 15
 
 
