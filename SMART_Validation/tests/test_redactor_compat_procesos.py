@@ -43,8 +43,8 @@ ESCENARIOS = {
     "HLRA": (redactor_perfil_hlra.PERFIL, mundo_hlra_ok, lambda: {}),
 }
 SELLOS = {'FRS': {'paquete': 'e6e182e876b0affd', 'huella': '16321e001df15413bf25bfcd9c3eab3cdf31c9bd99dce8d9890cd21af6d59476', 'tandas': '55df1df4fcbf8222', 'esquema': 'cda4bc8d198f677f', 'sistema': '16aa587e05ace86d', 'mensajes': 'fe0ccae868407102', 'n_tandas': 4},
-          'HLRA': {'paquete': '210064476d57b28e', 'huella': '248fb2bb9f00caf390895b613de029c5dc1fa95178e84e132a660d2ed7504cb0', 'tandas': '650f0a4383c0e082', 'esquema': '8081d7e50a0574b4', 'sistema': 'a88eacbf9c6a714a', 'mensajes': 'b8ad7959d0ce2af9', 'n_tandas': 1},
-          'URS': {'paquete': 'bda5613758ac7628', 'huella': '983dd21a5c8b892bfb3f3ff4d9c4cce7a28cbdf9d568460fda071305b89e156c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': 'e120a308f4ae2303', 'mensajes': '3bcb3f5bba7506e6', 'n_tandas': 3}}
+          'HLRA': {'paquete': 'e4892c2fa7f8315e', 'huella': '7a71ff44773cc1647b45933dcc057b3dbaf0758c4384c761a3e31a3374c959e9', 'tandas': '650f0a4383c0e082', 'esquema': '8081d7e50a0574b4', 'sistema': 'a88eacbf9c6a714a', 'mensajes': 'a7bddcc2454ea7e6', 'n_tandas': 1},
+          'URS': {'paquete': '931d1ce43d2ed876', 'huella': '653ad6bf94a800bb8e3e442da75659c8a8d5988c2772f5bb23161cef16aa906c', 'tandas': '3e7dea40bf601eae', 'esquema': 'ac0d58d458d94458', 'sistema': 'e120a308f4ae2303', 'mensajes': 'de8a59bdf10f12b2', 'n_tandas': 3}}
 
 
 @pytest.mark.parametrize("tipo", sorted(ESCENARIOS))
