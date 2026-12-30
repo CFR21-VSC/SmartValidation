@@ -137,6 +137,8 @@ def ficha_para_hlra(datos) -> dict:
             v = d.get("valor") if isinstance(d, dict) else None
             if isinstance(v, str) and v.strip():
                 vals[k] = fu._texto(v, 500)
+        if area == "ia":
+            vals = fu.ia_declarada(vals)
         if vals:
             out[area] = vals
     out.update({k: v for k, v in base.items() if k in ("roles_usuarios", "interfaces")})

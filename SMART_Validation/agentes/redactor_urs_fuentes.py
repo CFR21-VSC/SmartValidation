@@ -188,9 +188,15 @@ def ficha_para_redactor(datos) -> dict:
                 out.append(fila)
         return out
 
-    res = {"instalacion": area("instalacion", _FICHA_INSTALACION), "ia": area("ia", _FICHA_IA),
+    res = {"instalacion": area("instalacion", _FICHA_INSTALACION), "ia": ia_declarada(area("ia", _FICHA_IA)),
            "roles_usuarios": filas("roles_usuarios", _COLS_ROLES), "interfaces": filas("interfaces", _COLS_INTERFACES)}
     return {k: v for k, v in res.items() if v}
+
+
+def ia_declarada(vals: dict) -> dict:
+    """El grupo de IA de la ficha tal como va a los redactores: {} cuando la ficha dice que el sistema NO incluye IA. Un «no» no fija
+    ninguna condicion del sistema, y asi ningun documento escribe una frase sobre una funcion que no existe."""
+    return {} if isinstance(vals, dict) and vals.get("incluye_ia") == "no" else vals
 
 
 def declaracion_de_integridad(datos) -> dict:

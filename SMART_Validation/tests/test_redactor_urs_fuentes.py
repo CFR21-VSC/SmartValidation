@@ -255,7 +255,14 @@ def test_ficha_no_lleva_nombres_de_personas():
     f = fu.ficha_para_redactor(ficha_con_personas())
     assert "Pérez" not in json.dumps(f, ensure_ascii=False)
     assert f["roles_usuarios"] == [{"rol": "Analista", "cantidad": 4}] and f["instalacion"] == {"planta": "Planta Norte"}
-    assert f["ia"] == {"incluye_ia": "no"} and f["interfaces"][0]["nombre"] == "Equipo HPLC"
+    assert "ia" not in f and f["interfaces"][0]["nombre"] == "Equipo HPLC"       # la ficha dice que no hay IA: el grupo no viaja
+
+
+def test_el_grupo_de_ia_viaja_solo_si_la_ficha_no_lo_niega():
+    assert fu.ia_declarada({"incluye_ia": "no", "detalle": "x"}) == {}
+    assert fu.ia_declarada({"incluye_ia": "si", "decide_gxp": "no"}) == {"incluye_ia": "si", "decide_gxp": "no"}
+    assert fu.ia_declarada({"incluye_ia": "no_se"}) == {"incluye_ia": "no_se"}
+    assert fu.ia_declarada({}) == {}
 
 
 def test_ficha_vacia_se_informa():
