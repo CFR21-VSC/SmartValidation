@@ -286,6 +286,11 @@
         const crudo = typeof d._marcaBlancaNombre === 'string' ? d._marcaBlancaNombre : (typeof pb.marcaBlancaNombre === 'string' ? pb.marcaBlancaNombre : '');
         return { activa: activa, nombre: activa ? crudo.trim() : '' };
     }
+    // Autoria que llevan los metadatos del PDF (Libro y documento suelto): solo la marca, nunca personas ni texto del usuario.
+    function autoriaPdf(marcaBlanca) {
+        const autor = marcaBlanca ? 'Validation Suite' : 'DRP Assurance — Alfa';
+        return { author: autor, creator: autor, producer: marcaBlanca ? 'Validation Suite' : 'DRP Assurance' };
+    }
     function logoPrincipal() {
         return global.VS_LOGO_PROPIO === true && global.VS_LOGO_DATAURL ? global.VS_LOGO_DATAURL : TEMA.logoMarca();
     }
@@ -664,6 +669,7 @@
         vsFormatTitleCasing,
         vsToSentenceCase,
         getDocumentCode,
+        autoriaPdf,
         getStatusColor,
         formatDateLong,
         formatDateShort,

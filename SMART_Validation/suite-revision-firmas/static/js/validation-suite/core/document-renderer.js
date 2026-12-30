@@ -497,6 +497,14 @@
             logoCliente: b ? { logo: b.logo, nombre: b.name || '' } : null
         };
     }
+    // Metadatos del PDF suelto: titulo y codigo del documento, mas la autoria de la marca. Nada mas.
+    function infoDelDocumento(data, marcaBlanca) {
+        const doc = data.document || {};
+        const conCodigo = doc.code || (data.package && data.package.code);
+        const titulo = [doc.titleEs || data.titleEs || doc.headerTitle, conCodigo ? VS.templateBase.getDocumentCode(data) : '']
+            .filter(Boolean).join(' — ').replace(/\s+/g, ' ').trim();
+        return Object.assign(titulo ? { title: titulo } : {}, VS.templateBase.autoriaPdf(marcaBlanca));
+    }
     function hoyCorto() { try { return new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } }
     function tapaLibroFirmas(data, marcaBlanca) {
         const T = VS.tema, pk = data.package || {}, doc = data.document || {};
@@ -569,6 +577,7 @@
             pageOrientation: 'portrait',
             pageMargins: tb.PAGE_MARGINS,
             content: content,
+            info: infoDelDocumento(data, marcaBlanca),
             background: conTapa ? undefined : tb.buildBackground(data),     // con tapa azul el copyright de la portada no se dibuja
             header: function (currentPage, pageCount) {
                 if (conTapa && currentPage === pageCount) return null;      // contratapa
@@ -647,7 +656,7 @@
         if (!data.type) errors.push('Falta campo "type"');
         if (!data.package) errors.push('Falta campo "package"');
         else {
-            if (!data.package.code) errors.push('Falta package.code');
+            if (!data.package.code && !(data.document && data.document.code)) errors.push('Falta package.code');
             if (!data.package.systemName) errors.push('Falta package.systemName');
             if (!data.package.client) errors.push('Falta package.client');
         }

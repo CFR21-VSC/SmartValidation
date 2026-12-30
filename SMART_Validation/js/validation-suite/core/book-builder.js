@@ -1558,13 +1558,10 @@
             header: bookHeader,
             footer: bookFooter,
             pageBreakBefore: pageBreakBefore,
-            info: {
+            info: Object.assign({
                 title: 'Libro de Validación' + (pkg.code ? ' — ' + pkg.code : ''),
-                author: marcaBlanca ? 'Validation Suite' : 'DRP Assurance — Alfa',
-                subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : ''),
-                creator: marcaBlanca ? 'Validation Suite' : 'DRP Assurance — Alfa',
-                producer: marcaBlanca ? 'Validation Suite' : 'DRP Assurance'
-            },
+                subject: (pkg.systemName || '') + (pkg.systemVersion ? ' v' + pkg.systemVersion : '')
+            }, tb.autoriaPdf(marcaBlanca)),
             defaultStyle: {
                 fontSize: T.tamano.cuerpo,
                 color: tb.VS_COLORS.text,
