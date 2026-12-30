@@ -251,6 +251,15 @@ def test_los_delimitadores_escritos_en_el_manual_no_abren_ni_cierran_nada(base, 
             assert '<urs id="URS-999"' not in u
 
 
+def test_las_reglas_del_frs_llegan_al_ra(base):
+    mensajes = [c["usuario"] for c in base.llamadas("RA")]
+    assert inv.reglas_del_frs(base.docs["FRS"]) and any("<regla " in m for m in mensajes)
+    assert inv.reglas_en_el_ra(base.docs["FRS"], mensajes) == []
+    assert inv.reglas_en_el_ra(base.docs["FRS"], [re.sub(r"<regla .*?</regla>", "", m, flags=re.S) for m in mensajes])      # sin ellas, falla
+    marcados = {u for m in mensajes for u in re.findall(r'<urs id="([^"]+)"[^>]* logica="a_confirmar">', m)}
+    assert marcados == set(inv.urs_con_logica_no_documentada(base.docs["FRS"]))
+
+
 # ── comportamientos de la cadena ─────────────────────────────────────────
 
 def test_el_frs_que_omite_un_urs_frena_y_guardar_igual_queda_registrado(sembrada):

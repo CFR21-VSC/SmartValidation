@@ -279,7 +279,8 @@ def test_el_documento_trae_las_dos_tablas():
 def test_el_frs_guardado_se_lee_igual_con_y_sin_las_secciones_nuevas():
     con = dfr.frs_de_documento(tf.armar(items=items_con_logica(), paquete=PAQUETE)["documento"])
     sin = dfr.frs_de_documento(tf.armar(paquete=PAQUETE)["documento"])
-    assert con == sin and con["ignoradas"] == 0
+    nuevas = ("reglas", "urs_logica_a_confirmar")          # lo unico que cambian las secciones nuevas
+    assert {k: v for k, v in con.items() if k not in nuevas} == {k: v for k, v in sin.items() if k not in nuevas} and con["ignoradas"] == 0
 
 
 def test_un_item_guardado_sin_los_campos_nuevos_sigue_armando():

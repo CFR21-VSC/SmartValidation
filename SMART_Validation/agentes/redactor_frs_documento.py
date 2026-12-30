@@ -703,10 +703,11 @@ GRUPO_INTERFACES = "Interfaces"
 def frs_de_documento(doc) -> dict:
     """Lee el FRS guardado (el JSON, no el resumen del motor): {"codigo","version","gamp","requisitos": [{"id","clase","grupo","urs","texto","tipo",
     "criticidad","protocolo"}], "desempeno": [{"rotulo","objetivo","urs"}], "errores": [{"rotulo","comportamiento","notificacion"}], "grupos",
-    "interfaces", "repetidos", "ignoradas"}. Lee los ids de «URS Origen» por patron (acepta « | » y «, »). Una fila de la tabla de
+    "interfaces", "reglas": [{"rotulo","entradas","texto","resultado","urs","origen"}], "urs_logica_a_confirmar": [URS], "repetidos",
+    "ignoradas"}. Lee los ids de «URS Origen» por patron (acepta « | » y «, »). Una fila de la tabla de
     requisitos sin un id valido no entra y se cuenta en `ignoradas`. El tipo de una interfaz queda vacio: su tabla no lo trae. No lanza."""
     salida = {"codigo": "", "version": "", "gamp": "", "requisitos": [], "desempeno": [], "errores": [], "grupos": [], "interfaces": [],
-              "repetidos": 0, "ignoradas": 0}
+              "reglas": [], "urs_logica_a_confirmar": [], "repetidos": 0, "ignoradas": 0}
     if not isinstance(doc, dict):
         return salida
     try:
@@ -731,11 +732,22 @@ def frs_de_documento(doc) -> dict:
                 for f in sec["filas"]:
                     if isinstance(f, list) and len(f) >= 2 and _txt(f[0]):
                         salida["errores"].append({"rotulo": _txt(f[0]), "comportamiento": _txt(f[1]), "notificacion": _txt(f[2]) if len(f) > 2 else ""})
+            elif titulo == _norm(TITULO_REGLAS):
+                for f in sec["filas"]:
+                    if isinstance(f, list) and len(f) >= 5 and _txt(f[2]):
+                        salida["reglas"].append({"rotulo": _txt(f[0]), "entradas": _txt(f[1]), "texto": _txt(f[2]), "resultado": _txt(f[3]),
+                                                 "urs": list(dict.fromkeys(fu_urs.RE_ID_URS.findall(_txt(f[4]).upper()))),
+                                                 "origen": _txt(f[5]) if len(f) > 5 else ""})
+            elif titulo == _norm(TITULO_LOGICA):
+                for f in sec["filas"]:
+                    if isinstance(f, list) and f:
+                        salida["urs_logica_a_confirmar"] += [u for u in fu_urs.RE_ID_URS.findall(_txt(f[0]).upper())
+                                                             if u not in salida["urs_logica_a_confirmar"]]
         salida["grupos"] = list(dict.fromkeys(r["grupo"] for r in salida["requisitos"] if r["clase"] == "funcional" and r["grupo"]))
         salida["interfaces"] = [r["id"] for r in salida["requisitos"] if r["clase"] == "interfaz"]
     except Exception:
         return {"codigo": "", "version": "", "gamp": "", "requisitos": [], "desempeno": [], "errores": [], "grupos": [], "interfaces": [],
-                "repetidos": 0, "ignoradas": 0}
+                "reglas": [], "urs_logica_a_confirmar": [], "repetidos": 0, "ignoradas": 0}
     return salida
 
 

@@ -34,6 +34,25 @@ def verificar_particion(tandas: list, paquete: dict) -> None:
     frs_ta.verificar_particion(tandas, sin_ira(paquete))
 
 
+def reglas_por_frs(paquete: dict, urs_ids=None) -> tuple:
+    """({FRS-id: [reglas]}, reglas sin donde colgar) de las reglas de `urs_ids` (None: todos). La regla de un URS va bajo cada requisito
+    funcional del FRS que lo traza; si ninguno es funcional, bajo el primero que lo trace (el de interfaz); si ninguno lo traza, se cuenta."""
+    frs = paquete.get("frs") or {}
+    colgadas, sin_lugar = {}, 0
+    for regla in frs.get("reglas") or []:
+        suyos = [u for u in regla["urs"] if urs_ids is None or u in urs_ids]
+        colgada = False
+        for u in suyos:
+            trazan = [r for r in frs.get("requisitos") or [] if u in (r.get("urs") or [])]
+            for r in [r for r in trazan if r.get("clase") != "interfaz"] or trazan[:1]:
+                colgada = True
+                lista = colgadas.setdefault(r["id"], [])
+                if regla not in lista:
+                    lista.append(regla)
+        sin_lugar += bool(suyos) and not colgada
+    return colgadas, sin_lugar
+
+
 def brechas(paquete: dict) -> list:
     """[{"id", "titulo"}] de lo que el RA tiene que tratar: las brechas del HLRA y los puntos abiertos del URS («PA-001» por su posicion)."""
     puntos = (paquete.get("urs") or {}).get("puntos_abiertos") or []

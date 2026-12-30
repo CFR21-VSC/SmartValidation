@@ -210,6 +210,7 @@ def ra(usuario: str, perillas: dict) -> dict:
     items = _items_de_fuentes(usuario)
     frs_por_urs = {}
     for attrs, texto in _bloques("frs", usuario):
+        texto = texto.split("\n<regla")[0]          # las reglas van como hijos: el control que se copia es el requisito
         for u in attrs.get("urs", "").split():
             frs_por_urs.setdefault(u, (attrs["id"], texto))
     urs_del_mensaje = _bloques("urs", usuario) or [({"id": a["urs"]}, c) for a, c in _bloques("repesca", usuario)]

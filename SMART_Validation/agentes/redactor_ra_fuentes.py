@@ -38,8 +38,14 @@ def _avisar_citas(docs_motor: dict):
 
 def _frs_del_paquete(doc) -> dict:
     lectura = fdoc.frs_de_documento(doc)
-    return {"existe": True, "requisitos": [{"id": r["id"], "urs": list(r["urs"]), "texto": r["texto"], "clase": r["clase"]}
-                                           for r in lectura["requisitos"]]}
+    salida = {"existe": True, "requisitos": [{"id": r["id"], "urs": list(r["urs"]), "texto": r["texto"], "clase": r["clase"]}
+                                             for r in lectura["requisitos"]]}
+    # solo si las hay: un FRS sin esas tablas deja el paquete (y su huella) como estaba
+    if lectura["reglas"]:
+        salida["reglas"] = lectura["reglas"]
+    if lectura["urs_logica_a_confirmar"]:
+        salida["logica_a_confirmar"] = lectura["urs_logica_a_confirmar"]
+    return salida
 
 
 def destinos_del_frs(doc) -> dict:

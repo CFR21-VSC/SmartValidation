@@ -107,7 +107,28 @@ def codigos_de_documentos(doc: dict, titulo: str) -> list:
     return [texto(f[1]) for f in filas(doc, titulo)]
 
 
+def reglas_del_frs(frs: dict) -> list:
+    """[(texto de la regla, [urs])] de la tabla de calculos y reglas."""
+    return [(texto(f[2]), RE_URS.findall(texto(f[4]))) for f in filas(frs, "CÁLCULOS Y REGLAS DEL SISTEMA")]
+
+
 # ── invariantes ──────────────────────────────────────────────────────────
+
+def reglas_en_el_ra(frs: dict, mensajes: list) -> list:
+    """Toda regla del FRS guardado cuyo URS esta en una tanda del RA aparece en el mensaje de esa tanda. La unica excepcion es la del URS que
+    ningun requisito del FRS traza: no hay <frs> donde colgarla."""
+    trazados = {u for origen in frs_del_frs(frs).values() for u in origen}
+    fallas = []
+    for m in mensajes:
+        en_tanda = set(re.findall(r'<urs id="([^"]+)"', m))
+        dentro = " ".join(re.findall(r"<regla [^>]*>(.*?)</regla>", m, re.S))
+        tanda = (re.search(r'<tanda id="([^"]+)"', m) or [None, "?"])[1]
+        for regla, urs in reglas_del_frs(frs):
+            for u in set(urs) & en_tanda & trazados:
+                if " ".join(regla.split()) not in dentro:
+                    fallas.append(f"RA {tanda}: falta la regla de {u}: {regla}")
+    return fallas
+
 
 def _secuencia(nombre: str, ids: list) -> list:
     fallas, por_prefijo = [], {}

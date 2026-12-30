@@ -17,7 +17,7 @@ from . import lector_descripcion as ld, lector_lecturas, redactor_base_modelo as
 from . import config, redactor_ra_coherencia as coh, redactor_ra_consolidar as cons, redactor_afirmaciones as af, redactor_ra_control as ctl, redactor_ra_infra as infra, redactor_ra_residual as res, redactor_ra_tandas as tr, redactor_ra_textos as tx, redactor_urs_modelo as um
 
 AGENTE, TIPO = "redactor_ra", "RA"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.2", "R-RA-VER-0.5"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-RA-INS-0.2", "R-RA-VER-0.6"
 CLASES = ("riesgo", "exclusion")
 TIPOS_ORIGEN, TIPOS_CITA = ctl.TIPOS_ORIGEN, ctl.TIPOS_CITA
 URS_MAX, ORIGENES_MAX = 3, 3
@@ -35,12 +35,14 @@ MOTIVOS_DESCARTE = ("forma", "largo", "urs_inexistente", "urs_fuera_de_alcance",
                     # al editar el control, o como ajuste visible de lo que propuso el modelo: una lista de roles no es un control
                     "control_sin_accion",
                     # aviso, no un descarte: items que citan los requisitos de la tanda y no entraron bajo el tope
-                    "item_citado_sin_lugar")
+                    "item_citado_sin_lugar",
+                    # aviso: una regla del FRS cuyo URS ningun requisito funcional ni de interfaz traza
+                    "regla_sin_frs_donde_colgar")
 CAMPOS_EDITABLES = ("control", "mitigacion")
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
 _RUTA_PROMPT, _RUTA_PROMPT_Q = os.path.join(_DIR, "redactor_ra.sistema.txt"), os.path.join(_DIR, "redactor_ra.calificado.txt")
-_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|gap|urs_relacionado|solo_fuentes|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
+_DELIMITADOR = re.compile(r"<\s*/?\s*(frs|regla|gap|urs_relacionado|solo_fuentes|riesgo|exclusion|control|mitigacion|repesca)\b", re.IGNORECASE)
 _CLAVES_RIESGO = frozenset(("urs", "peligro", "control", "origenes", "mitigacion", "S", "P", "D", "Pres", "Dres", "respaldo_residual",
                             "fundamento", "gap", "fc", "origen_peligro", "contradiccion"))
 _CLAVES_EXCLUSION = frozenset(("urs", "motivo"))
@@ -80,6 +82,7 @@ EXPLICACION_DE_MOTIVO = {
     "control_sin_accion": "el control solo enumeraba roles o permisos, sin decir qué impide, exige, registra o detecta el sistema",
     "peligro_sin_cita": "el peligro no citaba en origen_peligro ninguna fuente del mensaje",
     "item_citado_sin_lugar": "un ítem citado por un requisito de la tanda no entró en el pedido por el tope de tamaño",
+    "regla_sin_frs_donde_colgar": "una regla de un requisito de la tanda no tiene un requisito funcional bajo el cual mostrarla",
 }
 # La repesca dirigida no viene de un descarte: la pide la lectura del documento entero.
 TEXTO_DIRIGIDA = ("La lectura del documento entero señaló que este requisito es una función del sistema con fallas propias: necesita un riesgo "
@@ -179,15 +182,20 @@ def mensaje_usuario(tanda: dict, paquete: dict) -> str:
               "<sistema>\n" + "\n".join(f"{k}: {_san(s.get(k))}" for k in ("nombre", "version", "cliente", "proveedor") if s.get(k)) + "\n</sistema>",
               f"<gamp>{_san(paquete['gamp'])}</gamp>"]
     a_procedimiento = set(paquete.get("urs_procedimiento") or [])
+    a_confirmar = set((paquete.get("frs") or {}).get("logica_a_confirmar") or [])
     for r in tr.urs_de_tanda(tanda, paquete):
         destino = ' destino="procedimiento"' if r["id"] in a_procedimiento else ""
-        partes.append(f'<urs id="{_attr(r["id"])}"{destino}>{_san(r["texto"])}</urs>')
+        logica = ' logica="a_confirmar"' if r["id"] in a_confirmar else ""
+        partes.append(f'<urs id="{_attr(r["id"])}"{destino}{logica}>{_san(r["texto"])}</urs>')
         if r.get("fuente"):
             partes.append(f'<fuente_urs id="{_attr(r["id"])}">{_san(r["fuente"])}</fuente_urs>')
     frs = {r["id"]: r for r in (paquete.get("frs") or {}).get("requisitos") or []}
+    reglas, _sin_lugar = tr.reglas_por_frs(paquete, set(tanda.get("items") or []))
     for fid in ctx["frs"]:
         r = frs[fid]
-        partes.append(f'<frs id="{_attr(fid)}" urs="{_attr(" ".join(r.get("urs") or []))}">{_san(r.get("texto"))}</frs>')
+        dentro = "".join(f'\n<regla nombre="{_attr(x["rotulo"])}">{_san(x["texto"])}; entradas: {_san(x["entradas"])}; '
+                         f'resultado: {_san(x["resultado"])}</regla>' for x in reglas.get(fid) or [])
+        partes.append(f'<frs id="{_attr(fid)}" urs="{_attr(" ".join(r.get("urs") or []))}">{_san(r.get("texto"))}{dentro}</frs>')
     por_ref = {i["ref"]: (d, i) for d in paquete.get("documentos") or [] for i in d["items"]}
     for d in paquete.get("documentos") or []:
         refs = [r for r in ctx["items"] if r in por_ref and por_ref[r][0] is d]
@@ -367,7 +375,7 @@ def _motivo_textos(textos: list, urs_ids: list, origenes: list, paquete: dict, c
     nombre = str((paquete.get("sistema") or {}).get("nombre") or "")
     if any(tx.juicio_sobre_el_sistema(t, nombre) for t in todos):
         return "juicio_de_aptitud"
-    base = _base(urs_ids, origenes, paquete)
+    base = _base(urs_ids, origenes, paquete) + " " + ctl.texto_de_reglas(origenes, paquete)       # las reglas del FRS citado dan cifras
     if control and not fm._cifras_ok(control, base):
         return "cifra_sin_origen"
     return "cifra_sin_origen" if any(not _cifras_respaldadas(t, base + " " + mostrado) for t in textos) else None
@@ -533,6 +541,9 @@ def verificar(texto, tanda: dict, paquete: dict) -> dict:
     sin_lugar = len(tr.citados_sin_lugar(tanda, paquete, ctx["items"]))
     if sin_lugar:       # que no pase en silencio
         descartados["item_citado_sin_lugar"] = sin_lugar
+    sin_frs = tr.reglas_por_frs(paquete, en_tanda)[1]
+    if sin_frs:
+        descartados["regla_sin_frs_donde_colgar"] = sin_frs
     pares = tr.pares_de_brechas(paquete)
     for clase, lista, motivo_de, armar in (("riesgo", crudo["riesgos"], lambda x: _motivo_riesgo(x, tanda, paquete, ctx, mostrado), _item_riesgo),
                                            ("exclusion", crudo["exclusiones"], lambda x: _motivo_exclusion(x, tanda, paquete, mostrado), _item_exclusion)):

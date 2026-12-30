@@ -592,7 +592,8 @@ def _tiene_termino_ajeno(item, paquete, permitidos, cache) -> bool:
     claves = _claves_con_memoria(cache)
     base = _base_de_item(item, paquete)
     control = campos.get("control")
-    if isinstance(control, str) and claves(control, base, permitidos):      # el control no se afloja
+    if isinstance(control, str) and ctl.cifras_en_reglas(claves(control, base, permitidos), control, base, ctl.origenes_vivos(item, paquete),
+                                                         paquete, claves, permitidos):      # el control no se afloja
         return True
     piezas = [item["texto"]] + [v for k, v in campos.items() if isinstance(v, str) and k in CAMPOS_TEXTO and k != "control"]
     vistos = (base, *_mostrado(item, paquete, cache))
@@ -626,7 +627,7 @@ def _premisa_sin_sostener(item, paquete, permitidos, cache) -> bool:
     if not citas:
         return False
     base = " ".join([ctl.texto_de_cita(o, paquete) for o in citas] + ctl.textos_de_urs(campos.get("urs"), paquete))
-    return _terminos_ajenos(_claves_con_memoria(cache), item["texto"], base, base, permitidos)
+    return _terminos_ajenos(_claves_con_memoria(cache), item["texto"], (base, ctl.texto_de_reglas(citas, paquete)), base, permitidos)
 
 
 def premisas(ctx):

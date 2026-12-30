@@ -336,6 +336,24 @@ def texto_del_origen(o: dict, paquete: dict) -> str:
     return fm._texto_del_origen(o, paquete)
 
 
+def texto_de_reglas(origenes: list, paquete: dict) -> str:
+    """Las reglas colgadas de los FRS que los origenes citan (texto, entradas y resultado, como van en el mensaje). Solo respaldan cifras."""
+    citados = {o["ref"] for o in origenes or [] if o.get("tipo") == "frs"}
+    if not citados:
+        return ""
+    colgadas = tr.reglas_por_frs(paquete)[0]
+    return " ".join(str(x.get(k) or "") for fid in sorted(citados) for x in colgadas.get(fid) or [] for k in ("texto", "entradas", "resultado"))
+
+
+def cifras_en_reglas(faltan: list, texto, fuentes: str, origenes: list, paquete: dict, claves, permitidos) -> list:
+    """De `faltan` [(clase, clave)] saca los numeros que dan las reglas de los FRS citados. Siglas y datos entre marcas quedan como estaban."""
+    reglas = texto_de_reglas(origenes, paquete)
+    if not faltan or not reglas:
+        return faltan
+    con = set(claves(texto, f"{fuentes} {reglas}", permitidos))
+    return [x for x in faltan if x[0] != "numero" or x in con]
+
+
 def base(urs_ids: list, origenes: list, paquete: dict) -> str:
     """Lo que respalda un texto: los URS que cita, los FRS que los trazan y lo que dicen los origenes citados."""
     por_id = fu_urs.por_id(paquete["urs"])
@@ -368,7 +386,8 @@ def motivo_control(item: dict, paquete: dict):
         if af.control_sin_fuente(texto, fuentes):
             return "control_sin_fuente"
         propio = str((paquete.get("sistema") or {}).get("nombre") or "")
-        if af.terminos_sin_fuente(texto, fuentes, [propio]):
+        faltan = af.claves_sin_fuente(texto, fuentes, [propio])
+        if cifras_en_reglas(faltan, texto, fuentes, vivos, paquete, af.claves_sin_fuente, [propio]):
             return "termino_sin_fuente"
         return "control_sin_accion" if solo_enumera_roles(texto, paquete) else None
     except Exception:      # noqa: BLE001

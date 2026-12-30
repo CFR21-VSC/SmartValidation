@@ -268,7 +268,7 @@ export function formatoUsd(n) {
 }
 
 // Se cuentan junto a los descartes, pero no son elementos descartados.
-const AVISOS_DE_CONTEXTO = ['item_citado_sin_lugar', 'pagina_citada_sin_lugar', 'pagina_recortada', 'detalle_sin_fuente'];
+const AVISOS_DE_CONTEXTO = ['item_citado_sin_lugar', 'regla_sin_frs_donde_colgar', 'pagina_citada_sin_lugar', 'pagina_recortada', 'detalle_sin_fuente'];
 
 // Pasos del avance: «T01: redactada (3 requisitos)» a partir del progreso del trabajo (sin texto de requisitos).
 export function resumenTanda(p) {
@@ -1063,6 +1063,7 @@ const MOTIVOS = {
   clase: 'clase desconocida', campos_de_clase: 'datos que no corresponden a su clase', urs_inexistente: 'URS inexistente', urs_fuera_de_alcance: 'URS fuera de alcance',
   urs_fuera_de_tanda: 'URS de otra tanda', valor_tecnico_sin_origen: 'valor técnico o sigla sin origen', protocolo_sin_origen: 'protocolo sin origen',
   item_citado_sin_lugar: 'aviso, no es un requisito: ítem del manual citado por un URS que no entró en la tanda por el tope de tamaño',
+  regla_sin_frs_donde_colgar: 'aviso, no es un requisito: regla del FRS cuyo URS no tiene un requisito bajo el cual mostrarla en la tanda',
   pagina_citada_sin_lugar: 'aviso, no es un requisito: página del manual citada por un URS que no entró en la tanda por el tope de tamaño',
   pagina_recortada: 'aviso, no es un requisito: página del manual citada que entró recortada por el tope de tamaño',
   regla_repetida_unida: 'una regla repetida que se unió a otra, con los URS de las dos',
