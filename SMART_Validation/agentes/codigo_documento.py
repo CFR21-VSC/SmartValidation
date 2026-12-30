@@ -1,4 +1,4 @@
-"""Codigo con el que se identifica el sistema en los documentos que arman los redactores (URS, FRS, RA, HLRA; el VP queda pendiente).
+"""Codigo con el que se identifica el sistema en los documentos que arman los redactores (URS, FRS, RA, HLRA y VP).
 
 El identificador interno del proyecto (proj_..., UUID, __demo__) no se imprime nunca. El codigo sale, en orden, del codigo del sistema de
 la ficha y despues de un codigo legible ya existente; sin ninguno, el documento lleva la sigla sola y el codigo de paquete queda vacio."""

@@ -8,7 +8,7 @@ escribe la persona: lo que falta sale como «Pendiente de definir», nunca inven
 import copy
 import re
 
-from . import nombres_documentos, redactor_afirmaciones as af, redactor_vp_modelo as mod
+from . import codigo_documento, nombres_documentos, redactor_afirmaciones as af, redactor_vp_modelo as mod
 
 PENDIENTE = "Pendiente de definir"
 _MESES = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -39,8 +39,9 @@ def hay_pq(paquete: dict) -> bool:
     return af.norm(estado_de(paquete, "PPQ")) == "obligatorio"
 
 
-def codigo_paquete(paquete: dict) -> str:
-    return paquete["sistema"]["codigo"][len("VP-"):]
+def codigo_paquete(paquete: dict, meta: dict = None) -> str:
+    """El sufijo de los codigos del plan y de sus documentos; «» si no hay uno imprimible (codigo_documento)."""
+    return codigo_documento.sufijo((meta or {}).get("codigo_sistema"), paquete["sistema"]["codigo"][len("VP-"):])
 
 
 def campos_de(item: dict) -> dict:
@@ -110,12 +111,11 @@ def _sec_referencia(paquete, tipo_validacion: str) -> dict:
             "intro": f"Datos del análisis de criticidad {h['codigo']} que guían las decisiones de este plan.", "filas": filas}
 
 
-def _sec_documentos(paquete, cat: dict) -> list:
-    codigo = codigo_paquete(paquete)
+def _sec_documentos(paquete, cat: dict, suf: str) -> list:
     filas = []
     for n, d in enumerate(aplican(paquete), 1):
         titulo = d["titulo"] + (" (opcional)" if af.norm(d["estado"]) == "opcional" else "")
-        filas.append([str(n), f"{d['sigla']}-{codigo}", titulo,
+        filas.append([str(n), codigo_documento.codigo(d["sigla"], suf), titulo,
                       cat["responsable_de_documento"].get(d["sigla"], cat["responsable_por_defecto"])])
     fuera = [d["sigla"] for d in paquete["documentos_hlra"] if af.norm(d["estado"]) == "no aplica"]
     notas = ["Al aprobarse este Plan, los demás documentos del paquete están pendientes; su aprobación se verifica al cierre en el VSR.",
@@ -125,12 +125,11 @@ def _sec_documentos(paquete, cat: dict) -> list:
             _nota(notas, "Notas sobre el paquete documental")]
 
 
-def _sec_cronograma(paquete, filas: list) -> list:
-    codigo = codigo_paquete(paquete)
+def _sec_cronograma(filas: list, suf: str) -> list:
     cuerpo = []
     for f in filas:
         c = campos_de(f)
-        documentos = [f"{x.strip()}-{codigo}" for x in c["documentos"].split(",") if x.strip()]
+        documentos = [codigo_documento.codigo(x.strip(), suf) for x in c["documentos"].split(",") if x.strip()]
         cuerpo.append([c["etapa"], _centrada(c["fecha"] or PENDIENTE), f["texto"], {"bullets": documentos}])
     return [_tabla("CRONOGRAMA DEL PROYECTO", ["Etapa", "Fecha", "Actividades", "Documentos"], [90, 80, 170, 115],
                    cuerpo or [["—", PENDIENTE, "Cronograma a definir.", "—"]]),
@@ -193,15 +192,14 @@ def _sec_cambios(cat: dict, n: int) -> list:
             _tabla("", ["Tipo de cambio", "Tratamiento"], [190, 265], [list(f) for f in cat["cambios_despues"]])]
 
 
-def _sec_criterios(paquete, cat: dict) -> list:
-    codigo = codigo_paquete(paquete)
+def _sec_criterios(paquete, cat: dict, suf: str) -> list:
     filas = []
     for criterio, verificacion, condicion in cat["criterios_aceptacion"]:
         if (condicion == "pq" and not hay_pq(paquete)) or (condicion == "brechas" and not paquete["hlra"]["gaps"]):
             continue
         # «{pq:…}» es el tramo de la lista de documentos que solo va si el proyecto tiene PQ
         verificacion = re.sub(r"\{pq:([^}]*)\}", r"\1" if hay_pq(paquete) else "", verificacion)
-        filas.append([str(len(filas) + 1), criterio, verificacion.replace("{c}", codigo)])
+        filas.append([str(len(filas) + 1), criterio, verificacion.replace("-{c}", f"-{suf}" if suf else "")])
     # el titulo va en una seccion propia delante del cartel: si lo llevara la tabla, el cartel saldria arriba, dentro de la seccion anterior
     return [{"tipo": "texto", "titulo": "CRITERIOS DE ACEPTACIÓN GENERALES", "bloques": []},
             {"tipo": "caja-criterio", "numero": None,
@@ -240,19 +238,19 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
                  _sec_responsabilidades(por_clase.get("responsable", [])),
                  _tabla("DEFINICIONES", ["Término", "Definición"], [110, 345], [list(f) for f in cat["definiciones"]]),
                  _sec_referencia(paquete, tipo_validacion)]
-    secciones += _sec_documentos(paquete, cat)
-    secciones += _sec_cronograma(paquete, por_clase.get("cronograma", []))
+    suf = codigo_paquete(paquete, meta)
+    secciones += _sec_documentos(paquete, cat, suf)
+    secciones += _sec_cronograma(por_clase.get("cronograma", []), suf)
     # los subtitulos «N.M» cuentan las secciones con titulo anteriores: calificacion es la 8, desviaciones la 10 y cambios la 11
     secciones.append(_sec_calificacion(paquete, textos["estrategia"]))
     secciones += _sub_calificacion(paquete, cat, 8)
     secciones.append({"tipo": "tabla-decisiones-tc", "titulo": "DECISIONES DE EJECUCIÓN — CRITERIOS DE RESULTADO",
                       "intro": "Cada caso de prueba ejecutado produce uno de los siguientes resultados, con la acción que corresponde."})
-    secciones += _sec_nc(cat, 10) + _sec_cambios(cat, 11) + _sec_criterios(paquete, cat)
+    secciones += _sec_nc(cat, 10) + _sec_cambios(cat, 11) + _sec_criterios(paquete, cat, suf)
     secciones.append(_sec_referencias(paquete, cat))
 
-    codigo = codigo_paquete(paquete)
     fecha, autor, anio = meta.get("fecha", ""), meta.get("autor", ""), meta.get("anio")
-    pkg = {**{k: v for k, v in h["package"].items() if v}, "code": codigo, "systemName": sis["nombre"], "systemVersion": sis["version"],
+    pkg = {**{k: v for k, v in h["package"].items() if v}, "code": suf, "systemName": sis["nombre"], "systemVersion": sis["version"],
            "systemSubtitle": "", "client": sis["cliente"], "vendor": sis["proveedor"]}
     if isinstance(anio, int) and not isinstance(anio, bool):
         pkg["year"] = anio
@@ -260,7 +258,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
     aplicables = {d["sigla"] for d in aplican(paquete)}
     documento = {
         "schemaVersion": "1.0", "type": "VP", "package": pkg,
-        "document": {"code": sis["codigo"], **nombres_documentos.portada("VP"), "version": "1.0", "issueDate": fecha, "status": "Borrador",
+        "document": {"code": codigo_documento.codigo("VP", suf), **nombres_documentos.portada("VP"), "version": "1.0", "issueDate": fecha, "status": "Borrador",
                      "processOwner": dueno, "gampCategory": h["categoria"], "normativeFramework": h["marco"],
                      "extras": {"Documento base (HLRA)": f"{h['codigo']} v{h['version']}", "Tipo de Validación": tipo_validacion}},
         "controlCambios": [{"version": "1.0", "fecha": fecha, "autor": autor, "descripcion": "Versión inicial"}],
@@ -274,4 +272,7 @@ def armar(items: list, paquete: dict, *, inventario: dict = None, base=None, met
 
 
 def meta_de(documentos, pid, usuario, datos_proyecto, ahora) -> dict:
-    return {"fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "anio": ahora.year, "version": "1.0"}
+    meta = {"fecha": f"{_MESES[ahora.month - 1]} {ahora.year}", "autor": usuario, "anio": ahora.year, "version": "1.0"}
+    if (datos_proyecto or {}).get("codigo_sistema"):
+        meta["codigo_sistema"] = datos_proyecto["codigo_sistema"]
+    return meta

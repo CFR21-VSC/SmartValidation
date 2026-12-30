@@ -2,7 +2,7 @@
 contradecir al HLRA guardado (categoria GAMP, documentos, alcance de PQ, IRO), cada afirmacion del modelo tiene que citar una fuente que
 exista y nada de lo aceptado puede faltar. Cada hallazgo se puede volver a editar o guardar igual con la decision registrada: los datos
 regulatorios nunca se corrigen solos."""
-from . import redactor_afirmaciones as _af
+from . import codigo_documento, redactor_afirmaciones as _af
 from . import redactor_vp_documento as vd, redactor_vp_modelo as mod
 from .redactor_base_autoverificar import Declaracion
 
@@ -31,9 +31,9 @@ def contra_el_hlra(ctx):
     esperado = f"{iro['indice']} — Nivel {iro['nivel']}" if iro["indice"] else "—"
     if valores.get("IRO Calculado") != esperado:
         out.append(("iro_distinto", "HLRA"))
-    codigo = vd.codigo_paquete(paquete)
+    suf = str((doc.get("package") or {}).get("code") or "")      # el sufijo con que se armo (ficha o codigo del proyecto)
     en_doc = [str(f[1]) for s in _secciones(ctx, "tabla", vd.TITULO_DOCUMENTOS) for f in s.get("filas") or []]
-    if sorted(en_doc) != sorted(f"{d['sigla']}-{codigo}" for d in vd.aplican(paquete)):
+    if sorted(en_doc) != sorted(codigo_documento.codigo(d["sigla"], suf) for d in vd.aplican(paquete)):
         out.append(("documentos_distintos_del_hlra", "DOCUMENTOS"))
     if (doc.get("validationScope") or {}).get("pq") is not vd.hay_pq(paquete):
         out.append(("alcance_pq_distinto", "PQ"))

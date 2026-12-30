@@ -15,7 +15,7 @@ from . import nombres_documentos
 from . import redactor_afirmaciones as af, redactor_vp_fuentes as fv
 
 AGENTE, TIPO = "redactor_vp", "VP"
-VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-VP-INS-0.1", "R-VP-VER-0.1"
+VERSION_INSTRUCCIONES, VERSION_VERIFICACION = "R-VP-INS-0.1", "R-VP-VER-0.2"
 CLASES_MODELO = ("proposito", "alcance_incluido", "alcance_excluido", "estrategia")
 CLASES = CLASES_MODELO + ("responsable", "cronograma")
 GRUPOS = {"proposito": "Propósito", "alcance_incluido": "Alcance incluido", "alcance_excluido": "Alcance excluido",

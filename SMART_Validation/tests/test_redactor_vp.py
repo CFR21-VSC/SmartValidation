@@ -231,7 +231,7 @@ def test_las_huellas_vigentes_estan_reservadas():
     with open(os.path.join(os.path.dirname(AQUI), "agentes", "versiones.json"), encoding="utf-8") as f:
         reservadas = json.load(f)
     for pieza, actual in mod.versiones_vigentes().items():
-        assert reservadas[f"redactor_vp.{pieza}"] == {actual["legible"]: actual["huella"]}
+        assert reservadas[f"redactor_vp.{pieza}"][actual["legible"]] == actual["huella"]      # las versiones anteriores quedan reservadas
 
 
 def escribir_generado(ruta):

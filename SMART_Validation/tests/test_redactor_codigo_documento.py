@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.dirname(AQUI))
 sys.path.insert(0, AQUI)
 
 from agentes import codigo_documento as cd, redactor_frs_documento as dfr, redactor_hlra_documento as dh  # noqa: E402
-from agentes import redactor_ra_documento as dra, redactor_urs_guardar as gu  # noqa: E402
+from agentes import redactor_perfil_vp, redactor_ra_documento as dra, redactor_urs_guardar as gu  # noqa: E402
+from agentes import redactor_vp_autoverificar as vav, redactor_vp_documento as vd  # noqa: E402
 
 PID = "proj_1798480661182_cbz70r"
 UUID = "3f2b8c1e-9a4d-4f6b-8c2a-1d5e7f9a0b3c"
@@ -98,9 +99,39 @@ def test_hlra_con_codigo_de_ficha(meta, ficha):
     assert "URS-LAB-SIS-014" in _lista_de_codigos(d, "Documentos de la Validación")
 
 
-def test_la_portada_del_hlra_recibe_el_codigo_de_la_ficha():
-    assert dh.meta_de({}, PID, "u", FICHA, AHORA)["codigo_sistema"] == "LAB-SIS 014"
-    assert "codigo_sistema" not in dh.meta_de({}, PID, "u", None, AHORA)
+# ── VP ──
+
+def _vp(codigo, meta=None):
+    import test_redactor_vp as tv
+    p = tv.paquete()
+    p["sistema"]["codigo"] = "VP-" + codigo
+    p["hlra"]["package"]["code"] = codigo
+    items = tv.redactado(p)["items"]
+    doc = vd.armar(items, p, meta={**tv.META, **(meta or {})}, confirmaciones=tv.CONF)["documento"]
+    return p, doc, items
+
+
+def test_vp_sin_codigo_usable():
+    p, d, items = _vp(PID)
+    assert d["document"]["code"] == "VP" and d["package"]["code"] == ""
+    texto = json.dumps(d, ensure_ascii=False)
+    assert PID not in texto and '-"' not in texto and "-{c}" not in texto and "{c}" not in texto
+    assert "URS" in _lista_de_codigos(d, vd.TITULO_DOCUMENTOS)
+    assert "Matriz de Trazabilidad de Requerimientos MTR\"" in texto
+    assert not [h for h in vav.contra_el_hlra({"paquete": p, "doc": d, "items": items}) if h[0] == "documentos_distintos_del_hlra"]
+
+
+def test_vp_con_codigo_de_ficha():
+    p, d, items = _vp(PID, FICHA)
+    assert d["document"]["code"] == "VP-LAB-SIS-014" and d["package"]["code"] == "LAB-SIS-014"
+    assert "URS-LAB-SIS-014" in _lista_de_codigos(d, vd.TITULO_DOCUMENTOS)
+    assert not [h for h in vav.contra_el_hlra({"paquete": p, "doc": d, "items": items}) if h[0] == "documentos_distintos_del_hlra"]
+
+
+def test_vp_y_hlra_llevan_el_codigo_de_la_ficha_en_la_portada():
+    for meta_de in (dh.meta_de, redactor_perfil_vp.PERFIL.meta_de):
+        assert meta_de({}, PID, "u", FICHA, AHORA)["codigo_sistema"] == "LAB-SIS 014"
+        assert "codigo_sistema" not in meta_de({}, PID, "u", None, AHORA)
 
 
 def test_datos_del_proyecto_para_la_portada_traen_el_codigo_de_la_ficha(monkeypatch):
