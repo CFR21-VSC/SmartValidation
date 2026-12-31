@@ -100,7 +100,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.deepStrictEqual(L.valoresAConfirmar(CAMPOS, { clase: 'exclusion', campos: {} }, {}).valores, {});
   });
   const CODIGOS = ['urs_sin_riesgo', 'riesgo_urs_invalido', 'severidad_bajo_piso', 'severidad_contradice_hlra', 'hlra_alto_sin_riesgo_alto', 'control_sin_fuente',
-    'residual_sin_control', 'residual_no_corresponde_al_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'rr_calculo', 'aplanamiento', 'id_duplicado', 'id_secuencia',
+    'residual_sin_control', 'residual_no_corresponde_al_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'mitigacion_deriva_al_proveedor', 'rr_calculo', 'aplanamiento', 'id_duplicado', 'id_secuencia',
     'id_preexistente', 'id_sin_item', 'id_asignado_ausente', 'id_formato', 'fuente_ausente', 'autoverificacion_fallo', 'total_riesgos', 'total_urs', 'total_fuera_de_alcance',
     'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total', 'exclusion_con_piso', 'termino_sin_fuente', 'brecha_sin_riesgo'];
   caso('RA: cada código de la autoverificación tiene texto propio, sin repetir el código', () => {
@@ -119,7 +119,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
     assert.strictEqual(t('residual_sin_control', 'RA-003'), 'un riesgo residual que baja sin un control citado ni una mitigación aceptada (RA-003)');
     assert.match(t('exclusion_con_piso', 'URS-005'), /^un requisito de un tema crítico que quedó sin riesgo \(URS-005\)$/);
     const textos = ['urs_sin_riesgo', 'exclusion_con_piso', 'riesgo_urs_invalido', 'severidad_bajo_piso', 'severidad_contradice_hlra', 'hlra_alto_sin_riesgo_alto',
-      'control_sin_fuente', 'residual_no_corresponde_al_control', 'residual_sin_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'rr_calculo', 'aplanamiento'].map((c) => t(c, '0'));
+      'control_sin_fuente', 'residual_no_corresponde_al_control', 'residual_sin_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'mitigacion_deriva_al_proveedor', 'rr_calculo', 'aplanamiento'].map((c) => t(c, '0'));
     assert.strictEqual(new Set(textos).size, textos.length);
     assert.deepStrictEqual(L.descartesPorMotivo({ control_sin_fuente: 1 }).map((x) => x.texto), ['un control que su fuente no dice']);
   });

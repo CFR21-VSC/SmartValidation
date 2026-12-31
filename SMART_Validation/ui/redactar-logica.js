@@ -116,6 +116,7 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   hlra_alto_sin_riesgo_alto: 'una función que el HLRA marca de riesgo alto y que no tiene ningún riesgo alto',
   residual_no_corresponde_al_control: 'un riesgo residual que baja más de lo que permite su control o su mitigación', residual_sin_control: 'un riesgo residual que baja sin un control citado ni una mitigación aceptada',
   residual_mayor_que_inicial: 'un riesgo residual mayor que el inicial', mitigacion_ref_inexistente: 'una mitigación que menciona un identificador que no existe',
+  mitigacion_deriva_al_proveedor: 'una mitigación que le deriva una averiguación al proveedor, que no la entrega: se confirma en el manual completo o se verifica en la prueba OQ',
   control_circular: 'un riesgo residual que baja apoyado en un control que es la misma función cuya falla describe el riesgo, o la que pide el requisito que traza',
   exclusion_indebida: 'una exclusión que no se sostiene: el requisito tiene riesgos, es de roles y permisos, pide un registro de auditoría o va al IRA sin ser de respaldo ni de infraestructura',
   bloqueo_sin_riesgo: 'un requisito crítico que manda impedir algo sin un riesgo de que ese bloqueo no actúe',

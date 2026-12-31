@@ -15,6 +15,7 @@ import test_redactor_ra_documento as trd  # noqa: E402
 from _frs_helper import _fila_urs  # noqa: E402
 from _ra_helper import docs_ra_ok, hlra_doc, urs_doc  # noqa: E402
 from agentes import redactor_base_autoverificar as av, redactor_frs_urs as fu_urs, redactor_ra_autoverificar as rav  # noqa: E402
+from agentes import redactor_ra_modelo as mod  # noqa: E402
 from agentes import redactor_ra_calculo as ca, redactor_ra_fuentes as fr, redactor_ra_pisos as pisos  # noqa: E402
 
 PERFIL = types.SimpleNamespace(autoverificacion=rav.DECLARACION, verificacion=None, agente="redactor_ra", tipo="RA")
@@ -477,6 +478,114 @@ def test_mitigacion_que_cita_un_caso_o_un_requisito_inexistente_dispara_y_se_qui
 def test_mitigacion_que_cita_un_requisito_que_existe_no_dispara():
     assert "mitigacion_ref_inexistente" not in codigos(hall(_mitigacion("Revisar lo que pide el FRS-001 en cada baja"))[0])
     assert "mitigacion_ref_inexistente" not in codigos(hall()[0])
+
+
+# ── 7 bis. mitigacion_deriva_al_proveedor ────────────────────────────────────
+
+COD_PROV = "mitigacion_deriva_al_proveedor"
+INICIO_OQ = "Confirmar en el manual completo o verificar en la prueba OQ"
+
+
+@pytest.mark.parametrize("texto", (
+    "Confirmar con el proveedor cómo el sistema compara los valores cargados",
+    "Consultar al fabricante qué queda registrado en cada baja",
+    "Preguntar al desarrollador del sistema si la baja se puede revertir",
+    "Averiguar con el vendor cuál es el orden de los pasos",
+    "Aclarar con el proveedor la regla de redondeo",
+    "Revisar la baja. Luego confirmar con el proveedor qué se guarda",
+    "Confirmar la lógica de cálculo con el proveedor",
+    "Pedir al proveedor la documentación del algoritmo",
+    "Solicitar al fabricante una descripción de la regla aplicada",
+    "Requerir el detalle del cálculo al proveedor",
+    "Verificar que el proveedor confirme cómo se ordenan los registros",
+    "Que el fabricante explique el criterio de la baja",
+    "Que el proveedor entregue la documentación del cálculo",
+))
+def test_mitigacion_que_deriva_una_averiguacion_al_proveedor_dispara(texto):
+    assert (COD_PROV, "RA-002") in claves(hall(_mitigacion(texto))[0]), texto
+
+
+@pytest.mark.parametrize("texto", (
+    "Acordar un acuerdo de servicio con el proveedor para las bajas",
+    "Firmar con el proveedor un acuerdo de servicio antes de operar",
+    "Confirmar con el proveedor el acuerdo de servicio vigente",
+    "Confirmar que el contrato con el proveedor cubre las bajas",
+    "Calificar al proveedor antes de operar el sistema",
+    "Auditar al proveedor una vez por año",
+    "Contratar soporte del proveedor para consultar al fabricante ante fallas",
+    "Solicitar al proveedor una corrección de la regla de baja",
+    "Pedir al proveedor una versión nueva que corrija el cálculo",
+    "Solicitar una corrección de la fórmula al proveedor",
+    "Consultar al proveedor ante una falla del sistema",
+    "Que el proveedor informe cada cambio de versión",
+    "Revisar cada baja contra la lista del proveedor de insumos",
+    "Confirmar con el proveedor de insumos qué lote entregó",
+    "Confirmar el dato. Archivar el certificado enviado al proveedor",
+    "Verificar en la prueba OQ cómo el sistema compara los valores",
+))
+def test_una_relacion_legitima_con_el_proveedor_no_dispara(texto):
+    assert COD_PROV not in codigos(hall(_mitigacion(texto))[0]), texto
+
+
+@pytest.mark.parametrize("texto,esperado", (
+    ("Confirmar con el proveedor cómo el sistema compara los valores cargados",
+     INICIO_OQ + " cómo el sistema compara los valores cargados"),
+    ("Consultar al fabricante del sistema qué queda registrado. Revisar cada baja",
+     INICIO_OQ + " qué queda registrado. Revisar cada baja"),
+    ("Revisar cada baja; preguntar al proveedor si se puede revertir",
+     "Revisar cada baja; " + INICIO_OQ[0].lower() + INICIO_OQ[1:] + " si se puede revertir"),
+))
+def test_la_derivacion_al_proveedor_propone_llevarla_al_manual_o_a_la_prueba(texto, esperado):
+    items = _mitigacion(texto)
+    h, fx = hall(items)
+    k = (COD_PROV, "RA-002")
+    assert k in claves(h)
+    assert fx[k] == {"a": "llevar al manual o a la prueba OQ", "aplicar": [("item", "f2", "mitigacion", esperado)]}
+    for otro in ("", texto, esperado + " y archivar", INICIO_OQ):
+        assert rav.corregir_item(item(items, "f2"), "mitigacion", otro, pq(docs())) is False, otro
+    corregido = av.aplicar_items(items, pasos_de(fx, k), pq(docs()), PERFIL)
+    assert hall(corregido)[0] == []                                           # sin bucle ni hallazgos nuevos
+    assert rav.corregir_item(item(corregido, "f2"), "mitigacion", esperado, pq(docs())) is False
+
+
+@pytest.mark.parametrize("texto", (
+    "Pedir al proveedor la documentación del algoritmo",                      # la documentación no se «verifica en la prueba»
+    "Que el proveedor explique el criterio de la baja",
+    "Revisar la baja y confirmar con el proveedor qué se guarda",             # la cláusula no empieza con el verbo
+    "Consultar al proveedor sobre la lógica de la baja",
+    "Confirmar con el proveedor qué se guarda y archivar su respuesta",
+    "Confirmar con el proveedor qué se guarda. Que el fabricante explique el criterio",
+))
+def test_sin_una_reescritura_segura_queda_el_hallazgo_sin_correccion(texto):
+    h, fx = hall(_mitigacion(texto))
+    k = (COD_PROV, "RA-002")
+    assert k in claves(h) and k not in fx
+
+
+def test_la_reescritura_que_excede_el_largo_de_la_mitigacion_no_se_propone():
+    texto = "Confirmar con el proveedor cómo " + "se ordena cada baja " * 13
+    texto = texto.strip()
+    assert len(texto) <= mod.LARGO_MITIGACION[1] < len(INICIO_OQ) + len(texto) - len("Confirmar con el proveedor")
+    h, fx = hall(_mitigacion(texto))
+    k = (COD_PROV, "RA-002")
+    assert k in claves(h) and k not in fx
+
+
+def test_con_un_identificador_inexistente_manda_la_referencia():
+    items = _mitigacion("Confirmar con el proveedor qué cubre el TC-OQ-005")
+    h, fx = hall(items)
+    assert ("mitigacion_ref_inexistente", "RA-002") in claves(h) and COD_PROV not in codigos(h)
+    assert fx[("mitigacion_ref_inexistente", "RA-002")]["aplicar"] == [("item", "f2", "mitigacion", "")]
+
+
+def test_la_mitigacion_editada_por_la_persona_se_juzga_por_su_texto_vigente():
+    items = items_base()
+    item(items, "f2")["confirmado"] = {"mitigacion": "aceptada",
+                                       "campos": {"mitigacion": "Consultar al fabricante qué se guarda"}}
+    h, fx = hall(items)
+    k = (COD_PROV, "RA-002")
+    assert k in claves(h)
+    assert fx[k]["aplicar"] == [("item", "f2", "mitigacion", INICIO_OQ + " qué se guarda")]
 
 
 # ── 8. residual_mayor_que_inicial y rr_calculo ───────────────────────────────

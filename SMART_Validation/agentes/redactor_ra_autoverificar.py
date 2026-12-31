@@ -8,7 +8,9 @@ funcion critica del HLRA o un HLRA ALTO sin ningun riesgo ALTO (`severidad_contr
 fuente que lo respalda, aunque la persona lo haya editado (`control_sin_fuente`), residual que baja sin control citado ni mitigacion
 aceptada (`residual_sin_control`) o mas de lo que permite el tipo de control (`residual_no_corresponde_al_control`: la probabilidad pide un
 control preventivo, la deteccion uno detectivo, y deteccion 1 un aviso automatico; el inicial es sin controles y no pide ninguno), residual que baja
-apoyado en la misma funcion cuya falla describe el peligro (`control_circular`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`),
+apoyado en la misma funcion cuya falla describe el peligro (`control_circular`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`), mitigacion que deriva una
+averiguacion al proveedor del sistema, que no la entrega (`mitigacion_deriva_al_proveedor`, id RA-NNN; si ademas cita algo inexistente manda lo
+anterior; relaciones como un acuerdo de servicio, la calificacion, la auditoria, el soporte o pedir una correccion no cuentan),
 residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
@@ -18,7 +20,8 @@ escrita (`criterio_de_aceptacion_incumplido`) y riesgos de RI ALTO sin control n
 informativos, con los ids (a lo sumo MAX_IDS y el resto en «_resto»); un requisito CRITICO que manda impedir algo sin el riesgo de que no actue, `bloqueo_sin_riesgo` (id URS). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
 IRA» sin ser de copia de seguridad ni de infraestructura (`exclusion_indebida`, id URS). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
-Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS o vaciar un campo) que
+Las correcciones son pasos ("item", fila_id, clave, valor) con un valor cerrado (un entero, una lista de ids de URS, vaciar un campo o la
+mitigacion con su arranque «Confirmar con el proveedor» llevado al manual o a la prueba OQ) que
 `corregir_item` vuelve a calcular con el paquete del propio proyecto: solo vale lo que el codigo recalcula, nunca una severidad menor ni un
 residual menor. Los controles de juicio (contradiccion con el HLRA, aplanamiento) no proponen correccion.
 """
@@ -101,6 +104,66 @@ def _refs_inexistentes(texto: str, paquete: dict) -> list:
             + [x for x in dict.fromkeys(_RE_SOP.findall(t)) if x not in sop])
 
 
+# ── averiguaciones que se derivan al proveedor ───────────────────────────────────────────────────
+# Se buscan sobre el texto normalizado (`_af.norm`) y dentro de una misma clausula. En la duda, no se marca.
+
+_PROVEEDOR = r"(?:proveedor|fabricante|vendor|desarrollador)\b"
+# «proveedor de insumos» no es el del sistema
+_DEL_SISTEMA = r"(?! de (?!l (?:sistema|software)\b))(?: del (?:sistema|software)\b)?"
+_A_QUIEN = r"(?:con|al|a|del) (?:(?:el|la|los|un|su|sus) )?" + _PROVEEDOR + _DEL_SISTEMA
+_AVERIGUAR = (r"\b(?:confirm(?:ar|e|en|a|an|ando)|consult(?:ar|e|en|a|an|ando)|pregunt(?:ar|e|en|a|an|ando)|averigu(?:ar|e|en|a|an|ando)|"
+              r"aclar(?:ar|e|en|a|an|ando))(?:le)?\b")
+_PEDIR = r"\b(?:pedir|pide|piden|pida|pidan|solicit(?:ar|e|en|a|an|ando)|requerir|requiera|requieran)(?:le)?\b"
+_INFO = r"(?:informacion|documentacion|especificacion|detalle|explicacion|descripcion|logica|algoritmo|formula|regla)(?:es|s)?\b"
+_ART = r"(?:(?:el|la|los|las|un|una|su|sus|mas|cada|toda|todo|correspondiente|por escrito) )*"
+_OBJETO_INFO = _ART + _INFO + r"(?: (?:de|del|sobre) " + _ART + r"\w+){0,3}"
+# lo que se le puede pedir o confirmar al proveedor sin que sea una averiguacion sobre como funciona el sistema
+_RELACION = (r"(?! ?,? ?(?:(?:que|si|sobre|por) )?" + _ART + r"(?:(?:fecha|plazo|alcance|vigencia|condiciones) (?:de |del )?" + _ART + r")?"
+             r"(?:acuerdo|contrat|sla\b|soporte|calificacion|evaluacion|capacitacion|correccion|parche|actualizacion|version|nuevas? version|"
+             r"cambio|ajuste|modificacion|presupuesto|cotizacion|visita|auditoria (?:al|del) |fecha\b|ante\b|en caso de\b))")
+_RE_DERIVA = tuple(re.compile(p) for p in (
+    _AVERIGUAR + r" (?:" + _OBJETO_INFO + r" (?=(?:con|al) ))?" + _A_QUIEN + _RELACION,
+    _PEDIR + r" " + _A_QUIEN + r" (?:que (?:nos )?\w+ )?(?=" + _ART + _INFO + r")",
+    _PEDIR + r" " + _OBJETO_INFO + r" (?:al|a) (?:(?:el|la|su) )?" + _PROVEEDOR + _DEL_SISTEMA,
+    r"\bque (?:el |la |su )?" + _PROVEEDOR + _DEL_SISTEMA + r" (?:nos )?(?:(?:confirme|informe|aclare|explique)\b" + _RELACION
+    + r"|entregue (?=" + _ART + _INFO + r"))",
+))
+# antes del verbo: si la clausula habla de acordar o contratar algo, la consulta es parte de esa relacion
+_RE_PREVIO = re.compile(r"\b(?:acuerd\w*|acord\w*|contrat\w*|sla|sin)\b")
+# el unico arranque que se reescribe, sobre el texto original, y solo si lo que sigue se lee igual despues del nuevo comienzo
+_RE_ARRANQUE = re.compile(r"^(\s*)(confirmar|consultar|preguntar|averiguar|aclarar)(?:le)?\s+(?:con|al|a)\s+(?:(?:el|su)\s+)?"
+                          r"(?:proveedor|fabricante|vendor|desarrollador)(?:\s+del\s+(?:sistema|software))?,?\s+"
+                          r"(?=(?:cómo|como|qué|que|si|cuál|cual|cuáles|cuales|cuándo|cuando|dónde|donde|cuánto|cuanto|el|la|los|las)\b)", re.IGNORECASE)
+_NUEVO_ARRANQUE = "onfirmar en el manual completo o verificar en la prueba OQ "
+_RE_QUEDA_COLGADO = re.compile(r"\b(?:" + _PROVEEDOR + r"|respuesta\b)")
+
+
+def _clausula_deriva(clausula: str) -> bool:
+    c = _af.norm(clausula)
+    return any(not _RE_PREVIO.search(c[:m.start()]) for rx in _RE_DERIVA for m in rx.finditer(c))
+
+
+def _deriva_al_proveedor(texto) -> bool:
+    return any(_clausula_deriva(c) for c in re.split(r"[.;]", str(texto or "")))
+
+
+def _sin_proveedor(texto: str, paquete: dict):
+    """La mitigacion con cada clausula que arranca derivando al proveedor llevada al manual o a la prueba OQ; `_NADA` si alguna no se puede
+    reescribir sin romper la frase, si el resultado cita algo inexistente o si no entra en el largo de la mitigacion."""
+    partes = re.split(r"([.;])", texto)
+    for k in range(0, len(partes), 2):
+        if not _clausula_deriva(partes[k]):
+            continue
+        m = _RE_ARRANQUE.match(partes[k])
+        if m is None or _RE_QUEDA_COLGADO.search(_af.norm(partes[k][m.end():])):
+            return _NADA
+        partes[k] = m.group(1) + ("C" if m.group(2)[0].isupper() else "c") + _NUEVO_ARRANQUE + partes[k][m.end():]
+    nuevo = "".join(partes)
+    if nuevo == texto or len(nuevo) > mod.LARGO_MITIGACION[1] or _deriva_al_proveedor(nuevo) or _refs_inexistentes(nuevo, paquete):
+        return _NADA
+    return nuevo
+
+
 def _correcto(item: dict, clave: str, paquete: dict):
     """El unico valor que el codigo da por bueno para ese paso, o `_NADA`. Lo usan el validador de los pasos y la propuesta de correccion:
     asi nada se propone que despues no se pueda aplicar, y nada se aplica que el codigo no recalcule."""
@@ -123,7 +186,10 @@ def _correcto(item: dict, clave: str, paquete: dict):
     if clave == "control":
         return "" if _vig(item, "control") and not _citado(item, paquete) else _NADA
     if clave == "mitigacion":
-        return "" if _vig(item, "mitigacion") and _refs_inexistentes(_vig(item, "mitigacion"), paquete) else _NADA
+        texto = _vig(item, "mitigacion")
+        if texto and _refs_inexistentes(texto, paquete):
+            return ""
+        return _sin_proveedor(texto, paquete)
     if clave == "urs":
         actuales = [u for u in alm.campos_vigentes_de(item).get("urs") or [] if isinstance(u, str)]
         en_alcance = {r["id"] for r in (paquete.get("urs") or {}).get("requisitos") or []}
@@ -350,12 +416,19 @@ def _c_residual(ctx, r) -> list:
 
 def _c_mitigacion(ctx, r) -> list:
     texto = _txt(r["f"].get("mitigacion"))
-    if not texto or not _refs_inexistentes(texto, _paquete(ctx)):
+    if not texto:
         return []
     item = _por_ra(ctx).get(r["id"])
-    if item is not None and _correcto(item, "mitigacion", _paquete(ctx)) == "":
-        _fijar(ctx, "mitigacion_ref_inexistente", r["id"], "quitar mitigacion", [("item", item["id"], "mitigacion", "")])
-    return [("mitigacion_ref_inexistente", r["id"])]
+    if _refs_inexistentes(texto, _paquete(ctx)):
+        if item is not None and _correcto(item, "mitigacion", _paquete(ctx)) == "":
+            _fijar(ctx, "mitigacion_ref_inexistente", r["id"], "quitar mitigacion", [("item", item["id"], "mitigacion", "")])
+        return [("mitigacion_ref_inexistente", r["id"])]
+    if not _deriva_al_proveedor(texto):
+        return []
+    nuevo = _correcto(item, "mitigacion", _paquete(ctx)) if item is not None else _NADA
+    if nuevo is not _NADA and nuevo:
+        _fijar(ctx, "mitigacion_deriva_al_proveedor", r["id"], "llevar al manual o a la prueba OQ", [("item", item["id"], "mitigacion", nuevo)])
+    return [("mitigacion_deriva_al_proveedor", r["id"])]
 
 
 def _c_rr(ctx, r) -> list:
