@@ -95,6 +95,32 @@ def _bloqueos_seguros(items) -> list:
 
 
 
+def frenar_por_motor(pid, tipo, documentos, documento, pack_antes, calcular_pack, analizar, diferencias) -> tuple:
+    """Freno propio del redactor (el guardado normal no frena las actualizaciones, este si). (error | None, avisos): `avisos` son los
+    bloqueos que el proyecto ya traia antes (`pack_antes`) y siguen; frena solo lo que el documento agrega. Motor caido = no se guarda."""
+    previos = {_clave_bloqueo(b) for b in _bloqueos_seguros(pack_antes.get("blockingIssues"))}     # lo que el proyecto ya traia
+    despues = {**documentos, tipo: documento}
+    estado, pack = calcular_pack(pid, despues, tipo)
+    if estado != 200 or not isinstance(pack, dict):
+        return _error(503, "motor_no_disponible"), []
+    # Un bloqueo que el proyecto ya tenia (mismo codigo e ids) se informa como aviso.
+    todos = pack.get("blockingIssues") if isinstance(pack.get("blockingIssues"), list) else []
+    nuevos = [b for b in todos if not isinstance(b, dict) or _clave_bloqueo(_bloqueos_seguros([b])[0]) not in previos]
+    avisos = [b for b in _bloqueos_seguros(todos) if _clave_bloqueo(b) in previos]
+    if nuevos:
+        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(nuevos), total_bloqueos=len(nuevos)), avisos
+    antes_a, despues_a = analizar(pid, documentos), analizar(pid, despues)
+    if not isinstance(antes_a, dict) or not isinstance(despues_a, dict):
+        return _error(503, "motor_no_disponible"), avisos
+    # `gaps` es la trazabilidad hacia abajo (sin caso de prueba, riesgo sin mitigante): un documento recien escrito siempre la tiene
+    # incompleta porque los protocolos vienen despues, asi que no frena. Si frenan la coherencia y la cascada entre documentos.
+    criticos = [c for c in ((diferencias(antes_a, despues_a) or {}).get("CRITICO") or [])
+                if not (isinstance(c, dict) and c.get("bucket") == "gaps")]
+    if criticos:
+        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(criticos), total_bloqueos=len(criticos)), avisos
+    return None, avisos
+
+
 def guardar(db, perfil, project_id: str, trabajo_id: str, usuario: str, ip: str, *, confirmo_total, leer_documentos, leer_fuentes,
             leer_documento, calcular_pack, analizar, diferencias, escribir, auditar, datos_proyecto=None, ahora=None, meta_de=None,
             aceptados=None, corregir=None) -> dict:
@@ -161,7 +187,6 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
     estado, pack = calcular_pack(pid, documentos, perfil.documento)
     if estado != 200 or not isinstance(pack, dict) or not isinstance(pack.get("idInventory"), dict):
         return _error(503, "motor_no_disponible")
-    previos = {_clave_bloqueo(b) for b in _bloqueos_seguros(pack.get("blockingIssues"))}     # lo que el proyecto ya traia
     ahora = ahora or _ahora()
     meta = {}
     if base is None and meta_de is not None:
@@ -285,26 +310,9 @@ def _guardar(db, perfil, pid, tid, usuario, confirmo_total, leer_documentos, lee
         armado = {**armado, "documento": {**armado["documento"], av.CLAVE_ACEPTADOS: registro}}
     if perfil.citas is not None:       # el documento dice contra que revision de lo que cita se redacto
         armado = {**armado, "documento": perfil.citas.con_revision(armado["documento"], t.get("revisiones") or {})}
-    # Freno propio del redactor: el guardado normal no frena las actualizaciones, este si.
-    despues = {**documentos, perfil.documento: armado["documento"]}
-    estado2, pack2 = calcular_pack(pid, despues, perfil.documento)
-    if estado2 != 200 or not isinstance(pack2, dict):
-        return _error(503, "motor_no_disponible")
-    # Frena solo lo que el armado agrega: un bloqueo que el proyecto ya tenia (mismo codigo e ids) se informa como aviso.
-    bloqueos_todos = pack2.get("blockingIssues") if isinstance(pack2.get("blockingIssues"), list) else []
-    nuevos = [b for b in bloqueos_todos if not isinstance(b, dict) or _clave_bloqueo(_bloqueos_seguros([b])[0]) not in previos]
-    avisos = [b for b in _bloqueos_seguros(bloqueos_todos) if _clave_bloqueo(b) in previos]
-    if nuevos:
-        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(nuevos), total_bloqueos=len(nuevos))
-    antes_a, despues_a = analizar(pid, documentos), analizar(pid, despues)
-    if not isinstance(antes_a, dict) or not isinstance(despues_a, dict):
-        return _error(503, "motor_no_disponible")
-    # `gaps` es la trazabilidad hacia abajo (sin caso de prueba, riesgo sin mitigante): un documento recien escrito siempre la tiene
-    # incompleta porque los protocolos vienen despues, asi que no frena. Si frenan la coherencia y la cascada entre documentos.
-    criticos = [c for c in ((diferencias(antes_a, despues_a) or {}).get("CRITICO") or [])
-                if not (isinstance(c, dict) and c.get("bucket") == "gaps")]
-    if criticos:
-        return _error(409, "bloqueos_de_coherencia", blockingIssues=_bloqueos_seguros(criticos), total_bloqueos=len(criticos))
+    freno, avisos = frenar_por_motor(pid, perfil.documento, documentos, armado["documento"], pack, calcular_pack, analizar, diferencias)
+    if freno is not None:
+        return freno
     # Ultima mirada: si una decision cambio filas o pendientes desde el principio, lo que se armo ya no es lo que la persona vio.
     if alm.huella_revision(db, perfil, tid, paquete=paquete) != huella_revision:
         return _error(409, "total_distinto", total=len([f for f in alm.filas_de(db, tid) if f["estado"] in ESTADOS_QUE_ENTRAN]))
