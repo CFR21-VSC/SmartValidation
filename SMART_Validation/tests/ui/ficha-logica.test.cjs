@@ -34,8 +34,8 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('hay etiqueta de columna para cada columna de las listas', Object.entries(cat.listas).flatMap(([l, cols]) => Object.keys(cols).filter((c) => !(L.ETIQUETAS_COLUMNA[l] && c in L.ETIQUETAS_COLUMNA[l])).map((c) => l + '.' + c)), []);
   caso('hay etiqueta de valor para cada lista cerrada', faltantesDeValores(), []);
   caso('hay etiqueta para cada estado del servidor', cat.estados.filter((e) => typeof L.etiquetaEstado(e) !== 'string' || L.etiquetaEstado(e) === 'Sin dato'), []);
-  caso('las áreas con etiqueta son 1 a 9 en orden', Object.values(L.ETIQUETAS_AREA).map((t) => t.split(' ')[0]), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
-  caso('no hay área 10', Object.values(L.ETIQUETAS_AREA).some((t) => /^10\b/.test(t)), false);
+  caso('las áreas con etiqueta son 1 a 15 en orden', Object.values(L.ETIQUETAS_AREA).map((t) => t.split(' ')[0]), Array.from({ length: 15 }, (_, i) => String(i + 1)));
+  caso('cada área de campos del catálogo y la de componentes tienen título', [...cat.areas, 'componentes'].filter((a) => !L.ETIQUETAS_AREA[a]), []);
 
   caso('valor nulo se muestra Pendiente', L.textoValor('instalacion.planta', null), 'Pendiente');
   caso('texto vacío se muestra Pendiente', L.textoValor('instalacion.planta', ''), 'Pendiente');
@@ -164,6 +164,18 @@ const A = require('./_ayuda-pantallas.cjs');
   caso('tipos de control', ['instalacion.planta', 'ia.detalle', 'proveedor.evaluacion_fecha', 'instalacion.alojamiento', 'roles_usuarios.cantidad'].map((c) => L.tipoDeControl(c, cat)), ['texto', 'multilinea', 'fecha', 'lista', 'entero']);
   caso('cuerpo de guardado sin motivo en el alta', Object.keys(L.cuerpoDeGuardado({ rev: 0, motivo: null, cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' })).sort(), ['base_rev', 'cambios', 'propuesta_hash', 'resoluciones']);
   caso('cuerpo de guardado con motivo recortado', L.cuerpoDeGuardado({ rev: 3, motivo: '  Dato confirmado.  ', cambios: { campos: {}, listas: {} }, resoluciones: {}, propuestaHash: 'h' }).motivo, 'Dato confirmado.');
+
+  // Componentes: el codigo lo pone el servidor; la pantalla lo muestra y nunca lo manda.
+  const conComp = { areas: {}, listas: { componentes: [{ id: 'r0000cccc', datos: { codigo: 'COMP-SW-01', categoria: 'software', nombre: 'A' } }] } };
+  const mComp = L.modeloDeFicha(conComp, cat);
+  caso('el modelo guarda el código aparte de los datos', [mComp.listas.componentes[0].codigo, 'codigo' in mComp.listas.componentes[0].datos], ['COMP-SW-01', false]);
+  caso('el código no es una columna que se mande', [L.columnasDe('componentes', cat).includes('codigo'), 'codigo' in L.filaVacia('componentes', cat).datos], [false, false]);
+  const editComp = L.copiarModelo(mComp); editComp.listas.componentes[0].datos.version = '2';
+  caso('al guardar componentes no viaja el código', JSON.stringify(L.armarCambios(mComp, editComp, cat).listas.componentes).includes('COMP-SW'), false);
+  caso('una fila borrada por otro vuelve como nueva y sin código', L.rebasar(editComp, mComp, L.modeloDeFicha({ areas: {}, listas: {} }, cat), cat).editado.listas.componentes.map((f) => [f.id, f.codigo]), [[null, undefined]]);
+  caso('el código se muestra en la tabla', L.filasDeLista(conComp, 'componentes')[0].celdas[0], { clave: 'codigo', texto: 'COMP-SW-01' });
+  caso('entero de un campo viaja como número', L.armarCambios(orig, con(orig, { campos: { 'acceso.bloqueo_intentos': '5' } }), cat).campos['acceso.bloqueo_intentos'], { valor: 5 });
+  caso('fecha de restauración dd/mm/aaaa', L.textoValor('respaldo.restauracion_fecha', '2026-12-10'), '10/12/2026');
 
   // Alta ampliada: una sola implementacion para el dialogo nativo y el asistente clasico.
   const FA = { tipo: 'declarado', ref: 'Alta del proyecto' };

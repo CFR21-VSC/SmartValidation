@@ -165,6 +165,16 @@ td.sv-ficha-valor--pendiente { color: var(--sv-atencion); }
 .sv-ficha-fila-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sv-e-2); }
 .sv-ficha-fila-extra .sv-ficha-fuente { flex: 1 1 320px; }
 .sv-ficha-lista { display: flex; flex-direction: column; gap: var(--sv-e-2); min-width: 0; }
+/* Listas con muchas columnas: cada fila es un bloque de campos rotulados */
+.sv-ficha-tabla--bloques,
+.sv-ficha-tabla--bloques tbody { display: block; }
+.sv-ficha-tabla--bloques thead { display: none; }
+.sv-ficha-tabla--bloques tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); column-gap: var(--sv-e-3); }
+.sv-ficha-tabla.sv-ficha-tabla--bloques td { border-bottom: 0; padding-top: var(--sv-e-2); }
+.sv-ficha-tabla--bloques td[data-rotulo]::before { content: attr(data-rotulo); display: block; font-size: var(--sv-t-1); color: var(--sv-texto-suave); }
+.sv-ficha-tabla--bloques td[colspan] { grid-column: 1 / -1; }
+.sv-ficha-tabla.sv-ficha-tabla--bloques tbody tr:not(.sv-ficha-tr-valores) { border-bottom: 1px solid var(--sv-linea); }
+.sv-ficha-tabla.sv-ficha-tabla--bloques tbody tr:last-child { border-bottom: 0; }
 .sv-ficha-lista__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-e-3); }
 
 /* Conflictos con sus dos versiones */

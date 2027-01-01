@@ -10,7 +10,13 @@ export const ETIQUETAS_AREA = {
   interfaces: '6 Interfaces con otros sistemas',
   documentos: '7 Documentos del sistema',
   mantenimiento: '8 Mantenimiento del estado validado',
-  ia: '9 Uso de inteligencia artificial'
+  ia: '9 Uso de inteligencia artificial',
+  componentes: '10 Componentes del sistema',
+  respaldo: '11 Respaldo y restauración',
+  acceso: '12 Control de acceso',
+  proteccion: '13 Protección de los datos',
+  hora: '14 Hora del sistema',
+  entornos: '15 Entornos'
 };
 
 // Una por cada clave del catalogo de campos del servidor.
@@ -39,7 +45,23 @@ export const ETIQUETAS_CAMPO = {
   'ia.cambia_con_uso': '¿Cambia con el uso?',
   'ia.desactivable': '¿Se puede desactivar?',
   'ia.detalle': 'Detalle',
-  'mantenimiento.estado_validado': 'Estado validado'
+  'mantenimiento.estado_validado': 'Estado validado',
+  'respaldo.frecuencia': 'Frecuencia del respaldo',
+  'respaldo.retencion': 'Cuánto tiempo se conserva',
+  'respaldo.ubicacion': 'Dónde se guarda el respaldo',
+  'respaldo.restauracion_probada': '¿Se probó restaurar?',
+  'respaldo.restauracion_fecha': 'Fecha de la última prueba de restauración',
+  'acceso.autenticacion': '¿Cómo se identifica cada usuario?',
+  'acceso.segundo_factor': '¿Usa segundo factor?',
+  'acceso.contrasena_largo_minimo': 'Largo mínimo de la contraseña',
+  'acceso.contrasena_vencimiento_dias': 'Vencimiento de la contraseña (días)',
+  'acceso.bloqueo_intentos': 'Intentos fallidos antes de bloquear',
+  'acceso.sesion_cierre_minutos': 'Cierre de sesión por inactividad (minutos)',
+  'proteccion.cifrado_transito': '¿Los datos viajan cifrados?',
+  'proteccion.cifrado_reposo': '¿Los datos se guardan cifrados?',
+  'hora.sincronizada': '¿La hora está sincronizada?',
+  'hora.fuente': 'Fuente de la hora',
+  'entornos.prueba_separado': '¿Hay un entorno de prueba separado?'
 };
 
 // Columnas de las tablas de la ficha: lista -> columna -> rotulo.
@@ -47,7 +69,11 @@ export const ETIQUETAS_COLUMNA = {
   roles_usuarios: { rol: 'Rol', cantidad: 'Cantidad de usuarios' },
   procesos: { nombre: 'Proceso', gxp: 'GxP', criticidad: 'Criticidad', decision: 'Decisión que soporta', justificacion: 'Justificación' },
   interfaces: { nombre: 'Interfaz', sentido: 'Sentido', datos: 'Datos que intercambia', situacion: 'Situación' },
-  documentos_cliente: { codigo: 'Código', titulo: 'Documento', version: 'Versión', elaboro: 'Elaboró', aprobo: 'Aprobó', fecha: 'Fecha', ubicacion: 'Ubicación' }
+  documentos_cliente: { codigo: 'Código', titulo: 'Documento', version: 'Versión', elaboro: 'Elaboró', aprobo: 'Aprobó', fecha: 'Fecha', ubicacion: 'Ubicación' },
+  componentes: {
+    codigo: 'Código', categoria: 'Categoría', tipo: 'Tipo', nombre: 'Nombre', version: 'Versión', ubicacion: 'Ubicación', a_cargo: 'A cargo de',
+    guarda_datos_gxp: '¿Guarda datos GxP?', detiene_proceso: '¿Sin él se detiene el proceso?', redundancia: '¿Tiene redundancia?', deteccion_falla: '¿Cómo se nota si falla?'
+  }
 };
 
 export const ETIQUETAS_ESTADO = {
@@ -67,7 +93,17 @@ export const ETIQUETAS_VALOR = {
   nivel: { alta: 'Alta', media: 'Media', baja: 'Baja' },
   sentido: { entrada: 'Entrada', salida: 'Salida', ambos: 'En ambos sentidos' },
   situacion: { validada: 'Validada', sin_validar: 'Sin validar', sin_definir: 'Sin definir' },
-  estado: ETIQUETAS_ESTADO
+  estado: ETIQUETAS_ESTADO,
+  categoria_componente: { software: 'Software', infraestructura: 'Infraestructura', seguridad: 'Seguridad' },
+  tipo_componente: {
+    aplicacion: 'Aplicación', base_de_datos: 'Base de datos', servidor: 'Servidor', sistema_operativo: 'Sistema operativo', almacenamiento: 'Almacenamiento',
+    respaldo: 'Respaldo', red: 'Red', estacion_de_trabajo: 'Estación de trabajo', equipo_conectado: 'Equipo conectado', energia: 'Energía',
+    climatizacion: 'Climatización', certificado: 'Certificado', cortafuegos: 'Cortafuegos', directorio_de_usuarios: 'Directorio de usuarios',
+    antivirus: 'Antivirus', otro: 'Otro'
+  },
+  a_cargo: { cliente: 'Cliente', proveedor: 'Proveedor', tercero: 'Tercero' },
+  deteccion: { aviso_automatico: 'Aviso automático', revision_periodica: 'En una revisión periódica', no_se_nota: 'No se nota', no_se: 'No se sabe' },
+  autenticacion: { propia: 'Usuarios propios del sistema', directorio: 'Directorio de usuarios', inicio_unico: 'Inicio de sesión único', otro: 'Otro' }
 };
 
 export const GRUPO_DE_CLAVE = {
@@ -84,10 +120,24 @@ export const GRUPO_DE_CLAVE = {
   'procesos.gxp': 'si_no',
   'procesos.criticidad': 'nivel',
   'interfaces.sentido': 'sentido',
-  'interfaces.situacion': 'situacion'
+  'interfaces.situacion': 'situacion',
+  'componentes.categoria': 'categoria_componente',
+  'componentes.tipo': 'tipo_componente',
+  'componentes.a_cargo': 'a_cargo',
+  'componentes.guarda_datos_gxp': 'si_no',
+  'componentes.detiene_proceso': 'si_no',
+  'componentes.redundancia': 'si_no',
+  'componentes.deteccion_falla': 'deteccion',
+  'respaldo.restauracion_probada': 'si_no',
+  'acceso.autenticacion': 'autenticacion',
+  'acceso.segundo_factor': 'si_no',
+  'proteccion.cifrado_transito': 'si_no',
+  'proteccion.cifrado_reposo': 'si_no',
+  'hora.sincronizada': 'si_no',
+  'entornos.prueba_separado': 'si_no'
 };
 
-const CLAVES_FECHA = ['proveedor.evaluacion_fecha', 'documentos_cliente.fecha'];
+const CLAVES_FECHA = ['proveedor.evaluacion_fecha', 'documentos_cliente.fecha', 'respaldo.restauracion_fecha'];
 
 const dos = (n) => String(n).padStart(2, '0');
 
@@ -193,7 +243,7 @@ export function textosDeAvisos(avisos) {
 }
 
 export function etiquetaDeLista(nombre) {
-  const claves = { roles_usuarios: 'Usuarios por rol', procesos: 'Procesos', interfaces: 'Interfaces', documentos_cliente: 'Documentos del cliente' };
+  const claves = { roles_usuarios: 'Usuarios por rol', procesos: 'Procesos', interfaces: 'Interfaces', documentos_cliente: 'Documentos del cliente', componentes: 'Componentes' };
   return claves[nombre] || 'Lista';
 }
 
@@ -313,10 +363,11 @@ function datosNorm(nombre, columnas, datos) {
   return salida;
 }
 
-// Columnas de una lista segun el esquema del servidor (o, sin esquema, las etiquetas locales).
+// Columnas que se cargan en una lista segun el esquema del servidor (o, sin esquema, las etiquetas locales). Las que el
+// esquema marca como no editables (el codigo de un componente) no viajan: las asigna el servidor.
 export function columnasDe(nombre, esquema) {
   const e = esquema && esquema.listas && esquema.listas[nombre];
-  return e ? Object.keys(e) : Object.keys(ETIQUETAS_COLUMNA[nombre] || {});
+  return e ? Object.keys(e).filter((c) => e[c].editable !== false) : Object.keys(ETIQUETAS_COLUMNA[nombre] || {});
 }
 
 // Lista de nombres de listas editables, en el orden del esquema.
@@ -347,7 +398,10 @@ export function modeloDeFicha(ficha, esquema) {
     listas[nombre] = filas.filter((f) => f && typeof f === 'object').map((f) => {
       const datos = {};
       for (const c of cols) datos[c] = f.datos && f.datos[c] !== undefined && f.datos[c] !== null ? String(f.datos[c]) : '';
-      return { id: typeof f.id === 'string' ? f.id : null, datos };
+      const fila = { id: typeof f.id === 'string' ? f.id : null, datos };
+      // el codigo se guarda al lado, solo para mostrarlo
+      if (f.datos && typeof f.datos.codigo === 'string' && !cols.includes('codigo')) fila.codigo = f.datos.codigo;
+      return fila;
     });
   }
   return { campos, fuentes: {}, listas };
@@ -375,7 +429,9 @@ export function armarCambios(original, editado, esquema) {
     const nuevo = norm(e.campos[clave]);
     const fuente = fuenteNorm(fuentes[clave]);
     if (mismo(nuevo, norm(o.campos && o.campos[clave])) && !fuente) continue;
-    campos[clave] = fuente ? { valor: nuevo, fuente } : { valor: nuevo };
+    const entero = esquema && esquema.campos && esquema.campos[clave] && esquema.campos[clave].tipo === 'entero';
+    const valor = entero && nuevo !== null && /^\d+$/.test(nuevo) ? Number(nuevo) : nuevo;
+    campos[clave] = fuente ? { valor, fuente } : { valor };
   }
   for (const nombre of Object.keys(e.listas || {})) {
     const cols = columnasDe(nombre, esquema);
@@ -447,7 +503,11 @@ export function rebasar(editado, original, nuevo, esquema) {
     if (toque) {
       const ids = new Set(del_servidor.map((f) => f.id));
       // una fila que la persona edito y que ya no existe en el servidor se manda como fila nueva
-      salida.listas[nombre] = mias.map((f) => ({ ...copiarModelo(f), id: f.id && ids.has(f.id) ? f.id : null }));
+      salida.listas[nombre] = mias.map((f) => {
+        const copia = { ...copiarModelo(f), id: f.id && ids.has(f.id) ? f.id : null };
+        if (!copia.id) delete copia.codigo;   // como fila nueva recibe otro codigo al guardar
+        return copia;
+      });
       if (!mismo(listaNorm(nombre, cols, del_servidor), base) && !mismo(listaNorm(nombre, cols, del_servidor), listaNorm(nombre, cols, mias))) tocadosPorOtro.push('lista:' + nombre);
     } else {
       salida.listas[nombre] = copiarModelo(del_servidor);

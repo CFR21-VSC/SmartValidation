@@ -81,12 +81,12 @@ async function publicar(base, cookie, pid, cuerpo) {
     ok((await p.locator('h1').innerText()) === 'Ficha del sistema' && await p.locator('h1').getAttribute('tabindex') === '-1', '(título) h1 "Ficha del sistema" con tabindex -1');
     const rotulosTira = (await p.locator('.sv-ficha-tira small').allInnerTexts()).map((t) => t.trim().toLowerCase());
     ok(rotulosTira.join('|') === 'categoría gamp|criticidad gxp|versión validada|próxima revisión|origen comprobado', '(tira) los cinco indicadores: ' + rotulosTira.join('|'));
-    ok(JSON.stringify(await areas(p)) === JSON.stringify(['identificacion', 'instalacion', 'proveedor', 'responsables', 'procesos', 'interfaces', 'documentos', 'mantenimiento', 'ia']), '(áreas) 1 a 9 en orden');
+    ok(JSON.stringify(await areas(p)) === JSON.stringify(['identificacion', 'instalacion', 'proveedor', 'responsables', 'procesos', 'interfaces', 'documentos', 'mantenimiento', 'ia', 'componentes', 'respaldo', 'acceso', 'proteccion', 'hora', 'entornos']), '(áreas) 1 a 15 en orden');
     const titulos = (await p.locator('.sv-ficha-area__barra').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase());
-    ok(titulos.join('|') === '1 identificación|2 instalación y ubicación|3 proveedor|4 responsables y usuarios|5 procesos que soporta|6 interfaces con otros sistemas|7 documentos del sistema|8 mantenimiento del estado validado|9 uso de inteligencia artificial', '(áreas) títulos con número en la barra: ' + titulos.join('|'));
+    ok(titulos.join('|') === '1 identificación|2 instalación y ubicación|3 proveedor|4 responsables y usuarios|5 procesos que soporta|6 interfaces con otros sistemas|7 documentos del sistema|8 mantenimiento del estado validado|9 uso de inteligencia artificial|10 componentes del sistema|11 respaldo y restauración|12 control de acceso|13 protección de los datos|14 hora del sistema|15 entornos', '(áreas) títulos con número en la barra: ' + titulos.join('|'));
     const barra = await p.locator('.sv-ficha-area__barra').first().evaluate((e) => { const c = getComputedStyle(e); return { fondo: c.backgroundColor, texto: c.color }; });
     ok(barra.fondo !== 'rgba(0, 0, 0, 0)' && barra.texto === 'rgb(255, 255, 255)', '(áreas) la barra del encabezado va llena, con letra blanca: ' + barra.fondo);
-    ok(!(await ficha(p).innerText()).match(/Anexo 6|ANMAT|^10\s/m) && await p.locator('section.sv-ficha-area[data-area="anexo6"]').count() === 0, '(áreas) no aparece el área 10 (Anexo 6)');
+    ok(!(await ficha(p).innerText()).match(/Anexo 6|ANMAT/) && await p.locator('section.sv-ficha-area[data-area="anexo6"]').count() === 0, '(áreas) no aparece el Anexo 6');
     // area 8: solo el estado validado, sin recuadro vacio
     const a8 = area(p, 'mantenimiento');
     ok(await a8.locator('.sv-ficha-fila').count() === 1 && await a8.locator('table').count() === 0 && (await a8.innerText()).includes('En validación') && (await a8.innerText()).includes('El resto se completa en la etapa de mantenimiento'),

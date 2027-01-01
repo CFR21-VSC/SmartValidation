@@ -16,7 +16,10 @@ import {
 
 const AVISO_CONFLICTO_EDICION = 'Elegí con qué valor quedarte en cada uno. Si no elegís, el dato queda como está y el conflicto sigue.';
 const NOTA_CAMBIADA = 'Otra persona cambió este dato mientras editabas. Revisalo antes de guardar.';
-const ETIQUETAS_LISTA = { roles_usuarios: 'usuarios por rol', procesos: 'procesos', interfaces: 'interfaces', documentos_cliente: 'documentos del cliente' };
+const ETIQUETAS_LISTA = { roles_usuarios: 'usuarios por rol', procesos: 'procesos', interfaces: 'interfaces', documentos_cliente: 'documentos del cliente', componentes: 'componentes' };
+// Listas con demasiadas columnas para una tabla: cada fila se dibuja como un bloque de campos rotulados (solo CSS,
+// con el rotulo en data-rotulo), para que ninguna columna quede fuera de vista.
+const LISTAS_EN_BLOQUES = ['componentes'];
 const NOTA_CONFLICTO_BLOQUEA = 'Resolvé el conflicto de arriba para poder editar este dato.';
 const CLAVE_GAMP = 'identificacion.categoria_gamp';
 // Nombres para mostrar de los autores de la ficha que se esta dibujando ({usuario: nombre}); lo informa el servidor.
@@ -73,7 +76,8 @@ function tablaLectura(ficha, nombre, vacio) {
   const filas = filasDeLista(ficha, nombre);
   if (!filas.length) return sinFilas(vacio);
   const cols = Object.values(ETIQUETAS_COLUMNA[nombre]);
-  return tabla([...cols, 'Origen'], filas.map((f) => [
+  const enBloques = LISTAS_EN_BLOQUES.includes(nombre);
+  const t = tabla([...cols, 'Origen'], filas.map((f) => [
     ...f.celdas.map((c) => {
       const pendiente = c.texto === 'Pendiente';
       if (nombre === 'interfaces' && c.clave === 'situacion') {
@@ -84,7 +88,12 @@ function tablaLectura(ficha, nombre, vacio) {
       return el('td', clases ? { class: clases } : null, c.texto);
     }),
     celdaOrigen(f.origen)
-  ]));
+  ]), enBloques ? 'sv-ficha-tabla--bloques' : '');
+  if (enBloques) {
+    const rotulos = [...cols, 'Origen'];
+    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => td.setAttribute('data-rotulo', rotulos[i])));
+  }
+  return t;
 }
 
 function encabezado(datos, ctx) {
@@ -310,6 +319,8 @@ function editorLista(nombre) {
   const est = ED.estado;
   const cols = columnasDe(nombre, ED.esquema);
   const rotulos = ETIQUETAS_COLUMNA[nombre] || {};
+  const conCodigo = cols.length !== Object.keys(rotulos).length && 'codigo' in rotulos;
+  const encabezados = conCodigo ? ['codigo', ...cols] : cols;
   const max = (ED.esquema && ED.esquema.max_filas) || 60;
   const cuerpo = el('tbody');
   const agregar = el('button', { type: 'button', class: 'sv-btn sv-btn--secundario' }, 'Agregar fila');
@@ -323,24 +334,29 @@ function editorLista(nombre) {
     vaciar(cuerpo);
     filas().forEach((fila, i) => {
       const n = i + 1;
-      const celdas = cols.map((col) => el('td', null, controlValor(nombre + '.' + col, fila.datos[col], (v) => { fila.datos[col] = v; }, (rotulos[col] || col) + ', fila ' + n)));
+      const celdas = cols.map((col) => {
+        const control = controlValor(nombre + '.' + col, fila.datos[col], (v) => { fila.datos[col] = v; }, (rotulos[col] || col) + ', fila ' + n);
+        if (conCodigo && fila.codigo && col === 'categoria') control.disabled = true;   // la categoria define el codigo
+        return el('td', { 'data-rotulo': rotulos[col] || col }, control);
+      });
+      if (conCodigo) celdas.unshift(el('td', { class: 'sv-ficha-mono', 'data-rotulo': rotulos.codigo }, fila.codigo || 'Se asigna al guardar'));
       cuerpo.appendChild(el('tr', { 'data-fila': i, class: 'sv-ficha-tr-valores' }, celdas));
       // la fuente y «Quitar» van en un segundo renglon de la misma fila, para que ninguna columna quede fuera de vista
-      cuerpo.appendChild(el('tr', { 'data-fila-extra': i, class: 'sv-ficha-tr-extra' }, el('td', { colspan: cols.length },
+      cuerpo.appendChild(el('tr', { 'data-fila-extra': i, class: 'sv-ficha-tr-extra' }, el('td', { colspan: encabezados.length },
         el('div', { class: 'sv-ficha-fila-extra' },
           controlFuente(() => fila.fuente, (v) => { fila.fuente = v || undefined; }, (ETIQUETAS_LISTA[nombre] || 'fila') + ', fila ' + n),
           el('button', { type: 'button', class: 'sv-btn sv-btn--discreto', 'aria-label': 'Quitar la fila ' + n + ' de ' + (ETIQUETAS_LISTA[nombre] || 'la lista'),
             on: { click: () => { filas().splice(i, 1); pintarFilas(); ed.alCambiar(); } } }, 'Quitar')))));
     });
-    if (!filas().length) cuerpo.appendChild(el('tr', null, el('td', { colspan: cols.length, class: 'sv-ficha-vacio' }, 'Sin filas. Agregá una con el botón de abajo.')));
+    if (!filas().length) cuerpo.appendChild(el('tr', null, el('td', { colspan: encabezados.length, class: 'sv-ficha-vacio' }, 'Sin filas. Agregá una con el botón de abajo.')));
     agregar.disabled = filas().length >= max;
   }
   agregar.addEventListener('click', () => { filas().push(filaVacia(nombre, ed.esquema)); pintarFilas(); ed.alCambiar();
     const ult = cuerpo.querySelector('tr:last-child input, tr:last-child select'); if (ult) ult.focus(); });
   pintarFilas();
   return el('div', { class: 'sv-ficha-lista' + (ED.tocados.has('lista:' + nombre) ? ' sv-ficha-fila--cambiada' : ''), 'data-lista': nombre },
-    el('div', { class: 'sv-ficha-tabla-caja' }, el('table', { class: 'sv-ficha-tabla sv-ficha-tabla--edicion' },
-      el('thead', null, el('tr', null, cols.map((c) => el('th', { scope: 'col' }, rotulos[c] || c)))), cuerpo)),
+    el('div', { class: 'sv-ficha-tabla-caja' }, el('table', { class: 'sv-ficha-tabla sv-ficha-tabla--edicion' + (LISTAS_EN_BLOQUES.includes(nombre) ? ' sv-ficha-tabla--bloques' : '') },
+      el('thead', null, el('tr', null, encabezados.map((c) => el('th', { scope: 'col' }, rotulos[c] || c)))), cuerpo)),
     el('div', { class: 'sv-ficha-lista__acciones' }, agregar,
       el('span', { class: 'sv-ficha-nota' }, 'Quitar una fila la deja afuera de la versión nueva; las versiones anteriores la conservan.')),
     ED.tocados.has('lista:' + nombre) ? el('p', { class: 'sv-ficha-nota sv-ficha-nota--cambiada' }, NOTA_CAMBIADA) : null,
@@ -479,6 +495,7 @@ export async function renderFicha(ctx) {
       for (const area of Object.keys(ETIQUETAS_AREA)) {
         if (area === 'procesos') hoja.appendChild(areaCaja('procesos', tablaDeLista(datos.ficha, 'procesos', 'Todavía no se cargó ningún proceso.')));
         else if (area === 'interfaces') hoja.appendChild(areaCaja('interfaces', tablaDeLista(datos.ficha, 'interfaces', 'Todavía no se cargó ninguna interfaz.')));
+        else if (area === 'componentes') hoja.appendChild(areaCaja('componentes', tablaDeLista(datos.ficha, 'componentes', 'Todavía no se cargó ningún componente.')));
         else if (area === 'documentos') hoja.appendChild(areaDocumentos(datos));
         else if (area === 'mantenimiento') hoja.appendChild(areaMantenimiento(datos));
         else if (area === 'responsables' && porArea(area)) {
