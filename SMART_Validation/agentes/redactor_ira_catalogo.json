@@ -1,0 +1,268 @@
+{
+  "version": "R-IRA-CAT-0.1",
+  "profundidades": {"basica": "Básica", "estandar": "Estándar", "exhaustiva": "Exhaustiva"},
+  "severidad": [
+    {"clave": "resto", "valor": 2, "nivel": "Baja", "motivo": "No guarda datos GxP y el proceso sigue sin él."},
+    {"clave": "detiene_proceso", "valor": 3, "nivel": "Media", "motivo": "No guarda datos GxP, pero sin él se detiene el proceso."},
+    {"clave": "datos", "valor": 4, "nivel": "Alta", "motivo": "Guarda datos GxP."},
+    {"clave": "datos_sin_restauracion", "valor": 5, "nivel": "Muy alta", "motivo": "Guarda datos GxP y la restauración del respaldo no está probada."}
+  ],
+  "escala_p": [
+    {"valor": 1, "nivel": "Baja"},
+    {"valor": 2, "nivel": "Media"},
+    {"valor": 3, "nivel": "Alta"}
+  ],
+  "escala_d": [
+    {"valor": 1, "nivel": "Alta detección", "modo": "aviso_automatico", "descripcion": "La falla genera un aviso automático."},
+    {"valor": 2, "nivel": "Media detección", "modo": "revision_periodica", "descripcion": "La falla se detecta en una revisión periódica."},
+    {"valor": 3, "nivel": "Baja detección", "modo": "no_se_nota", "descripcion": "La falla no se nota hasta que afecta al proceso. Es el valor inicial de todos los componentes."}
+  ],
+  "a_cargo": {"cliente": "Cliente", "proveedor": "Proveedor del sistema", "tercero": "Tercero"},
+  "categorias": {"software": "Software", "infraestructura": "Infraestructura", "seguridad": "Seguridad"},
+  "tipos": {
+    "aplicacion": {
+      "rotulo": "Aplicación",
+      "p": 2,
+      "modo_de_falla": "La aplicación no inicia, queda en una versión distinta de la declarada o procesa con una configuración equivocada.",
+      "efecto": "Los registros del proceso no se cargan o se calculan mal.",
+      "evidencia": {
+        "basica": ["Captura de pantalla de la aplicación donde se lea el nombre y la versión instalada."],
+        "estandar": ["Constancia del área de sistemas o del proveedor del sistema con la fecha de instalación y los parámetros de configuración aplicados."],
+        "exhaustiva": ["Certificado del proveedor del sistema que indique la versión liberada y las pruebas hechas sobre ella.", "Registro de la prueba de arranque posterior a la instalación, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de paso a la instancia alternativa de la aplicación, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla del aviso o del registro de revisión con el que se detecta que la aplicación no responde."
+    },
+    "base_de_datos": {
+      "rotulo": "Base de datos",
+      "p": 2,
+      "modo_de_falla": "La base de datos se detiene, se corrompe o pierde registros.",
+      "efecto": "Los datos GxP quedan inaccesibles, incompletos o alterados.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas o del proveedor del sistema con el motor, la versión y el nombre de la base de datos del sistema."],
+        "estandar": ["Captura de pantalla de la programación del respaldo de la base de datos, con la frecuencia y el destino.", "Registro del último respaldo completado, con fecha y resultado."],
+        "exhaustiva": ["Registro de la prueba de restauración del respaldo, con fecha, datos restaurados y resultado.", "Constancia del área de sistemas o del proveedor del sistema con las cuentas que pueden modificar la base de datos y quién es responsable de cada una."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de conmutación a la réplica de la base de datos, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa la caída o el error de la base de datos."
+    },
+    "servidor": {
+      "rotulo": "Servidor",
+      "p": 2,
+      "modo_de_falla": "El servidor se apaga, se reinicia o se queda sin capacidad.",
+      "efecto": "El sistema queda fuera de servicio y las operaciones en curso pueden quedar sin guardar.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas con el nombre, la función y la ubicación del servidor."],
+        "estandar": ["Captura de pantalla con el sistema operativo, el procesador, la memoria y el espacio en disco del servidor."],
+        "exhaustiva": ["Copia del contrato de soporte o de la garantía vigente del equipo o del servicio de alojamiento.", "Registro de la prueba de reinicio con recuperación de los servicios del sistema, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de conmutación al servidor alternativo, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa la caída del servidor."
+    },
+    "sistema_operativo": {
+      "rotulo": "Sistema operativo",
+      "p": 2,
+      "modo_de_falla": "El sistema operativo falla, queda sin soporte o cambia por una actualización no controlada.",
+      "efecto": "La aplicación deja de funcionar o cambia su comportamiento sobre los datos.",
+      "evidencia": {
+        "basica": ["Captura de pantalla con el nombre, la edición y la versión del sistema operativo."],
+        "estandar": ["Constancia del área de sistemas con la política de actualizaciones y la fecha de la última aplicada."],
+        "exhaustiva": ["Certificado o constancia del fabricante o del área de sistemas que indique la vigencia del soporte de esa versión.", "Registro de la última actualización, con la prueba posterior de la aplicación, su fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de arranque del equipo alternativo con el mismo sistema operativo, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa errores del sistema operativo."
+    },
+    "almacenamiento": {
+      "rotulo": "Almacenamiento",
+      "p": 2,
+      "modo_de_falla": "El almacenamiento se llena, falla un disco o deja de estar disponible.",
+      "efecto": "Los archivos y registros guardados en él quedan inaccesibles o se pierden.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas o del proveedor del sistema con el tipo de almacenamiento, su ubicación y los datos que guarda."],
+        "estandar": ["Captura de pantalla con la capacidad total y el espacio libre."],
+        "exhaustiva": ["Registro de la prueba de recuperación de archivos desde el respaldo, con fecha y resultado.", "Constancia del área de sistemas con los permisos de escritura y borrado sobre el almacenamiento."]
+      },
+      "evidencia_redundancia": "Informe o constancia del área de sistemas con la configuración redundante de los discos o las copias y su estado actual.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa falta de espacio o falla de disco."
+    },
+    "respaldo": {
+      "rotulo": "Respaldo",
+      "p": 2,
+      "modo_de_falla": "El respaldo no se genera, se genera incompleto o no se puede restaurar.",
+      "efecto": "Ante una pérdida, los datos GxP no se recuperan o se recuperan con faltantes.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas o del proveedor del sistema con la frecuencia, la retención y el destino del respaldo."],
+        "estandar": ["Registro de los respaldos del último período, con fecha y resultado de cada uno."],
+        "exhaustiva": ["Registro de la prueba de restauración, con fecha, datos restaurados y resultado.", "Constancia del área de sistemas con el lugar donde se guarda la copia y quién puede borrarla."]
+      },
+      "evidencia_redundancia": "Registro de la segunda copia de respaldo en un destino distinto, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa un respaldo fallido."
+    },
+    "red": {
+      "rotulo": "Red",
+      "p": 2,
+      "modo_de_falla": "La red se corta, pierde velocidad o queda mal configurada.",
+      "efecto": "Los usuarios no llegan al sistema y las transferencias de datos se interrumpen.",
+      "evidencia": {
+        "basica": ["Copia del diagrama de red donde figure el sistema."],
+        "estandar": ["Constancia del área de sistemas con los equipos de red que usa el sistema y su configuración declarada."],
+        "exhaustiva": ["Copia del contrato o del acuerdo de servicio del enlace.", "Registro de la prueba de conexión desde los puestos de usuario, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba del enlace alternativo, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa un corte de red."
+    },
+    "estacion_de_trabajo": {
+      "rotulo": "Estación de trabajo",
+      "p": 2,
+      "modo_de_falla": "La estación de trabajo no enciende, tiene una versión no admitida o una configuración distinta de la declarada.",
+      "efecto": "El usuario no puede registrar ni consultar datos, o los ve de forma incorrecta.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas con la lista de estaciones que usan el sistema."],
+        "estandar": ["Captura de pantalla con el sistema operativo y el navegador o el programa cliente de una estación, con sus versiones."],
+        "exhaustiva": ["Constancia del área de sistemas con las restricciones de usuario, el bloqueo de pantalla y la fuente de hora de las estaciones.", "Registro de la prueba de uso del sistema desde una estación, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de uso del sistema desde una estación alternativa, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión con el que se detectan las fallas de las estaciones."
+    },
+    "equipo_conectado": {
+      "rotulo": "Equipo conectado",
+      "p": 2,
+      "modo_de_falla": "El equipo deja de comunicarse o envía datos incompletos o equivocados.",
+      "efecto": "Los resultados del equipo no llegan al sistema o llegan alterados.",
+      "evidencia": {
+        "basica": ["Foto de la placa o de la etiqueta del equipo, donde se lean el modelo y el número de serie."],
+        "estandar": ["Constancia del área de sistemas o del proveedor del sistema con la forma de conexión y los datos que el equipo envía."],
+        "exhaustiva": ["Certificado de calibración o de calificación vigente del equipo.", "Registro de la prueba de transferencia de datos, con el valor en el equipo, el valor recibido en el sistema, fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba del equipo alternativo conectado al sistema, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla del aviso o del registro de revisión que informa una falla de comunicación con el equipo."
+    },
+    "energia": {
+      "rotulo": "Energía eléctrica",
+      "p": 1,
+      "modo_de_falla": "Se corta o se altera el suministro eléctrico.",
+      "efecto": "Los equipos se apagan y las operaciones en curso pueden quedar sin guardar.",
+      "evidencia": {
+        "basica": ["Foto de la placa o de la etiqueta de la unidad de energía ininterrumpida o del grupo electrógeno."],
+        "estandar": ["Constancia del área de sistemas o de mantenimiento con los equipos protegidos y el tiempo de autonomía."],
+        "exhaustiva": ["Registro del último mantenimiento, con fecha y resultado.", "Registro de la prueba de corte de energía, con la autonomía medida, fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de la segunda fuente de energía, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa un corte de energía."
+    },
+    "climatizacion": {
+      "rotulo": "Climatización",
+      "p": 1,
+      "modo_de_falla": "La temperatura o la humedad de la sala de equipos salen del intervalo admitido.",
+      "efecto": "Los equipos fallan o se apagan y el sistema queda fuera de servicio.",
+      "evidencia": {
+        "basica": ["Foto de la placa o de la etiqueta del equipo de climatización de la sala de equipos."],
+        "estandar": ["Constancia de mantenimiento o del área de sistemas con el intervalo de temperatura y humedad admitido."],
+        "exhaustiva": ["Registro de temperatura y humedad de un período, con las fechas.", "Registro del último mantenimiento, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba del equipo de climatización de reserva, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa temperatura o humedad fuera del intervalo."
+    },
+    "certificado": {
+      "rotulo": "Certificado",
+      "p": 3,
+      "modo_de_falla": "El certificado vence, se revoca o no corresponde a la dirección del sistema.",
+      "efecto": "La conexión deja de ser confiable y los usuarios o las integraciones dejan de operar.",
+      "evidencia": {
+        "basica": ["Captura de pantalla del certificado con el emisor, el nombre que cubre y la fecha de vencimiento."],
+        "estandar": ["Constancia del área de sistemas o del proveedor del sistema con el responsable y el procedimiento de renovación."],
+        "exhaustiva": ["Registro de la última renovación, con fecha y resultado.", "Captura de pantalla de la conexión al sistema desde un puesto de usuario, sin advertencias de seguridad."]
+      },
+      "evidencia_redundancia": "Registro de la prueba con el certificado de reserva, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla del aviso de vencimiento o registro de la revisión periódica de la fecha de vencimiento."
+    },
+    "cortafuegos": {
+      "rotulo": "Cortafuegos",
+      "p": 1,
+      "modo_de_falla": "El cortafuegos deja de filtrar, bloquea tráfico necesario o tiene una regla equivocada.",
+      "efecto": "El sistema queda expuesto a conexiones no autorizadas o queda sin comunicación.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas con el equipo o servicio de cortafuegos que protege al sistema."],
+        "estandar": ["Informe del área de sistemas con las reglas vigentes que se aplican al sistema."],
+        "exhaustiva": ["Registro del último cambio de reglas, con quién lo aprobó y la fecha.", "Registro de la prueba de bloqueo de una conexión no autorizada, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de conmutación al cortafuegos alternativo, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa fallas o intentos bloqueados."
+    },
+    "directorio_de_usuarios": {
+      "rotulo": "Directorio de usuarios",
+      "p": 1,
+      "modo_de_falla": "El directorio no responde o conserva cuentas y grupos que no corresponden.",
+      "efecto": "Los usuarios no pueden iniciar sesión, o una persona no autorizada opera sobre los datos.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas con el directorio que autentica a los usuarios del sistema."],
+        "estandar": ["Captura de pantalla de la política de contraseñas y de bloqueo de cuentas."],
+        "exhaustiva": ["Informe del área de sistemas con los grupos que dan acceso al sistema y sus integrantes.", "Registro de la prueba de baja de una cuenta, que muestre que ya no inicia sesión, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Registro de la prueba de inicio de sesión con el servidor de directorio alternativo, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa fallas del directorio."
+    },
+    "antivirus": {
+      "rotulo": "Antivirus",
+      "p": 2,
+      "modo_de_falla": "El antivirus queda desactualizado o desactivado, o bloquea archivos del sistema.",
+      "efecto": "Un programa malicioso puede alterar o borrar datos, o el sistema deja de funcionar.",
+      "evidencia": {
+        "basica": ["Captura de pantalla con el producto, la versión y la fecha de la última actualización de definiciones."],
+        "estandar": ["Constancia del área de sistemas con los equipos cubiertos y las carpetas excluidas del análisis."],
+        "exhaustiva": ["Informe del último análisis completo, con fecha y resultado.", "Registro de la prueba de detección con un archivo de prueba inofensivo, con fecha y resultado."]
+      },
+      "evidencia_redundancia": "Informe del área de sistemas que muestre la segunda capa de protección activa sobre los mismos equipos.",
+      "evidencia_deteccion": "Captura de pantalla de la alerta o del registro de revisión que informa detecciones o definiciones vencidas."
+    },
+    "otro": {
+      "rotulo": "Otro componente",
+      "p": 2,
+      "modo_de_falla": "El componente deja de funcionar o queda con una configuración distinta de la declarada.",
+      "efecto": "La función del sistema que depende de él se interrumpe o da resultados equivocados.",
+      "evidencia": {
+        "basica": ["Constancia del área de sistemas o del proveedor del sistema que identifique el componente y su función."],
+        "estandar": ["Captura de pantalla o foto de la etiqueta donde se lean la versión o el modelo y la configuración aplicada."],
+        "exhaustiva": ["Registro de la prueba de funcionamiento del componente, con fecha y resultado.", "Copia del contrato, de la garantía o del acuerdo de servicio que cubre el componente."]
+      },
+      "evidencia_redundancia": "Registro de la prueba del componente de reserva, con fecha y resultado.",
+      "evidencia_deteccion": "Captura de pantalla del aviso o del registro de revisión con el que se detecta la falla del componente."
+    }
+  },
+  "textos": {
+    "seccion_proposito": "PROPÓSITO",
+    "proposito": [
+      "El presente documento evalúa el riesgo de cada componente de software, de infraestructura y de seguridad del sistema {nombre}, y fija qué se verifica de cada uno en la calificación de la instalación (IQ).",
+      "Los componentes y sus características son los registrados en la ficha del sistema. El análisis de riesgos por función se trata en el documento RA."
+    ],
+    "seccion_escalas": "METODOLOGÍA: Riesgo = S × P × D",
+    "escalas_intro": "Las tres escalas se puntúan con reglas fijas sobre los datos de la ficha. La severidad (S) depende de los datos GxP que guarda el componente, de la prueba de restauración del respaldo y de si su falla detiene el proceso. La probabilidad (P) depende del tipo de componente. La detección (D) depende de la forma de detectar la falla.",
+    "escalas_nota": "El riesgo inicial (S × P × D) no considera controles y define la profundidad de la verificación en el IQ. En el riesgo residual, la redundancia baja P un paso, hasta un mínimo de 1, y la forma de detectar la falla fija D. La severidad no baja con ningún control. Un componente con S = 5 nunca queda en BAJO.",
+    "descripcion_p": "Tipos de componente: {tipos}.",
+    "verificacion_nivel": "Verificación {profundidad}",
+    "seccion_matriz": "MATRIZ DE RIESGOS POR COMPONENTE",
+    "matriz_intro": "S, P y D son los valores iniciales, sin controles. P res. y D res. son los valores residuales, con la redundancia y la forma de detección declaradas. El motivo de cada severidad figura junto al componente.",
+    "seccion_resumen": "RESUMEN DE RESULTADOS",
+    "resumen_intro": "Componentes por categoría según el nivel del riesgo inicial y del riesgo residual.",
+    "seccion_alcance": "ALCANCE DE VERIFICACIÓN EN EL IQ",
+    "alcance_intro": "Todos los componentes se verifican en el IQ. La profundidad sale del riesgo inicial: Básica para BAJO, Estándar para MEDIO y Exhaustiva para ALTO. Cada línea de evidencia es un entregable del cliente o del proveedor del sistema. El protocolo de IQ numera los casos de prueba.",
+    "criterio_evidencia": "Se cumple cuando cada evidencia listada se entrega, identifica al componente y coincide con lo declarado en este documento.",
+    "seccion_conclusion": "CONCLUSIÓN",
+    "criterio_aceptacion": "Criterio de aceptación según el nivel del riesgo residual: un componente con riesgo BAJO se acepta; un componente con riesgo MEDIO se acepta cuando su verificación se cumple en la calificación de la instalación (IQ); un componente con riesgo ALTO no se acepta y requiere un control (redundancia, monitoreo o prueba de restauración) o rediseñar.",
+    "conclusion_inicial": "Componentes evaluados: {total}. Riesgo inicial, sin controles: ALTO {alto}, MEDIO {medio}, BAJO {bajo}.",
+    "grupos": {
+      "aceptado": ["se acepta con riesgo residual BAJO", "se aceptan con riesgo residual BAJO"],
+      "al_verificar": ["queda en riesgo residual MEDIO y se acepta cuando su verificación se cumpla en el IQ", "quedan en riesgo residual MEDIO y se aceptan cuando su verificación se cumpla en el IQ"],
+      "no_aceptado": ["queda en riesgo residual ALTO y no se acepta: requiere un control (redundancia, monitoreo o prueba de restauración) o rediseñar", "quedan en riesgo residual ALTO y no se aceptan: requieren un control (redundancia, monitoreo o prueba de restauración) o rediseñar"]
+    },
+    "seccion_referencias": "REFERENCIAS",
+    "marco_normativo": "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5",
+    "referencias": [
+      ["ICH Q9(R1)", "Quality Risk Management"],
+      ["ISPE GAMP 5 (2.ª edición)", "A Risk-Based Approach to Compliant GxP Computerized Systems"],
+      ["Disposición ANMAT 4159/2023, Anexo 6", "Sistemas informatizados"],
+      ["21 CFR Part 11", "Electronic Records; Electronic Signatures"],
+      ["EU GMP Annex 11", "Computerised Systems"]
+    ]
+  }
+}
