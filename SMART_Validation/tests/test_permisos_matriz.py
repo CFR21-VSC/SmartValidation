@@ -314,6 +314,9 @@ _f("R57g12", "POST", "re:_RE_RED_GUARDAR", "accion", _RGT + "trabajos/" + "0" * 
 # Segunda lectura (estimar / pendientes / decidir): misma puerta que las hermanas; se prueba la que gasta (pendientes).
 _f("R57g13", "POST", "re:_RE_RED_VERIFICACION", "accion", _RGT + "trabajos/" + "0" * 32 + "/verificacion/pendientes", None, {}, esperado=_ESP_CONSENT)
 _f("R57g14", "POST", "re:_RE_RED_CITAS", "accion", _RG + "RA/citas-frs", None, {}, esperado=_ESP_CONSENT)
+# IRA armado por codigo: leer = ver_ficha; armar = ver_proyecto + editar_ficha + escribir_documentos (sin usar_ia: no hay modelo).
+_f("R57i1", "GET", "re:_RE_IRA_ARMADO", "accion", _RG + "IRA/armado", "ver_ficha")
+_f("R57i2", "POST", "re:_RE_IRA_ARMAR", "accion", _RG + "IRA/armar", "escribir_documentos", {})
 # Tablero Excel: emitir_tablero (se decide antes de leer nada).
 _f("R15b", "GET", "re:_RE_TABLERO_EXCEL", "accion", "/api/projects/{P}/tablero-excel", "emitir_tablero")
 _f("R15c", "GET", "re:_RE_TABLERO_EXCEL_VERIFICAR", "accion", "/api/projects/{P}/tablero-excel/verificar?sha256=" + "0" * 64,

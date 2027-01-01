@@ -49,6 +49,7 @@ from agentes import mapeador_almacen as _mp_almacen, mapeador_procesos as _mp_pr
 from agentes import redactor_urs_almacen as _rur_almacen  # REDACTORES: almacen de los redactores (nombre historico)
 from agentes import redactor_fuentes_usadas as _rfu  # REDACTORES: registro de las revisiones de cada proceso que uso un documento
 from agentes import redactor_base_rutas as _red_rutas, redactor_base_bloqueo as _red_bloqueo  # REDACTORES: rutas genericas por tipo y bloqueo por proyecto cerrado
+from agentes import redactor_ira_rutas as _ira_rutas  # IRA: armado por codigo desde la ficha (sin modelo)
 from agentes import config as config_agentes, bitacora as _ag_bitacora,arbol_gamp as _ag_arbol, clasificador_gamp as _ag_clasificador, contrato_gamp as _ag_contrato, proveedor as _ag_proveedor, proyecto as _ag_proyecto, lector_documentos as _ag_lector_docs, lector_entrada as _ag_lector_entrada, lector_reduccion as _ag_lector_red, lector_lecturas as _ag_lector_lect, lector_seleccion as _ag_lector_sel, lector_descripcion as _ag_lector_desc, lector_levantamientos as _ag_lector_lev  # agentes de IA (solo biblioteca estándar; el SDK se importa al llamar)
 import lector_levantar_rutas as _lev_rutas  # REEDI-PANTALLA: rutas de «Levantar el manual» (modulo propio)
 from ficha import almacen as _fi_almacen, esquema as _fi_esquema, propuesta as _fi_propuesta, edicion as _fi_edicion  # ficha del sistema
@@ -1839,6 +1840,8 @@ _RE_RED_CONFIRMACIONES = _red_rutas.RE_CONFIRMACIONES
 _RE_RED_GUARDAR = _red_rutas.RE_GUARDAR
 _RE_RED_VERIFICACION = _red_rutas.RE_VERIFICACION
 _RE_RED_CITAS = _red_rutas.RE_CITAS
+_RE_IRA_ARMADO = _ira_rutas.RE_ARMADO
+_RE_IRA_ARMAR = _ira_rutas.RE_ARMAR
 _RE_PROJ_DESCRIPCION = re.compile(r'^/api/projects/([^/]+)/descripcion$')
 _RE_COHERENCE_PACK = re.compile(r'^/api/projects/([^/]+)/coherence-pack$')
 _RE_PROJ_DOC      = re.compile(r'^/api/projects/([^/]+)/documents/([^/]+)$')
@@ -4728,7 +4731,7 @@ def _sin_claves_repetidas(pares):
     return d
 
 
-class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPRequestHandler):  # MAPEADOR y REDACTOR-URS: mezcla de rutas
+class SyncHandler(_mp_rutas.MapeadorRutas, _ira_rutas.IraRutas, _red_rutas.RedactorRutas, BaseHTTPRequestHandler):  # MAPEADOR y REDACTOR-URS: mezcla de rutas
     """Handler que sirve archivos estaticos + endpoints /sync/*"""
 
     # SEC-FIX-DOS001: timeout en lectura de headers (anti-Slowloris)
@@ -11153,6 +11156,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         m = _RE_RED_ESTADO.match(path)
         if m:
             return self._red_estado(m.group(1), user)
+        m = _RE_IRA_ARMADO.match(path)
+        if m:
+            return self._ira_armado(m.group(1), user)
         m = _RE_RED_PRECOND.match(path)
         if m:
             return self._red_precondiciones(m.group(1), m.group(2), user)
@@ -11373,6 +11379,9 @@ class SyncHandler(_mp_rutas.MapeadorRutas, _red_rutas.RedactorRutas, BaseHTTPReq
         if m:
             return self._api_mapeador(m.group(1), m.group(2), user, "POST")
         # REDACTOR-URS: rutas que gastan o cambian (permiso, interruptor y consentimiento antes de leer el cuerpo)
+        m = _RE_IRA_ARMAR.match(path)
+        if m:
+            return self._ira_armar(m.group(1), user)
         m = _RE_RED_ESTIMAR.match(path)
         if m:
             return self._red_estimar(m.group(1), m.group(2), user)
@@ -12386,6 +12395,7 @@ def main():
 
 _mp_rutas.vincular(sys.modules[__name__])  # MAPEADOR: las rutas buscan las funciones del servidor en este modulo
 _red_rutas.vincular(sys.modules[__name__])  # REDACTORES: idem
+_ira_rutas.vincular(sys.modules[__name__])  # IRA: idem
 
 
 if __name__ == "__main__":

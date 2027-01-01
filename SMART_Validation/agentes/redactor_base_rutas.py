@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from . import config, lector_lecturas as llec, proyecto, redactor_base_almacen as alm, redactor_perfiles
 from . import codigo_documento, redactor_fuentes_procesos as fprocesos
 from . import redactor_base_bloqueo as bq, redactor_base_guardar as gu, redactor_base_revisiones as revs, redactor_urs_fuentes as fu
+from . import redactor_ira_guardar as ira
 from .lector_levantar_trabajo import transaccion_proyecto
 from .redactor_base_modelo import descartes_pendientes, redondear_arriba
 from .redactor_base_trabajo import Trabajador
@@ -260,8 +261,8 @@ def habilitada_verificacion(S, perfil) -> bool:
 
 
 def activo(S, tipo="URS") -> bool:
-    """Lo que ve la interfaz: agentes encendidos + interruptor + tablas."""
-    return bool(S._agentes_encendidos() and habilitado(S, tipo))
+    """Lo que ve la interfaz: agentes encendidos + interruptor + tablas. El IRA se arma por codigo: no depende de los agentes."""
+    return bool((tipo == "IRA" or S._agentes_encendidos()) and habilitado(S, tipo))
 
 
 def al_arrancar(db, S) -> None:
@@ -589,7 +590,8 @@ class RedactorRutas:
             return
         try:
             tipos = redactor_perfiles.registrados()
-            if not any(habilitado(S, t) for t in tipos):
+            con_ira = habilitado(S, "IRA")       # se arma por codigo: no tiene perfil registrado
+            if not (con_ira or any(habilitado(S, t) for t in tipos)):
                 return self._send_json(503, {"ok": False, "reason": "redactor_no_habilitado",
                                              "error": "Los redactores todavía no están habilitados en este servidor."})
             cons = bool(S._ag_proyecto.estado_consentimiento(db, pid)["vigente"])
@@ -599,7 +601,7 @@ class RedactorRutas:
             existentes = [t for t in tipos if db.execute("SELECT 1 FROM documents WHERE project_id = ? AND UPPER(doc_type) = ? LIMIT 1",
                                                          (pid, redactor_perfiles.perfil_de(t).documento)).fetchone()]
             try:
-                firmas = S._firma_estados(pid, [redactor_perfiles.perfil_de(t).documento for t in existentes])
+                firmas = S._firma_estados(pid, [redactor_perfiles.perfil_de(t).documento for t in existentes] + (["IRA"] if con_ira else []))
             except Exception:
                 firmas = {"disponible": False, "documentos": {}}
             for tipo in tipos:
@@ -639,6 +641,8 @@ class RedactorRutas:
                     except Exception:
                         pass
                 docs.append(el)
+            if con_ira:
+                docs.append(ira.elemento_estado(S, db, pid, cons, cierre, firmas))
             return self._send_json(200, {"ok": True, "documentos": docs})
         except Exception as e:
             return self._red_error_interno(db, e, "al leer el estado")
