@@ -518,3 +518,153 @@ def test_mensaje_de_prueba_dice_ejecucion_registrada_y_es_caso_es_la_regla_unica
         Conocidos(pruebas=["TC-OQ-001"]).verificar("k", {"tipo": "prueba", "ref": "TC-OQ-002"})
     assert e.value.mensaje == "La prueba indicada no tiene ejecución registrada en este proyecto."
     assert esquema.es_caso("TC-OQ-001") and not esquema.es_caso("t1") and not esquema.es_caso("TC-OQ-0011")
+
+
+# ------------------------------------------------------------------ componentes: codigo del servidor
+def _comp(categoria, nombre, id=None, **extra):
+    return {"id": id, "datos": {"categoria": categoria, "nombre": nombre, **extra}}
+
+
+def _guardar_componentes(ef, filas):
+    nueva, cambios = aplicar(ef, cuerpo(listas={"componentes": filas}))
+    return nueva, cambios
+
+
+def _codigos(ficha):
+    return [f["datos"]["codigo"] for f in ficha["listas"]["componentes"]]
+
+
+def _eco(ficha, quitar=()):
+    return [{"id": f["id"], "datos": {k: v for k, v in f["datos"].items() if k != "codigo"}}
+            for f in ficha["listas"]["componentes"] if f["datos"]["codigo"] not in quitar]
+
+
+def test_alta_de_componentes_con_codigos_correlativos_por_categoria():
+    g, cambios = _guardar_componentes(efectiva_vacia(), [
+        _comp("software", "A"), _comp("infraestructura", "B"), _comp("seguridad", "C"), _comp("software", "D")])
+    assert _codigos(g) == ["COMP-SW-01", "COMP-INF-01", "COMP-SEC-01", "COMP-SW-02"] and cambios == ["lista:componentes"]
+    assert g["codigos_componentes"] == {"software": 2, "infraestructura": 1, "seguridad": 1}
+
+
+def test_un_codigo_borrado_no_se_reutiliza_ni_despues_de_fusionar():
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("software", "A"), _comp("software", "B")])
+    sin, _ = _guardar_componentes(g, _eco(g, quitar=("COMP-SW-02",)))
+    vacia, _ = _guardar_componentes(sin, [])
+    releida = prop_mod.fusionar(vacia, prop(), vsr_sellado=None)["efectiva"]
+    otra, _ = _guardar_componentes(releida, [_comp("software", "C"), _comp("infraestructura", "I")])
+    assert _codigos(otra) == ["COMP-SW-03", "COMP-INF-01"]
+
+
+def test_borrar_y_crear_en_el_mismo_guardado_no_reutiliza():
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("seguridad", "A")])
+    otra, _ = _guardar_componentes(g, [_comp("seguridad", "B")])
+    assert _codigos(otra) == ["COMP-SEC-02"]
+
+
+def test_sin_contador_guardado_se_parte_del_codigo_mas_alto():
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("software", "A")])
+    del g["codigos_componentes"]
+    otra, _ = _guardar_componentes(g, _eco(g) + [_comp("software", "B")])
+    assert _codigos(otra) == ["COMP-SW-01", "COMP-SW-02"]
+
+
+def test_guardar_sin_cambios_conserva_codigo_y_origen_y_editar_conserva_el_codigo():
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("software", "A")])
+    igual, cambios = _guardar_componentes(g, _eco(g))
+    assert cambios == [] and igual == g
+    filas = _eco(g)
+    filas[0]["datos"]["version"] = "2"
+    otra, _ = _guardar_componentes(g, filas)
+    assert _codigos(otra) == ["COMP-SW-01"] and otra["listas"]["componentes"][0]["datos"]["version"] == "2"
+
+
+@pytest.mark.parametrize("nueva_categoria", ["infraestructura", None])
+def test_la_categoria_de_una_fila_creada_no_cambia(nueva_categoria):
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("software", "A")])
+    filas = _eco(g)
+    filas[0]["datos"]["categoria"] = nueva_categoria
+    with pytest.raises(ErrorFicha) as x:
+        _guardar_componentes(g, filas)
+    assert x.value.campo == "lista:componentes" and "categoría" in x.value.mensaje
+
+
+def test_un_componente_nuevo_necesita_categoria():
+    with pytest.raises(ErrorFicha):
+        _guardar_componentes(efectiva_vacia(), [_comp(None, "A")])
+
+
+@pytest.mark.parametrize("codigo", ["COMP-SW-77", "COMP-SW-01", "", None])
+def test_el_codigo_que_manda_el_cliente_se_rechaza(codigo):
+    with pytest.raises(ErrorFicha) as x:
+        _guardar_componentes(efectiva_vacia(), [_comp("software", "A", codigo=codigo)])
+    assert x.value.campo == "lista:componentes"
+    g, _ = _guardar_componentes(efectiva_vacia(), [_comp("software", "A")])
+    filas = _eco(g)
+    filas[0]["datos"]["codigo"] = codigo
+    with pytest.raises(ErrorFicha):
+        _guardar_componentes(g, filas)
+
+
+def test_el_cuerpo_no_puede_mandar_el_contador():
+    c = cuerpo(listas={})
+    c["codigos_componentes"] = {"software": 0}
+    with pytest.raises(ErrorFicha):
+        aplicar(efectiva_vacia(), c)
+
+
+def test_los_codigos_de_una_categoria_se_agotan_en_99():
+    ef = efectiva_vacia()
+    ef["codigos_componentes"]["software"] = 99
+    with pytest.raises(ErrorFicha) as x:
+        _guardar_componentes(ef, [_comp("software", "A")])
+    assert x.value.campo == "lista:componentes"
+
+
+def test_los_enteros_de_acceso_se_guardan_como_numero():
+    nueva, _ = aplicar(efectiva_vacia(), cuerpo(campos={"acceso.bloqueo_intentos": {"valor": 0}}))
+    assert nueva["areas"]["acceso"]["bloqueo_intentos"]["valor"] == 0
+
+
+# ------------------------------------------------------------------ tamaño y redactores
+def _campos_nuevos(relleno):
+    valores = {}
+    for clave, spec in esquema.catalogo()["campos"].items():
+        if clave.split(".")[0] not in ("respaldo", "acceso", "proteccion", "hora", "entornos"):
+            continue
+        tipo = spec["tipo"]
+        valor = (relleno * spec["max"] if tipo == "texto" else spec["valores"][0] if tipo == "lista"
+                 else spec["max"] if tipo == "entero" else "2026-12-10")
+        valores[clave] = {"valor": valor, "fuente": {"tipo": "declarado", "ref": relleno * 200}}
+    return valores
+
+
+def _ficha_llena(relleno):
+    cols = esquema.catalogo()["listas"]["componentes"]
+    categorias = cols["categoria"]["valores"]
+    filas = []
+    for i in range(40):
+        datos = {c: (relleno * s["max"] if s["tipo"] == "texto" else max(s["valores"], key=len))
+                 for c, s in cols.items() if s.get("editable", True)}
+        datos["categoria"] = categorias[i % 3]
+        filas.append({"id": None, "datos": datos, "fuente": {"tipo": "declarado", "ref": relleno * 200}})
+    return aplicar(efectiva_vacia(), cuerpo(campos=_campos_nuevos(relleno), listas={"componentes": filas}))[0]
+
+
+def test_una_ficha_con_40_componentes_completos_entra_en_el_tope(tmp_path):
+    tam = len(json.dumps(_ficha_llena("x"), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    assert tam <= esquema.MAX_BYTES_FICHA, tam
+
+
+def test_lo_nuevo_no_entra_en_lo_que_ven_los_redactores():
+    from agentes import redactor_frs_fuentes, redactor_hlra_fuentes, redactor_urs_fuentes
+    antes = efectiva_vacia()
+    antes["areas"]["instalacion"]["alojamiento"] = {"valor": "local", "origen": origen("declarado", "Cliente")}
+    despues = copy.deepcopy(antes)
+    llena = _ficha_llena("x")
+    for area in ("respaldo", "acceso", "proteccion", "hora", "entornos"):
+        despues["areas"][area] = llena["areas"][area]
+    despues["listas"]["componentes"] = llena["listas"]["componentes"]
+    despues["codigos_componentes"] = llena["codigos_componentes"]
+    for ver in (redactor_urs_fuentes.ficha_para_redactor, redactor_urs_fuentes.declaracion_de_integridad,
+                redactor_hlra_fuentes.ficha_para_hlra, redactor_frs_fuentes._ficha):
+        assert ver(despues) == ver(antes)

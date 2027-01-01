@@ -347,6 +347,9 @@ def fusionar(guardada, ficha_propuesta: dict, *, vsr_sellado) -> dict:
                                "origen_propuesto": copy.deepcopy(propuestas[0]["origen"])})
 
     efectiva["descartes"] = copy.deepcopy(descartes)
+    if isinstance(g.get("codigos_componentes"), dict):
+        # el contador no es un dato propuesto: si se perdiera aca, un codigo borrado se volveria a entregar
+        efectiva["codigos_componentes"] = copy.deepcopy(g["codigos_componentes"])
     return {"efectiva": efectiva, "conflictos": conflictos, "es_propuesta": False, "avisos": unir_avisos(avisos)}
 
 

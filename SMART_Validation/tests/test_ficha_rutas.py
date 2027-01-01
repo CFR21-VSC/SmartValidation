@@ -1125,3 +1125,20 @@ def test_casos_prueba_solo_trae_codigos_que_la_validacion_aceptaria(srv_fuentes)
     pid = nuevo(s)          # el proyecto sembrado ya trae un caso «t1», que no tiene forma de codigo de caso
     _caso(s, pid, "TC-IQ-004")
     assert leer(s, pid).json()["casos_prueba"] == ["TC-IQ-004"]
+
+
+# ------------------------------------------------------------------ componentes
+def test_componentes_por_http_el_codigo_lo_pone_el_servidor_y_no_se_reutiliza(srv):
+    pid = nuevo(srv)
+    fila = {"id": None, "datos": {"categoria": "software", "tipo": "aplicacion", "nombre": "Aplicacion de prueba"}}
+    assert guardar(srv, pid, {"base_rev": 0, "cambios": {"listas": {"componentes": [fila, fila]}}}).status_code == 200
+    g = leer(srv, pid).json()["ficha"]["listas"]["componentes"]
+    assert [f["datos"]["codigo"] for f in g] == ["COMP-SW-01", "COMP-SW-02"]
+    r = guardar(srv, pid, {"base_rev": 1, "motivo": MOTIVO, "cambios": {"listas": {"componentes": []}}})
+    assert r.status_code == 200, r.text
+    malo = {"id": None, "datos": {"categoria": "software", "codigo": CANARIO}}
+    r = guardar(srv, pid, {"base_rev": 2, "motivo": MOTIVO, "cambios": {"listas": {"componentes": [malo]}}})
+    assert r.status_code == 400 and r.json()["campo"] == "lista:componentes" and CANARIO not in r.text
+    r = guardar(srv, pid, {"base_rev": 2, "motivo": MOTIVO, "cambios": {"listas": {"componentes": [fila]}}})
+    assert r.status_code == 200, r.text
+    assert [f["datos"]["codigo"] for f in leer(srv, pid).json()["ficha"]["listas"]["componentes"]] == ["COMP-SW-03"]

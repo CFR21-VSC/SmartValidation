@@ -419,13 +419,13 @@ def test_indicador_de_origen_comprobado():
     ef["areas"]["identificacion"]["categoria_gamp"] = {"valor": "GAMP 4", "origen": origen("declarado", "Clasificación GAMP")}
     ef["areas"]["responsables"]["dueno_sistema"] = {"valor": None, "origen": origen("pendiente")}
     ef["areas"]["ia"]["detalle"] = {"valor": None, "origen": origen("documento", "X")}     # sin valor: no cuenta
-    # 23 campos editables en el catalogo; solo planta cuenta (la categoria es de solo lectura, el editado no cuenta)
+    # 39 campos editables en el catalogo; solo planta cuenta (la categoria es de solo lectura, el editado no cuenta)
     o = indicadores(ef)["origen"]
-    assert o == {"con_fuente": 1, "total": 23}
+    assert o == {"con_fuente": 1, "total": 39}
     ef["listas"]["roles_usuarios"] = [{"id": "r1", "datos": {"rol": "A", "cantidad": None}, "origen": origen("documento", "URS", None, None)},
                                       {"id": "r2", "datos": {"rol": "B", "cantidad": 2}, "origen": origen("editado", None, "adm_a", 1.0)},
                                       {"id": "r3", "datos": {"rol": None, "cantidad": None}, "origen": origen("documento", "URS", None, None)}]
-    assert indicadores(ef)["origen"] == {"con_fuente": 2, "total": 26}
+    assert indicadores(ef)["origen"] == {"con_fuente": 2, "total": 42}
     assert indicadores(ef)["proxima_revision"] == {"valor": None, "origen": origen("pendiente")}
 
 
@@ -434,7 +434,7 @@ def test_indicadores_devuelven_los_datos_de_la_ficha():
     ef["areas"]["identificacion"]["version_sistema"] = {"valor": "1.0", "origen": origen("declarado", "Datos del proyecto")}
     i = indicadores(ef)
     assert i["version_validada"]["valor"] == "1.0" and i["categoria_gamp"]["valor"] is None and i["criticidad_gxp"]["origen"]["tipo"] == "pendiente"
-    assert indicadores({})["origen"] == {"con_fuente": 0, "total": 23}
+    assert indicadores({})["origen"] == {"con_fuente": 0, "total": 39}
 
 
 def test_huella_de_propuesta_no_depende_de_la_hora():

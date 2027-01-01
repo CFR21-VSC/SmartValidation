@@ -18,6 +18,7 @@ _CLAVES_DATO = {"valor", "fuente"}
 _CLAVES_FILA = {"id", "datos", "fuente"}
 _RESOLUCIONES = ("mantener", "usar_propuesta")
 _RE_ID_FILA = re.compile(r"^r[0-9a-f]{8}$", re.ASCII)
+_RE_CODIGO_COMPONENTE = re.compile(r"^COMP-([A-Z]{2,3})-([0-9]{2})$", re.ASCII)
 _HASH_MAX = 128
 
 
@@ -173,6 +174,30 @@ def _aplicar_campos(nueva, campos, usuario, ahora, cambiados, conocidos=None):
         cambiados.append(clave)
 
 
+_LISTA_COMPONENTES = "componentes"
+
+
+def _contador_componentes(nueva):
+    """Ultimo numero entregado por categoria. Vive en la ficha (no en las filas) para sobrevivir al borrado; si
+    faltara, se parte del codigo mas alto que haya en las filas."""
+    contador = nueva.setdefault("codigos_componentes", {})
+    for fila in nueva["listas"].get(_LISTA_COMPONENTES, []):
+        datos = fila.get("datos") if isinstance(fila, dict) else None
+        m = _RE_CODIGO_COMPONENTE.match(str(datos.get("codigo"))) if isinstance(datos, dict) else None
+        for categoria, prefijo in esquema.PREFIJOS_COMPONENTE.items():
+            if m and m.group(1) == prefijo:
+                contador[categoria] = max(contador.get(categoria, 0), int(m.group(2)))
+    return contador
+
+
+def _codigo_nuevo(contador, categoria):
+    numero = contador.get(categoria, 0) + 1
+    if numero > esquema.MAX_NUMERO_COMPONENTE:
+        raise ErrorFicha(f"lista:{_LISTA_COMPONENTES}", "Se agotaron los códigos de esa categoría de componentes.")
+    contador[categoria] = numero
+    return f"COMP-{esquema.PREFIJOS_COMPONENTE[categoria]}-{numero:02d}"
+
+
 def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, conocidos=None):
     campo = f"lista:{nombre}"
     columnas = esquema.catalogo()["listas"].get(nombre)
@@ -180,16 +205,21 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, c
         raise ErrorFicha(campo, "Lista desconocida.")
     if len(filas) > esquema.MAX_FILAS:
         raise ErrorFicha(campo, "Demasiadas filas.")
-    actuales = {f["id"]: f for f in nueva["listas"][nombre] if isinstance(f, dict) and "id" in f}
+    es_componentes = nombre == _LISTA_COMPONENTES
+    contador = _contador_componentes(nueva) if es_componentes else None
+    editables = [c for c, spec in columnas.items() if spec.get("editable", True)]
+    actuales = {f["id"]: f for f in nueva["listas"].get(nombre, []) if isinstance(f, dict) and "id" in f}
     ids_usados = set(actuales)
     vistos = set()
     resultado, tocadas = [], False
     for fila in filas:
         datos = fila["datos"]
-        sobran = set(datos) - set(columnas)
+        sobran = set(datos) - set(editables)
         if sobran:
+            if sobran & set(columnas):
+                raise ErrorFicha(campo, "El código del componente lo asigna el sistema.")
             raise ErrorFicha(campo, "Columna desconocida.")
-        limpios = {c: esquema.validar_columna(nombre, c, datos.get(c)) for c in columnas}
+        limpios = {c: esquema.validar_columna(nombre, c, datos.get(c)) for c in editables}
         if all(v is None for v in limpios.values()):
             raise ErrorFicha(campo, "Fila vacia.")
         fuente = _fuente(campo, fila.get("fuente"))
@@ -200,6 +230,10 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, c
                 fid = esquema.nuevo_id_fila()
             ids_usados.add(fid)
             _verificar(conocidos, campo, fuente)
+            if es_componentes:
+                if limpios["categoria"] is None:
+                    raise ErrorFicha(campo, "Cada componente necesita una categoría.")
+                limpios = {"codigo": _codigo_nuevo(contador, limpios["categoria"]), **limpios}
             resultado.append({"id": fid, "datos": limpios, "origen": _origen_de(fuente, usuario, ahora)})
             tocadas = True
             continue
@@ -209,15 +243,20 @@ def _aplicar_lista(nueva, nombre, filas, usuario, ahora, cambiados, propuesta, c
             raise ErrorFicha(campo, "Fila repetida.")
         vistos.add(fid)
         previa = actuales[fid]
-        if (_norm_datos(columnas, previa.get("datos") if isinstance(previa.get("datos"), dict) else {}) == limpios
+        datos_previos = previa.get("datos") if isinstance(previa.get("datos"), dict) else {}
+        if es_componentes and limpios["categoria"] != datos_previos.get("categoria"):
+            raise ErrorFicha(campo, "La categoría de un componente ya cargado no se puede cambiar: cambiaría su código.")
+        if (_norm_datos(editables, datos_previos) == limpios
                 and not _fuente_nueva(fuente, previa.get("origen"))):
             resultado.append(copy.deepcopy(previa))     # sin cambios: conserva su origen
         else:
             _verificar(conocidos, campo, fuente)
+            if es_componentes:
+                limpios = {"codigo": datos_previos.get("codigo"), **limpios}
             resultado.append({"id": fid, "datos": limpios, "origen": _origen_de(fuente, usuario, ahora)})
             tocadas = True
     quitadas = set(actuales) - vistos
-    mismo_orden = [f["id"] for f in resultado] == [f["id"] for f in nueva["listas"][nombre] if isinstance(f, dict) and "id" in f]
+    mismo_orden = [f["id"] for f in resultado] == list(actuales)
     if not tocadas and not quitadas and mismo_orden:
         return
     nueva["listas"][nombre] = resultado

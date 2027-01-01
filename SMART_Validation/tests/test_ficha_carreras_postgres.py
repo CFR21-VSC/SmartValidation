@@ -346,3 +346,15 @@ def test_las_rutas_de_lectura_funcionan_con_las_filas_de_postgres(srv_crudo, pg)
     assert estado == 200 and [r["rev"] for r in j["revisiones"]] == [1] and j["revisiones"][0]["autor"] == "dev"
     assert srv_crudo.http("GET", f"/api/projects/{pid}/ficha/propuesta")[0] == 200
     assert "Traceback" not in srv_crudo.salida()
+
+
+def test_el_codigo_de_componente_no_se_reutiliza_sobre_postgres(srv_crudo, pg):
+    pid = _proyecto_http(pg)
+    srv_crudo.cupo(4)
+    ruta = f"/api/projects/{pid}/ficha"
+    fila = {"id": None, "datos": {"categoria": "software", "nombre": "Aplicacion de prueba"}}
+    assert srv_crudo.http("POST", ruta, {"base_rev": 0, "cambios": {"listas": {"componentes": [fila]}}})[0] == 200
+    assert srv_crudo.http("POST", ruta, {"base_rev": 1, "motivo": MOTIVO, "cambios": {"listas": {"componentes": []}}})[0] == 200
+    assert srv_crudo.http("POST", ruta, {"base_rev": 2, "motivo": MOTIVO, "cambios": {"listas": {"componentes": [fila]}}})[0] == 200
+    estado, j = srv_crudo.http("GET", ruta)
+    assert estado == 200 and [f["datos"]["codigo"] for f in j["ficha"]["listas"]["componentes"]] == ["COMP-SW-02"]

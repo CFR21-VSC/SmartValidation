@@ -9,7 +9,7 @@ def test_ficha_vacia_tiene_todas_las_claves_en_pendiente():
         area, k = clave.split(".")
         d = f["areas"][area][k]
         assert d["valor"] is None and d["origen"] == {"tipo": "pendiente", "ref": None, "por": None, "en": None}
-    assert set(f["listas"]) == {"roles_usuarios", "procesos", "interfaces", "documentos_cliente"}
+    assert set(f["listas"]) == {"roles_usuarios", "procesos", "interfaces", "documentos_cliente", "componentes"}
     assert all(v == [] for v in f["listas"].values())
 
 def test_lista_cerrada_rechaza_lo_que_no_esta():
@@ -143,3 +143,51 @@ def test_validar_columna_texto_lista_y_fecha():
 def test_fuente_documento_con_ref_vacia():
     for malo in ({"tipo": "documento", "ref": ""}, {"tipo": "documento", "ref": "   "}, {"tipo": "documento"}):
         with pytest.raises(ErrorFicha): e.validar_fuente(malo)
+
+
+# ------------------------------------------------------------------ componentes y datos tecnicos
+@pytest.mark.parametrize("col", ["categoria", "tipo", "a_cargo", "guarda_datos_gxp", "detiene_proceso", "redundancia", "deteccion_falla"])
+def test_cada_columna_cerrada_de_componentes_rechaza_un_valor_ajeno(col):
+    spec = e.catalogo()["listas"]["componentes"][col]
+    assert spec["tipo"] == "lista"
+    for v in spec["valores"]:
+        assert e.validar_columna("componentes", col, v) == v
+    with pytest.raises(ErrorFicha):
+        e.validar_columna("componentes", col, "valor_ajeno")
+
+
+def test_el_codigo_de_componente_no_es_editable_y_los_largos_son_los_pedidos():
+    cols = e.catalogo()["listas"]["componentes"]
+    assert cols["codigo"]["editable"] is False
+    assert (cols["nombre"]["max"], cols["version"]["max"], cols["ubicacion"]["max"]) == (120, 80, 200)
+
+
+@pytest.mark.parametrize("clave", ["respaldo.restauracion_probada", "acceso.autenticacion", "acceso.segundo_factor",
+                                   "proteccion.cifrado_transito", "proteccion.cifrado_reposo", "hora.sincronizada",
+                                   "entornos.prueba_separado"])
+def test_cada_campo_tecnico_cerrado_rechaza_un_valor_ajeno(clave):
+    assert e.catalogo()["campos"][clave]["tipo"] == "lista"
+    with pytest.raises(ErrorFicha):
+        e.validar_valor(clave, "valor_ajeno")
+
+
+@pytest.mark.parametrize("clave,maximo", [("acceso.contrasena_largo_minimo", 256), ("acceso.contrasena_vencimiento_dias", 3650),
+                                          ("acceso.bloqueo_intentos", 100), ("acceso.sesion_cierre_minutos", 10080)])
+def test_los_enteros_de_acceso_estan_acotados(clave, maximo):
+    assert e.validar_valor(clave, 0) == 0 and e.validar_valor(clave, maximo) == maximo
+    assert e.validar_valor(clave, None) is None
+    for malo in (-1, maximo + 1, 1.5, True, "8", ""):
+        with pytest.raises(ErrorFicha) as x:
+            e.validar_valor(clave, malo)
+        assert x.value.campo == clave
+
+
+def test_textos_y_fecha_de_respaldo():
+    for clave, largo in (("respaldo.frecuencia", 120), ("respaldo.retencion", 120), ("respaldo.ubicacion", 200), ("hora.fuente", 120)):
+        assert e.validar_valor(clave, "x" * largo) == "x" * largo
+        for malo in ("x" * (largo + 1), "a\x00b", "a\nb"):
+            with pytest.raises(ErrorFicha):
+                e.validar_valor(clave, malo)
+    assert e.validar_valor("respaldo.restauracion_fecha", "2026-12-10") == "2026-12-10"
+    with pytest.raises(ErrorFicha):
+        e.validar_valor("respaldo.restauracion_fecha", "2026-02-30")

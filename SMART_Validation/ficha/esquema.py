@@ -47,6 +47,21 @@ def _f():
     return {"tipo": "fecha", "editable": True}
 
 
+def _n(maximo):
+    return {"tipo": "entero", "min": 0, "max": maximo, "editable": True}
+
+
+# Componentes del sistema: el prefijo del codigo sale de la categoria. Los otros documentos citan el codigo.
+PREFIJOS_COMPONENTE = {"software": "SW", "infraestructura": "INF", "seguridad": "SEC"}
+MAX_NUMERO_COMPONENTE = 99      # dos digitos
+_TIPOS_COMPONENTE = ("aplicacion", "base_de_datos", "servidor", "sistema_operativo", "almacenamiento", "respaldo", "red",
+                     "estacion_de_trabajo", "equipo_conectado", "energia", "climatizacion", "certificado", "cortafuegos",
+                     "directorio_de_usuarios", "antivirus", "otro")
+_A_CARGO = ("cliente", "proveedor", "tercero")
+_DETECCION = ("aviso_automatico", "revision_periodica", "no_se_nota", "no_se")
+_AUTENTICACION = ("propia", "directorio", "inicio_unico", "otro")
+
+
 _CAMPOS = {
     "identificacion.nombre_sistema": _t(200),
     "identificacion.codigo_sistema": _t(80),
@@ -73,6 +88,22 @@ _CAMPOS = {
     "ia.desactivable": _l(_SI_NO),
     "ia.detalle": _t(500, multilinea=True),
     "mantenimiento.estado_validado": _l(ESTADOS, editable=False),
+    "respaldo.frecuencia": _t(120),
+    "respaldo.retencion": _t(120),
+    "respaldo.ubicacion": _t(200),
+    "respaldo.restauracion_probada": _l(_SI_NO),
+    "respaldo.restauracion_fecha": _f(),
+    "acceso.autenticacion": _l(_AUTENTICACION),
+    "acceso.segundo_factor": _l(_SI_NO),
+    "acceso.contrasena_largo_minimo": _n(256),
+    "acceso.contrasena_vencimiento_dias": _n(3650),
+    "acceso.bloqueo_intentos": _n(100),
+    "acceso.sesion_cierre_minutos": _n(10080),
+    "proteccion.cifrado_transito": _l(_SI_NO),
+    "proteccion.cifrado_reposo": _l(_SI_NO),
+    "hora.sincronizada": _l(_SI_NO),
+    "hora.fuente": _t(120),
+    "entornos.prueba_separado": _l(_SI_NO),
 }
 
 _ENTERO_MAX = 100000
@@ -103,6 +134,19 @@ _LISTAS = {
         "aprobo": _t(120),
         "fecha": _f(),
         "ubicacion": _t(200),
+    },
+    "componentes": {
+        "codigo": _t(12, editable=False),      # lo asigna el servidor (ver edicion.py)
+        "categoria": _l(PREFIJOS_COMPONENTE),
+        "tipo": _l(_TIPOS_COMPONENTE),
+        "nombre": _t(120),
+        "version": _t(80),
+        "ubicacion": _t(200),
+        "a_cargo": _l(_A_CARGO),
+        "guarda_datos_gxp": _l(_SI_NO),
+        "detiene_proceso": _l(_SI_NO),
+        "redundancia": _l(_SI_NO),
+        "deteccion_falla": _l(_DETECCION),
     },
 }
 
@@ -144,7 +188,8 @@ def ficha_vacia() -> dict:
     for clave in _CAMPOS:
         a, k = clave.split(".")
         areas[a][k] = {"valor": None, "origen": origen("pendiente")}
-    return {"esquema": 1, "areas": areas, "listas": {n: [] for n in _LISTAS}, "descartes": {}}
+    return {"esquema": 1, "areas": areas, "listas": {n: [] for n in _LISTAS}, "descartes": {},
+            "codigos_componentes": {c: 0 for c in PREFIJOS_COMPONENTE}}      # ultimo numero entregado por categoria
 
 
 def es_pendiente(dato_o_fila: dict) -> bool:
