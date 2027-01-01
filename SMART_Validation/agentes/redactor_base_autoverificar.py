@@ -23,7 +23,7 @@ from . import redactor_base_almacen as alm, redactor_hlra_documento as _hd
 MAX_HALLAZGOS = 200
 CLAVE_ACEPTADOS = "autoverificacion_aceptada"     # hallazgos que la persona decidio guardar igual (se ven despues en el analisis del motor)
 _RE_CORRECCION = re.compile(r"[A-Za-z0-9 ×=.,/\-]{1,40}")
-_RE_ID = re.compile(r"(?<![A-Za-z0-9])((?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP|FC|GAP)-\d{2,4})(?![A-Za-z0-9])")
+_RE_ID = re.compile(r"(?<![A-Za-z0-9])((?:URS-NF|URS|FRS-IF|FRS|RA|TC-IQ|TC-OQ|TC-PQ|COMP-SW|COMP-INF|COMP-SEC|COMP|FC|GAP)-\d{2,4})(?![A-Za-z0-9])")
 
 
 def generico():

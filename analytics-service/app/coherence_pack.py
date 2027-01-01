@@ -64,7 +64,7 @@ def _ids_frs(doc: dict) -> list[str]:
 
 
 def _ids_comp(doc: dict) -> list[str]:
-    return _crudos(doc, 'IRA', 'componentes', ('COMP',))
+    return _crudos(doc, 'IRA', 'componentes', ('COMP',) + ident.FAMILIAS_COMP)
 
 
 # ── Analizador de secuencias ──────────────────────────────────────────────────
@@ -76,7 +76,7 @@ def _analyze_sequence(prefix: str, raw_ids: list[str]) -> dict:
     - nums: números extraídos
     - last: último número
     - nextId: próximo ID válido
-    - gaps: números faltantes en la secuencia
+    - gaps: números faltantes en la secuencia (nunca en COMP-SW/INF/SEC: la ficha no reutiliza un código borrado)
     - duplicates: IDs repetidos (por id canonico: URS-3 y URS-003 son el mismo)
     - warnings: IDs mal formados o ilegibles (se leen igual si se puede; nunca se pierden en silencio)
     """
@@ -108,22 +108,22 @@ def _analyze_sequence(prefix: str, raw_ids: list[str]) -> dict:
     nums_sorted = sorted(set(nums))
 
     gaps: list[str] = []
-    if nums_sorted:
+    if nums_sorted and prefix not in ident.FAMILIAS_COMP:
         for expected in range(1, nums_sorted[-1] + 1):
             if expected not in nums_sorted:
-                gaps.append(f"{prefix}-{expected:03d}")
+                gaps.append(ident.canonico(prefix, expected))
 
     last = nums_sorted[-1] if nums_sorted else 0
     next_num = last + 1
 
     # Reconstruir existing en orden
-    existing = [f"{prefix}-{n:03d}" for n in nums_sorted]
+    existing = [ident.canonico(prefix, n) for n in nums_sorted]
 
     return {
         'existing':   existing,
         'count':      len(existing),
         'lastNum':    last,
-        'nextId':     f"{prefix}-{next_num:03d}",
+        'nextId':     ident.canonico(prefix, next_num),
         'gaps':       gaps,
         'duplicates': duplicates,
         'warnings':   warnings,
@@ -262,10 +262,13 @@ def build_coherence_pack(
     seq_tc_pq  = _analyze_sequence('TC-PQ',  all_tc_pq)
     seq_frs    = _analyze_sequence('FRS',    all_frs)
     seq_frs_if = _analyze_sequence('FRS-IF', all_frs_if)
-    seq_comp   = _analyze_sequence('COMP',   all_comp)
+    # Componentes: una secuencia por categoria, mas la heredada COMP-NNN.
+    seqs_comp = {f: _analyze_sequence(f, [v for v in all_comp if _family(v) == f]) for f in ident.FAMILIAS_COMP}
+    seq_comp   = _analyze_sequence('COMP', [v for v in all_comp if _family(v) not in ident.FAMILIAS_COMP])
 
     id_warnings: list[dict] = [
-        w for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if, seq_comp)
+        w for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if,
+                      *seqs_comp.values(), seq_comp)
         for w in seq['warnings']
     ]
 
@@ -281,7 +284,8 @@ def build_coherence_pack(
             'valor': w['raw'],
             'sugerencia': sug,
         })
-    for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if, seq_comp):
+    for seq in (seq_urs, seq_urs_nf, seq_ra, seq_tc_iq, seq_tc_oq, seq_tc_pq, seq_frs, seq_frs_if,
+                *seqs_comp.values(), seq_comp):
         for dup in seq['duplicates']:
             blocking.append({
                 'tipo': 'id_duplicado',
@@ -384,7 +388,7 @@ def build_coherence_pack(
     for name, seq in [
         ('URS', seq_urs), ('URS-NF', seq_urs_nf), ('RA', seq_ra),
         ('TC-IQ', seq_tc_iq), ('TC-OQ', seq_tc_oq), ('TC-PQ', seq_tc_pq),
-        ('FRS', seq_frs), ('FRS-IF', seq_frs_if),
+        ('FRS', seq_frs), ('FRS-IF', seq_frs_if), *seqs_comp.items(),
     ]:
         if seq['gaps']:
             sequence_gaps.append({
@@ -435,6 +439,7 @@ def build_coherence_pack(
             'TC-PQ':  seq_tc_pq,
             'FRS':    seq_frs,
             'FRS-IF': seq_frs_if,
+            **seqs_comp,
             'COMP':   seq_comp,
         },
         'validReferenceIds': {

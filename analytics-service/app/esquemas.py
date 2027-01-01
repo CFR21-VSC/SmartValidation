@@ -201,7 +201,7 @@ _HLRA = Esquema('HLRA', 'hlra-generator.md', (
 ))
 
 _IRA = Esquema('IRA', 'ira-generator.md', (
-    Lista('componentes', secciones=None, formas=_AMBAS, id='id', familias=('COMP',),
+    Lista('componentes', secciones=None, formas=_AMBAS, id='id', familias=('COMP',) + ident.FAMILIAS_COMP,
           propias=('tabla-componentes-ira',),
           campos=(
               Campo('id', obligatorio=True, col=0),
@@ -213,9 +213,11 @@ _IRA = Esquema('IRA', 'ira-generator.md', (
               Campo('D', 'entero', obligatorio=True, escala='v2'),
               Campo('G', 'entero', obligatorio=True, escala='v1'),
               Campo('I', 'entero', obligatorio=True, escala='v1'),
+              Campo('Pres', 'entero'),                     # probabilidad y detectabilidad residuales
+              Campo('Dres', 'entero'),
               Campo('tcIq'),
           ),
-          descripcion='matriz de componentes; el formato de id COMP-SW-01 del generador no es el canonico COMP-001'),
+          descripcion='matriz de componentes; ids por categoria (COMP-SW-01, COMP-INF-01, COMP-SEC-01) o el heredado COMP-001'),
     Lista('alcance-piq', contenedor='filas', secciones=('tabla-alcance-piq',), id='compId', propias=('tabla-alcance-piq',),
           campos=(Campo('compId', obligatorio=True), Campo('componente', obligatorio=True), Campo('ira', 'entero', obligatorio=True),
                   Campo('verificacion', obligatorio=True), Campo('criterio', obligatorio=True), Campo('tcIq', obligatorio=True)),
@@ -341,8 +343,6 @@ DISCREPANCIAS = (
             'El esquema acepta los dos.'),
     ('PIQ', 'el ejemplo del generador trae `nivel` y `profundidad` a la vez; el motor lee `profundidad` primero, luego '
             '`nivel` y luego `nivelPrueba`.'),
-    ('PIQ/IRA', 'el generador usa `COMP-SW-01`, `COMP-INF-01`; el formato canonico del proyecto es `COMP-001` '
-                '(duda abierta del paso 3.1: no se toca).'),
     ('EVPROT/EVIR', 'los casos de prueba se llaman `testCases`, con id `TC-001` (sin fase) y viven en secciones '
                     '`tabla-test-cases` / `tabla-resumen-pruebas`: no son los `tcs` de los protocolos.'),
 )

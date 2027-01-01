@@ -8,6 +8,10 @@ Formatos canonicos (prefijo en mayuscula, guion, numero de 3 digitos; con 4 o ma
 
     URS-001  URS-NF-001  RA-007  TC-IQ-001  TC-OQ-019  TC-PQ-001  FRS-023  FRS-IF-004  COMP-001
 
+Los componentes por categoria los numera la ficha del sistema con 2 digitos (3 o mas solo si hace falta):
+
+    COMP-SW-01  COMP-INF-01  COMP-SEC-01        (`COMP-001` es el formato heredado y se sigue leyendo)
+
 Lectura tolerante: "urs-4", "URS 004", "URS_004", "URS–004" (guion medio), "ＵＲＳ-００４" se leen como URS-004
 y se marcan como NO exactos (`Id.exacto == False`), para que el motor los informe como mal formados en vez de
 perderlos en silencio. Lo que parece un id pero no se puede leer ("URS-001b", "URS-12345678901") se devuelve
@@ -22,8 +26,9 @@ import re
 import unicodedata
 from typing import Any, Iterable, NamedTuple, Optional
 
-# Orden de las familias: el mismo de la tabla de CLAUDE.md.
-FAMILIAS = ('URS', 'URS-NF', 'RA', 'TC-IQ', 'TC-OQ', 'TC-PQ', 'FRS', 'FRS-IF', 'COMP')
+# Orden de las familias: el mismo de la tabla de CLAUDE.md; los componentes por categoria, antes del heredado.
+FAMILIAS_COMP = ('COMP-SW', 'COMP-INF', 'COMP-SEC')
+FAMILIAS = ('URS', 'URS-NF', 'RA', 'TC-IQ', 'TC-OQ', 'TC-PQ', 'FRS', 'FRS-IF') + FAMILIAS_COMP + ('COMP',)
 FAMILIAS_URS = ('URS', 'URS-NF')
 FAMILIAS_TC = ('TC-IQ', 'TC-OQ', 'TC-PQ')
 
@@ -35,11 +40,14 @@ MAX_RANGO = 200                 # largo maximo de un rango "TC-OQ-014 a 016" que
 
 # Formato canonico de cada familia (anclado y acotado): tres digitos, o cuatro a nueve sin ceros de mas.
 _NUM_CANONICO = r'(?:[0-9]{3}|[1-9][0-9]{3,8})'
-PATRONES_CANONICOS = {f: re.compile('^' + re.escape(f) + '-' + _NUM_CANONICO + '$') for f in FAMILIAS}
+_NUM_COMP = r'(?:[0-9]{2}|[1-9][0-9]{2,8})'          # componentes por categoria: dos digitos
+PATRONES_CANONICOS = {f: re.compile('^' + re.escape(f) + '-' + (_NUM_COMP if f in FAMILIAS_COMP else _NUM_CANONICO) + '$')
+                      for f in FAMILIAS}
 
 # Prefijos leidos con tolerancia: separadores "-", "_" o espacio, de 0 a 8.
 _SEP = r'[-_ ]{0,8}'
-_PREFIJO = (r'(URS' + _SEP + r'NF|URS|FRS' + _SEP + r'IF|FRS|RA|TC' + _SEP + r'(?:IQ|OQ|PQ)|COMP)')
+_PREFIJO = (r'(URS' + _SEP + r'NF|URS|FRS' + _SEP + r'IF|FRS|RA|TC' + _SEP + r'(?:IQ|OQ|PQ)|'
+            r'COMP' + _SEP + r'(?:SW|INF|SEC)|COMP)')
 
 _RE_ID = re.compile('^' + _PREFIJO + _SEP + r'([0-9]{1,' + str(MAX_DIGITOS) + r'})$', re.I)
 _RE_PARECE = re.compile('^' + _PREFIJO + _SEP + r'[0-9]', re.I)
@@ -108,8 +116,8 @@ def _familia(grupo: str) -> str:
 
 
 def canonico(familia: str, numero: int) -> str:
-    """'URS', 7 -> 'URS-007'."""
-    return f'{familia}-{numero:03d}'
+    """'URS', 7 -> 'URS-007'; 'COMP-SW', 7 -> 'COMP-SW-07'."""
+    return f'{familia}-{numero:0{2 if familia in FAMILIAS_COMP else 3}d}'
 
 
 def _armar(crudo: str, grupo_prefijo: str, digitos: str, exacto_con: str) -> Id:
@@ -149,7 +157,7 @@ def parece_id(texto: Any) -> Optional[str]:
 
 
 def prefijo_de(texto: Any) -> Optional[str]:
-    """Familia cuyo prefijo tiene el texto al empezar, sin mirar el numero ('COMP-SW-01' -> 'COMP')."""
+    """Familia cuyo prefijo tiene el texto al empezar, sin mirar el numero ('COMP-SW-01' -> 'COMP-SW')."""
     t = _texto(texto)
     if not t:
         return None

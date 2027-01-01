@@ -8,14 +8,16 @@ from app import identificadores as ident
 
 TOPE_S = 2.0
 
-CANONICOS = ['URS-001', 'URS-NF-001', 'RA-007', 'TC-IQ-001', 'TC-OQ-019', 'TC-PQ-001', 'FRS-023', 'FRS-IF-004', 'COMP-001']
-FAMILIA_DE = dict(zip(CANONICOS, ['URS', 'URS-NF', 'RA', 'TC-IQ', 'TC-OQ', 'TC-PQ', 'FRS', 'FRS-IF', 'COMP']))
+CANONICOS = ['URS-001', 'URS-NF-001', 'RA-007', 'TC-IQ-001', 'TC-OQ-019', 'TC-PQ-001', 'FRS-023', 'FRS-IF-004', 'COMP-001',
+             'COMP-SW-01', 'COMP-INF-02', 'COMP-SEC-100']
+FAMILIA_DE = dict(zip(CANONICOS, ['URS', 'URS-NF', 'RA', 'TC-IQ', 'TC-OQ', 'TC-PQ', 'FRS', 'FRS-IF', 'COMP',
+                                  'COMP-SW', 'COMP-INF', 'COMP-SEC']))
 
 
 # ── Formato canonico ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('texto', CANONICOS)
-def test_los_nueve_formatos_canonicos(texto):
+def test_los_formatos_canonicos(texto):
     i = ident.identificar(texto)
     assert i is not None and i.exacto and i.canonico == texto and i.familia == FAMILIA_DE[texto]
     assert ident.PATRONES_CANONICOS[i.familia].match(texto)
@@ -58,7 +60,7 @@ def test_normalizacion(crudo, canon):
 
 
 @pytest.mark.parametrize('texto', ['', None, 42, 'hola', 'URS', 'URS-', 'URS-001b', 'URS-001 a URS-005', 'XRS-001',
-                                   'URS-1234567890', 'COMP-SW-01', 'NC-001', 'TC-XX-001', 'TC-001', 'URS--NF-001-x'])
+                                   'URS-1234567890', 'COMP-XX-01', 'NC-001', 'TC-XX-001', 'TC-001', 'URS--NF-001-x'])
 def test_lo_que_no_es_un_id_legible(texto):
     assert ident.identificar(texto) is None
     assert ident.normalizar(texto) is None
@@ -80,7 +82,7 @@ def test_parece_id_detecta_lo_ilegible():
 
 
 def test_prefijo_de():
-    assert ident.prefijo_de('COMP-SW-01') == 'COMP'
+    assert ident.prefijo_de('COMP-SW-01') == 'COMP-SW'
     assert ident.prefijo_de('comp-001') == 'COMP'
     assert ident.prefijo_de('COMPONENTE') is None
     assert ident.prefijo_de('URS-NF-9') == 'URS-NF'

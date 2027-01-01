@@ -55,9 +55,9 @@ TIPOS_SECCION = {
 }
 CLAVES_CELDA = ("text", "stack", "bullets", "canvas", "columns", "table", "image", "ul", "ol", "qr")
 
-_PREFIJOS = ("URS-NF", "URS", "FRS-IF", "FRS", "RA", "TC-IQ", "TC-OQ", "TC-PQ", "COMP", "FC", "GAP")
+_PREFIJOS = ("URS-NF", "URS", "FRS-IF", "FRS", "RA", "TC-IQ", "TC-OQ", "TC-PQ", "COMP-SW", "COMP-INF", "COMP-SEC", "COMP", "FC", "GAP")
 _DIGITOS = {"URS": "3,4", "URS-NF": "3,4", "FRS": "3,4", "FRS-IF": "3,4", "RA": "3,4", "TC-IQ": "3,4", "TC-OQ": "3,4", "TC-PQ": "3,4",
-            "COMP": "3,4", "FC": "2,3", "GAP": "3"}
+            "COMP-SW": "2,4", "COMP-INF": "2,4", "COMP-SEC": "2,4", "COMP": "3,4", "FC": "2,3", "GAP": "3"}
 _ALT = "|".join(re.escape(p) for p in _PREFIJOS)
 RE_ID = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(f"{re.escape(p)}-\\d{{{_DIGITOS[p]}}}" for p in _PREFIJOS) + r")(?![A-Za-z0-9])")
 _RE_PARECE_ID = re.compile(r"^(" + _ALT + r")[-_ ]?\d+[A-Za-z]?$", re.IGNORECASE)

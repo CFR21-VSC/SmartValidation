@@ -137,3 +137,13 @@ def test_m4_los_de_verificacion_van_antes_que_los_recortados_de_otros_tipos(monk
     monkeypatch.setattr(av, "_autoverificar", lambda *a, **k: ([{"codigo": "texto_basura", "donde": "1"}], {}))
     hs, _f = av.verificar(ConVerifClases, base_doc(["URS-001", "MAN", "texto"]), items=_muchos(3), documentos={})
     assert len(hs) == 4 and all(h["codigo"] != "hallazgos_recortados" for h in hs)
+
+
+def test_ids_de_componente_por_categoria_se_leen_en_la_base_y_en_el_motor():
+    ids = ["COMP-SW-01", "COMP-INF-02", "COMP-SEC-100", "COMP-003"]
+    assert av._RE_ID.findall(" y ".join(ids)) == ids
+    g = av.generico()
+    assert g.RE_ID.findall(" y ".join(ids)) == ids
+    assert [g.familia_de(i) for i in ids] == ["COMP-SW", "COMP-INF", "COMP-SEC", "COMP"]
+    doc = base_doc(*[[i, "MAN", "texto"] for i in ids + ["COMP-SW-01"]])
+    assert g.verificar_ids(doc) == [{"codigo": "id_duplicado", "donde": "COMP-SW-01"}]

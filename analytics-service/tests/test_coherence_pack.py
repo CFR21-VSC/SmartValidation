@@ -32,10 +32,52 @@ def test_fixtures_cobertura(docs_may):
     assert (len(c['raWithTc']), c['raWithoutTc']) == (24, [])
 
 
-def test_fixtures_ira_con_compid_no_se_inventaria_hoy(docs_may):
-    # M6 (formato COMP sin decidir): el IRA de ejemplo usa compId "COMP-SW-01"; hoy el inventario queda vacio.
-    inv = _pack(docs_may)['idInventory']['COMP']
-    assert inv['count'] == 0 and inv['nextId'] == 'COMP-001'
+def test_fixtures_ira_se_inventaria_por_categoria(docs_may):
+    p = _pack(docs_may)
+    inv = p['idInventory']
+    assert inv['COMP']['count'] == 0 and inv['COMP']['nextId'] == 'COMP-001'
+    assert inv['COMP-SW']['count'] > 0 and inv['COMP-INF']['count'] > 0
+    assert p['isClean'] is True
+
+
+# ── Componentes por categoria (COMP-SW, COMP-INF, COMP-SEC) ──────────────────
+
+def _ira(*ids):
+    filas = [{'id': i, 'tipo': 'Software', 'componente': 'C', 'descripcion': 'd', 'S': 2, 'P': 2, 'D': 2} for i in ids]
+    return {'document': {'escalaRiesgo': 'v2'},
+            'secciones': [{'tipo': 'tabla-componentes-ira', 'filas': [{'subheader': 'SOFTWARE'}] + filas}]}
+
+
+def test_comp_por_categoria_se_lee():
+    p = _pack({'IRA': _ira('COMP-SW-01', 'COMP-SW-02', 'COMP-INF-01', 'COMP-SEC-100')})
+    inv = p['idInventory']
+    assert inv['COMP-SW']['existing'] == ['COMP-SW-01', 'COMP-SW-02'] and inv['COMP-SW']['nextId'] == 'COMP-SW-03'
+    assert inv['COMP-INF']['existing'] == ['COMP-INF-01'] and inv['COMP-SEC']['existing'] == ['COMP-SEC-100']
+    assert inv['COMP']['count'] == 0
+    assert p['blockingIssues'] == [] and p['idWarnings'] == [] and p['isClean'] is True
+    vacio = _pack({})['idInventory']
+    assert [vacio[f]['nextId'] for f in ('COMP-SW', 'COMP-INF', 'COMP-SEC')] == ['COMP-SW-01', 'COMP-INF-01', 'COMP-SEC-01']
+
+
+def test_comp_duplicado_bloquea():
+    p = _pack({'IRA': _ira('COMP-SW-01', 'COMP-SW-01', 'COMP-INF-01')})
+    assert p['idInventory']['COMP-SW']['duplicates'] == ['COMP-SW-01']
+    assert {'tipo': 'id_duplicado', 'documento': 'IRA', 'valor': 'COMP-SW-01', 'sugerencia': None} in p['blockingIssues']
+    assert p['sequenceGaps'][0]['prefix'] == 'COMP-SW' and p['isClean'] is False
+
+
+def test_huecos_de_comp_no_avisan():
+    p = _pack({'IRA': _ira('COMP-SW-03', 'COMP-INF-02', 'COMP-INF-09', 'COMP-SEC-05')})
+    assert [p['idInventory'][f]['gaps'] for f in ('COMP-SW', 'COMP-INF', 'COMP-SEC')] == [[], [], []]
+    assert p['idInventory']['COMP-INF']['nextId'] == 'COMP-INF-10'
+    assert p['sequenceGaps'] == [] and p['isClean'] is True
+
+
+def test_comp_heredado_sigue():
+    p = _pack({'IRA': _ira('COMP-001', 'COMP-003', 'COMP-003')})
+    inv = p['idInventory']['COMP']
+    assert inv['existing'] == ['COMP-001', 'COMP-003'] and inv['nextId'] == 'COMP-004'
+    assert inv['gaps'] == ['COMP-002'] and inv['duplicates'] == ['COMP-003']
 
 
 # ── Secuencias con entradas minimas ──────────────────────────────────────────
