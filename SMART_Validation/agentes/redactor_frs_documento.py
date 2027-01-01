@@ -350,7 +350,7 @@ def _tabla(titulo: str, columnas: list, widths: list, filas: list, intro: str = 
     return t
 
 
-def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = (), hay_destinos: bool = False) -> list:
+def _criterios(hay_interfaces: bool, sin_frs: list = (), hay_destinos: bool = False) -> list:
     """El primer criterio dice en su columna de verificacion lo que es cierto hoy: si algun URS en alcance quedo sin FRS, lo nombra."""
     verif = "Matriz de Trazabilidad URS↔FRS"
     if sin_frs:
@@ -366,8 +366,6 @@ def _criterios(hay_interfaces: bool, gamp4: bool, sin_frs: list = (), hay_destin
              ("Cada FRS de criticidad CRÍTICA tiene criterios de aceptación cuantitativos", "Revisión Process Owner + QA")]
     if hay_interfaces:
         filas.append(("Las interfaces externas (FRS-IF-XXX) tienen protocolo y frecuencia definidos", f"Sección {_IF}"))
-    if gamp4:
-        filas.append(("El proveedor confirma la capacidad del producto para implementar todos los FRS", "Acta de revisión técnica con el proveedor"))
     filas.append((f"FRS aprobado antes de iniciar la generación de la {nombres_documentos.es('DS')} (DS)", "Firmas finales"))
     return [[str(n), c, v] for n, (c, v) in enumerate(filas, 1)]
 
@@ -519,15 +517,11 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
     responsabilidades = [
         ["Process Owner", "Validar que cada FRS refleje el comportamiento esperado según el URS."],
         ["Validador", "Descomponer los URS en FRS verificables y confirmar su trazabilidad."],
-        ["Revisor Técnico / IT", "Verificar la viabilidad técnica, las dependencias y la coordinación con el proveedor."],
+        ["Revisor Técnico / IT", "Verificar la viabilidad técnica y las dependencias."],
         ["QA / Revisor Regulatorio", "Validar que los FRS de cumplimiento cubran los requisitos regulatorios aplicables."]]
-    if gamp4:
-        responsabilidades.append(["Proveedor (Vendor)", "Confirmar la capacidad del producto para implementar cada FRS."])
     definiciones = [[f"FRS ({nombres_documentos.es('FRS')})", "Requerimiento técnico verificable que describe una función específica del sistema."],
                     ["URS-FRS Trazabilidad", "Vínculo bidireccional entre cada URS y los FRS que lo implementan."],
                     ["Configuración GxP", "Parámetros configurables del sistema que afectan funciones relevantes para GxP."]]
-    if gamp4:
-        definiciones.append(["Vendor", "Proveedor del software comercial."])
     definiciones += [["Audit Trail", "Registro electrónico cronológico no modificable de las acciones sobre los datos."],
                      ["TC — Test Case", "Caso de prueba del protocolo de calificación operacional (POQ) que verifica el cumplimiento de uno o más FRS."]]
     if n_if:
@@ -591,7 +585,7 @@ def _secciones(items: list, ordenados: list, ids: dict, paquete: dict, nombre: s
                            intro=INTRO_DESCARTADA if descartadas else INTRO_LOGICA))
     if puntos:
         secs.append(_tabla(af.TITULO_PUNTOS, ["Punto abierto", "Fuentes"], [330, 125], _filas_puntos(puntos, paquete), intro=af.INTRO_PUNTOS))
-    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), gamp4, cob["urs_sin_frs"], bool(destinos))))
+    secs.append(_tabla(TITULO_CRITERIOS, ["#", "Criterio", "Verificación"], [25, 290, 140], _criterios(bool(n_if), cob["urs_sin_frs"], bool(destinos))))
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("hlra") or {}).get("existe"):
         referencias.append(["HLRA del paquete de validación", nombres_documentos.es("HLRA")])
@@ -653,8 +647,6 @@ def armar(items: list, paquete: dict, *, inventario: dict, base=None, meta: dict
     nombre = pkg.get("systemName") or (paquete.get("sistema") or {}).get("nombre") or "el sistema"
     cob = cobertura_de(items + filas_destino + filas_logica, paquete)
     roles = ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
-    if str(paquete["gamp"]) == "4":
-        roles.append("Proveedor (Vendor)")
     doc = {
         "schemaVersion": "1.0", "type": "FRS", "package": pkg,
         "document": {"code": meta["codigo"], **nombres_documentos.portada("FRS"),

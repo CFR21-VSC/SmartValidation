@@ -281,12 +281,22 @@ def test_alcance_lista_los_urs_fuera_de_alcance():
     assert not any("código fuente del proveedor" in x for x in seccion(armar(paquete=paquete_frs(gamp="5"))["documento"], "ALCANCE")["excluido"])
 
 
-def test_el_gamp_5_no_pide_vendor():
-    roles4 = [r["rol"] for r in doc_escenario()["matrizAprobaciones"]]
+def test_el_proveedor_no_participa_del_frs_en_gamp_4():
+    # Decision del dueño: el proveedor no firma el FRS, no tiene responsabilidades en el ni confirma nada.
+    doc = doc_escenario()
+    roles4 = [r["rol"] for r in doc["matrizAprobaciones"]]
     roles5 = [r["rol"] for r in armar(paquete=paquete_frs(gamp="5"))["documento"]["matrizAprobaciones"]]
-    assert "Proveedor (Vendor)" in roles4 and "Proveedor (Vendor)" not in roles5
-    assert roles5 == ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
-    assert not any("Vendor" in f[0] or "Proveedor" in f[0] for f in seccion(armar(paquete=paquete_frs(gamp="5"))["documento"], "RESPONSABILIDADES")["filas"])
+    assert roles4 == roles5 == ["Validador", "Process Owner", "Revisor Técnico / IT", "Jefe de Validaciones", "Gerente QA"]
+    resp = seccion(doc, "RESPONSABILIDADES")["filas"]
+    assert not any("Vendor" in c or "proveedor" in c.lower() for f in resp for c in f)
+    assert ["Revisor Técnico / IT", "Verificar la viabilidad técnica y las dependencias."] in resp
+    assert "Vendor" not in [f[0] for f in seccion(doc, "DEFINICIONES")["filas"]]
+    crit = seccion(doc, "CRITERIOS DE ACEPTACIÓN DEL FRS")["filas"]
+    assert not any("proveedor" in c.lower() for f in crit for c in f)
+    assert [f[0] for f in crit] == [str(n) for n in range(1, len(crit) + 1)]
+    # Lo que describe el sistema (no una participacion) se conserva.
+    assert "Customizaciones del código fuente del proveedor: no se admiten en un sistema configurado (GAMP 4)." in seccion(doc, "ALCANCE")["excluido"]
+    assert doc["document"]["extras"]["Tipo de Validación"] == "Prospectiva — Sistema configurado por proveedor"
 
 
 def test_no_muta_las_entradas():
