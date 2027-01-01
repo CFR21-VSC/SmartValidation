@@ -1,6 +1,7 @@
 // Pantalla «Redactar documentos»: un selector de documento y, para el elegido, el mismo flujo de siempre: requisitos previos, estimar y
 // confirmar el máximo, avance, revisión de la propuesta y guardado. Lo propio de cada documento (qué se confirma, qué se pide antes)
-// sale de lo que manda el servidor y de la tabla de ui/redactar-logica.js; acá no hay ramas por tipo.
+// sale de lo que manda el servidor y de la tabla de ui/redactar-logica.js; acá no hay ramas por tipo. El documento que el servidor marca
+// `por_codigo` se arma desde la ficha y tiene su propio flujo (./redactar-codigo.js): sin estimación, consentimiento ni trabajo en cola.
 // Todo dato del servidor entra como nodo de texto. Lo que se ve de permisos y estado solo se muestra: el servidor decide cada paso.
 // Nada del texto de los documentos se guarda en el navegador (ni almacenamiento, ni URL, ni consola): vive solo en la memoria de la página.
 import '/js/personajes.js';   // el mismo código de los personajes que usan las otras pantallas (define window.Personajes)
@@ -18,6 +19,7 @@ import {
   plazoDeGuardadoMs, guardadoIncierto, decidirTrasCorte, formatoReloj, INTERVALO_MS, TEXTO_GUARDANDO, TEXTO_NO_CERRAR, AVISO_GUARDADO_TARDIO,
   MENSAJE_NO_GUARDADO, MENSAJE_SIN_CONFIRMAR, sePuedeEditar
 } from '../redactar-logica.js';
+import { crearArmadoPorCodigo } from './redactar-codigo.js';
 
 const ESTADO_FILA = { propuesto: ['Propuesto', 'atencion'], aceptado: ['Aceptado', 'bien'], editado: ['Editado y aceptado', 'bien'],
   descartado: ['Descartado', 'neutro'], fuera_alcance: ['Fuera de alcance', 'neutro'] };
@@ -26,7 +28,8 @@ const RE_ID_DOC = /^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,6}){0,2}-?\d{1,4}$/;
 const DESTINOS = { mapa: 'Ir al mapa del proceso', ficha: 'Ir a la ficha del sistema', documentos: 'Ir a documentos' };
 
 const flujoNuevo = (tipo = null) => ({ tipo, pre: null, trabajo: null, ultimo: null, estim: null, reanudar: null, prop: null, sel: {}, docSel: {}, editando: null,
-  errorFila: null, errorDoc: null, guardado: null, guardadoIncierto: false, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null, abrirAparte: null });
+  errorFila: null, errorDoc: null, guardado: null, guardadoIncierto: false, cargando: true, fallos: 0, verifEstim: null, verificando: false, elegirFuente: null, abrirAparte: null,
+  porCodigo: false, armado: null, hallazgos: null, motivo: '', terminal: null });
 
 export async function renderRedactar(ctx) {
   const pid = encodeURIComponent(ctx.proyectoId);
@@ -42,6 +45,8 @@ export async function renderRedactar(ctx) {
 
   const S = { docs: [], tipo: null, f: flujoNuevo(), ocupado: false, temporizador: null, foco: null, errorEstado: null };
   const F = () => S.f;
+  const esPorCodigo = (t) => S.docs.some((d) => d.tipo === t && d.por_codigo === true);
+  const flujoDe = (t) => ({ ...flujoNuevo(t), porCodigo: esPorCodigo(t) });
   const tipo = () => S.tipo;
   const rot = () => ROTULO_DOC[S.tipo] || 'documento';
   const U = (n) => unidadDe(S.tipo, n);
@@ -69,6 +74,8 @@ export async function renderRedactar(ctx) {
   const modo = (f = F()) => modoSegun(f.pre);
   const decisiones = () => (F().pre && Array.isArray(F().pre.decisiones) && F().pre.decisiones.length ? F().pre.decisiones : DECISIONES_DEFECTO);
 
+  const armado = crearArmadoPorCodigo({ ctx, pid, vivo, S, titulo, avisar, ocupar, pintar: (foco) => pintar(foco), refrescarSelector: () => refrescarSelector() });
+
   // ── carga ───────────────────────────────────────────────────────────────────────────────────────────────────
   async function cargarEstado() {
     const [est, ag] = await Promise.all([
@@ -82,6 +89,13 @@ export async function renderRedactar(ctx) {
   async function cargar() {
     const f = F();
     const t = S.tipo;
+    if (f.porCodigo) {
+      await armado.cargar(f);
+      if (!vivo() || S.f !== f) return;
+      f.cargando = false;
+      pintar();
+      return;
+    }
     f.pre = await llamar('precondiciones', 'GET', undefined, f);
     if (!vivo() || S.f !== f) return;
     const lista = (await llamar('trabajos', 'GET', undefined, f)).trabajos || [];
@@ -499,7 +513,7 @@ export async function renderRedactar(ctx) {
     if (t === S.tipo || S.ocupado) return;
     detener();
     S.tipo = t;
-    S.f = flujoNuevo(t);
+    S.f = flujoDe(t);
     S.foco = null;
     avisar('');
     try { history.replaceState(null, '', buildHash({ vista: 'proyecto', proyectoId: ctx.proyectoId, seccion: 'redactar', doc: t })); } catch (_) { /* sin historial: no pasa nada */ }
@@ -537,7 +551,7 @@ export async function renderRedactar(ctx) {
 
   // Quién redacta el documento (decorativo: el nombre del documento ya está al lado en texto). Sin el dibujo la pantalla se ve igual.
   function personaje(t, tamano, pensando) {
-    const id = personajeDe(t);
+    const id = esPorCodigo(t) ? null : personajeDe(t);
     return id && window.Personajes ? window.Personajes.crear(id, tamano, { decorativo: true, pensando: !!pensando }) : null;
   }
 
@@ -556,6 +570,7 @@ export async function renderRedactar(ctx) {
     const f = F();
     if (!S.tipo) cuerpo.appendChild(el('p', { class: 'sv-sub', role: 'status' }, S.docs.length ? 'Elegí un documento para empezar.' : 'No hay ningún documento para redactar en este servidor.'));
     else if (f.cargando) cuerpo.appendChild(el('p', { class: 'sv-sub', role: 'status' }, 'Cargando…'));
+    else if (f.porCodigo) cuerpo.append(...armado.paneles(f));
     else cuerpo.append(...[encabezadoDoc(), pasos(), f.guardado ? panelGuardado() : null, panelRequisitos(), panelEstimar(), panelAvance(), panelRevision()].filter(Boolean));
     if (S.foco) {
       const n = cuerpo.querySelector('[data-foco="' + S.foco.replace(/[^A-Za-z0-9_-]/g, '') + '"]');
@@ -1058,7 +1073,7 @@ export async function renderRedactar(ctx) {
     return titulo;
   }
   S.tipo = inicial.tipo;
-  S.f = flujoNuevo(S.tipo);
+  S.f = flujoDe(S.tipo);
   pintarSelector();
   pintar();
   const f0 = S.f;

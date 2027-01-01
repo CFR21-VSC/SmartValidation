@@ -262,13 +262,18 @@ const UI = path.join(RAIZ, 'ui');
     assert.strictEqual(L.valorInicialDeSelector(conf), 'menor'); assert.strictEqual(L.valorInicialDeSelector(null), '');
   });
   caso('ningún texto dice «redactado con asistencia de IA» ni «revisado por una persona»', () => {
-    for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js']) {
+    for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js', 'ui/screens/redactar-codigo.js']) {
       const t = fs.readFileSync(path.join(RAIZ, f), 'utf8');
       assert.ok(!/asistencia de IA|revisado por una persona/i.test(t), f);
     }
   });
+  caso('la pantalla del armado por código no nombra agentes, modelos ni proveedor de IA y solo escribe en la ruta de armado', () => {
+    const t = fs.readFileSync(path.join(UI, 'screens', 'redactar-codigo.js'), 'utf8');
+    assert.ok(!/\b(agentes?|modelos?|IA|Requi|Riski|Gampi|Reedi|Claude|Anthropic|consentimiento|USD|costo)\b/.test(t.replace(/\/\/.*$/gm, '')), 'nombra algo de los redactores con modelo');
+    assert.ok(!/documento:\s*\{[^}]*secciones|json_data/.test(t));
+  });
   caso('las pantallas nuevas no usan innerHTML, estilos en línea, almacenamiento, consola ni eval', () => {
-    for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js']) {
+    for (const f of ['ui/redactar-logica.js', 'ui/screens/redactar.js', 'ui/screens/redactar-codigo.js']) {
       const t = fs.readFileSync(path.join(RAIZ, f), 'utf8');
       for (const [n, re] of [['innerHTML', /innerHTML|outerHTML|insertAdjacentHTML/], ['style', /\bstyle\s*[=:]/], ['.style.', /\.style\b/], ['storage', /localStorage|sessionStorage/],
         ['consola', /console\./], ['eval', /\beval\s*\(|new Function/], ['alert', /\b(alert|confirm|prompt)\s*\(/]]) assert.ok(!re.test(t), f + ': ' + n);
@@ -641,6 +646,93 @@ const UI = path.join(RAIZ, 'ui');
     assert.match(L.avisoDeDocumento('integridad_de_datos_sin_declarar', 'URS'), /quedó sin hacer/);
     assert.match(L.textoHallazgoAutoverificacion({ codigo: 'integridad_de_datos_sin_requisito_asumido', donde: 'sesion' }),
       /sesión.*no declarado en la ficha: se asume que sí/);
+  });
+  // ── IRA armado por código ──
+  const ira = (extra) => ({ tipo: 'IRA', por_codigo: true, habilitado: true, aplica: true, listo: true, faltantes: [], trabajo: null, documento: null, bloqueo: null, ...extra });
+  caso('IRA: el elemento por código del estado se ofrece según el documento, sin categoría ni trabajo', () => {
+    const e = (extra) => L.estadoDeDocumento(ira(extra));
+    assert.deepStrictEqual([e({}).etiqueta, e({}).ofrece, e({}).aplica], ['Listo para armar', true, true]);
+    assert.deepStrictEqual([e({ listo: false }).etiqueta, e({ listo: false }).ofrece], ['Faltan datos', true]);
+    assert.strictEqual(e({ documento: { rev: 2, estado: 'draft' } }).etiqueta, 'Armado');
+    assert.strictEqual(e({ documento: { rev: null, estado: 'ambiguo' } }).etiqueta, 'Revisar');
+    const c = e({ bloqueo: 'proyecto_cerrado' });
+    assert.deepStrictEqual([c.ofrece, c.etiqueta], [false, 'Proyecto cerrado']);
+    assert.strictEqual(e({ bloqueo: 'documento_firmado' }).ofrece, false);
+    assert.strictEqual(e({ aplica: { valor: 'desconocido' } }).ofrece, true);       // por_codigo no depende de `aplica`
+    assert.deepStrictEqual(L.avisosDeEstado(ira({})), []);
+  });
+  caso('IRA: cada faltante sale como frase en español, sin el código crudo del campo', () => {
+    const campos = ['componentes', 'codigo', 'nombre_sistema', 'categoria_gamp', 'restauracion_probada', 'categoria', 'tipo', 'nombre', 'a_cargo',
+      'guarda_datos_gxp', 'detiene_proceso', 'redundancia', 'deteccion_falla'];
+    for (const campo of campos) for (const motivo of ['sin_responder', 'no_se']) {
+      const t = L.textoFaltanteIra({ id: 'COMP-SW-01', campo, motivo });
+      assert.ok(t.startsWith('COMP-SW-01: ') && t.length > 25 && !/_|undefined/.test(t), campo + ' ' + t);
+    }
+    assert.match(L.textoFaltanteIra({ id: 'COMP-INF-02', campo: 'redundancia', motivo: 'no_se' }), /«No sé»/);
+    assert.match(L.textoFaltanteIra({ id: 'inventario', campo: 'componentes', motivo: 'sin_responder' }), /^Inventario de componentes: .*componente/);
+    assert.match(L.textoFaltanteIra({ id: 'sistema', campo: 'restauracion_probada', motivo: 'sin_responder' }), /^Sistema: .*restaur/);
+    for (const x of [{ id: '<img>', campo: 'campo_nuevo', motivo: 'otro' }, { id: 'sistema', campo: '__proto__' }, null, 7, {}]) {
+      const t = L.textoFaltanteIra(x);
+      assert.ok(t.length > 20 && !/campo_nuevo|<img|__proto__|_|undefined/.test(t), String(t));
+    }
+    assert.deepStrictEqual(L.faltantesIra(null), []);
+    assert.strictEqual(L.faltantesIra([{ id: 'x' }, { id: 'y' }]).length, 1);      // el genérico no se repite
+  });
+  caso('IRA: conteos por categoría y vista según la respuesta del armado', () => {
+    assert.deepStrictEqual(L.conteosIra({ componentes: 3, software: 1, infraestructura: 2, seguridad: 0 }),
+      [['Componentes', 3], ['Software', 1], ['Infraestructura', 2], ['Seguridad', 0]]);
+    assert.deepStrictEqual(L.conteosIra(null), []);
+    const r = (extra) => ({ ok: true, listo: true, faltantes: [], documento: null, bloqueo: null, puede_armar: true, huella: 'h'.repeat(64), ...extra });
+    assert.strictEqual(L.vistaArmado(r()), 'listo');
+    assert.strictEqual(L.vistaArmado(r({ listo: false })), 'faltan');
+    assert.strictEqual(L.vistaArmado(r({ bloqueo: 'proyecto_cerrado', listo: false })), 'bloqueado');
+    assert.strictEqual(L.vistaArmado(r({ documento: { rev: 1, estado: 'approved' } })), 'aprobado');
+    assert.strictEqual(L.vistaArmado(r({ documento: { rev: null, estado: 'ambiguo' } })), 'ambiguo');
+    assert.strictEqual(L.vistaArmado(r({ puede_armar: false })), 'sin_permiso');
+    assert.strictEqual(L.vistaArmado(r({ huella: null })), 'faltan');
+    assert.strictEqual(L.vistaArmado(null), 'faltan');
+  });
+  caso('IRA: el pedido de armado lleva solo las claves admitidas y nunca el documento', () => {
+    const r = { huella: 'abc', documento: null };
+    assert.deepStrictEqual(L.cuerpoDeArmar(r), { huella: 'abc', rev_documento: 0 });
+    const d = { huella: 'abc', documento: { rev: 4, estado: 'draft' }, otro: 1 };
+    assert.deepStrictEqual(L.cuerpoDeArmar(d, { confirmo: true }), { huella: 'abc', rev_documento: 4, confirmo_reemplazo: true });
+    assert.deepStrictEqual(L.cuerpoDeArmar(d, { confirmo: true, aceptados: [{ codigo: 'texto_basura', donde: '3', texto: 'x', componentes: [] }], motivo: '  es el nombre  ' }),
+      { huella: 'abc', rev_documento: 4, confirmo_reemplazo: true, autoverificacion_aceptada: [{ codigo: 'texto_basura', donde: '3' }], motivo: 'es el nombre' });
+    assert.deepStrictEqual(Object.keys(L.cuerpoDeArmar(r, { motivo: 'sin lista' })), ['huella', 'rev_documento']);
+    assert.strictEqual(L.MOTIVO_IRA_MAX, 300);
+  });
+  caso('IRA: los hallazgos se leen con los componentes y «guardar igual» solo si el servidor lo dice', () => {
+    const v = L.hallazgosIra({ salteable: true, nuevos: 2, hallazgos: [{ codigo: 'texto_basura', donde: '3', componentes: ['COMP-SW-01', '<b>', 'COMP-SEC-02'] },
+      { codigo: 'ira_puntaje_distinto', donde: 'COMP-INF-01', componentes: ['COMP-INF-01'] }, { codigo: 'codigo_raro', donde: 'x y', componentes: null }] });
+    assert.strictEqual(v.salteable, true); assert.strictEqual(v.nuevos, 2); assert.strictEqual(v.items.length, 3);
+    assert.match(v.items[0].texto, /texto roto.*Componentes: COMP-SW-01, COMP-SEC-02$/);
+    assert.match(v.items[1].texto, /puntaje.*COMP-INF-01$/);
+    assert.ok(!/codigo_raro|<b>|x y/.test(v.items.map((i) => i.texto).join(' ')));
+    assert.strictEqual(L.hallazgosIra({ hallazgos: [] }).salteable, false);
+    assert.strictEqual(L.hallazgosIra({ salteable: 'si' }).salteable, false);
+    assert.strictEqual(L.hallazgosIra(null).salteable, false);
+    for (const c of ['ira_componente_omitido', 'ira_componente_sobra', 'ira_categoria_distinta', 'ira_puntaje_distinto', 'ira_motivo_distinto', 'ira_texto_distinto',
+      'ira_alcance_omitido', 'ira_alcance_sobra', 'ira_riesgo_alcance_distinto', 'ira_profundidad_distinta', 'ira_evidencia_distinta', 'ira_criterio_distinto',
+      'ira_resumen_distinto', 'ira_conclusion_distinta', 'ira_seccion_faltante', 'ira_escala_distinta']) {
+      assert.notStrictEqual(L.textoHallazgoAutoverificacion({ codigo: c, donde: '0' }), 'una inconsistencia', c);
+    }
+  });
+  caso('IRA: cada error del armado tiene frase fija y dice si hay que recargar o no hay reintento', () => {
+    const e = (reason, estado, datos) => L.errorDeArmado({ estado: estado || 409, datos: { reason, error: 'TEXTO-DEL-SERVIDOR', ...datos } });
+    for (const r of ['proyecto_cerrado', 'documento_firmado', 'documento_aprobado', 'documento_ambiguo']) {
+      assert.deepStrictEqual([e(r).terminal, e(r).recargar], [true, true], r);
+      assert.ok(e(r).texto.length > 20 && !e(r).texto.includes(r), r);
+    }
+    for (const r of ['documento_cambio', 'fuentes_cambiaron', 'falta_confirmar_reemplazo', 'faltan_datos']) assert.deepStrictEqual([e(r).terminal, e(r).recargar], [false, true], r);
+    for (const r of ['motor_no_disponible', 'firmas_sin_dato', 'documento_invalido', 'error_escritura', 'falta_motivo', 'bloqueos_de_coherencia', 'redactor_no_habilitado', 'estado_sin_dato']) {
+      assert.ok(e(r).texto.length > 20 && !e(r).texto.includes('_') && !e(r).terminal, r);
+    }
+    assert.match(e('bloqueos_de_coherencia', 409, { blockingIssues: [{ code: 'x_dup', id: 'COMP-SW-01' }] }).texto, /x_dup COMP-SW-01/);
+    assert.match(L.errorDeArmado({ estado: 429, datos: {} }).texto, /Demasiadas solicitudes/);
+    assert.ok(!e('razon_rara').texto.includes('razon_rara'));
+    const corte = L.errorDeArmado({ estado: 0, datos: undefined, message: 'El servidor tardó demasiado en responder' });
+    assert.strictEqual(corte.recargar, true); assert.match(corte.texto, /confirmar/);
   });
   if (fallos) { console.log(fallos + ' falla(s)'); process.exit(1); }
   console.log('TODO OK');

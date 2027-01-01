@@ -134,6 +134,14 @@ const HALLAZGOS_AUTOVERIFICACION = Object.freeze({
   cita_inexistente: 'una afirmación sin una fuente que exista', texto_con_juicio: 'un texto que afirma viabilidad o aptitud o recomienda algo',
   integridad_de_datos_sin_requisito: 'ningún requisito del URS trata un tema de integridad de datos',
   integridad_de_datos_sin_requisito_asumido: 'ningún requisito del URS trata un tema de integridad de datos (registros electrónicos no declarado en la ficha: se asume que sí)',
+  ira_componente_omitido: 'un componente de la ficha que no figura en la matriz', ira_componente_sobra: 'una fila de la matriz que no corresponde a un componente de la ficha',
+  ira_categoria_distinta: 'un componente bajo una categoría que no es la suya', ira_puntaje_distinto: 'un puntaje de riesgo que no coincide con el que sale de la ficha',
+  ira_motivo_distinto: 'un motivo de severidad que no coincide con el puntaje', ira_texto_distinto: 'un texto de un componente que no coincide con la ficha',
+  ira_alcance_omitido: 'un componente que falta en el alcance del IQ', ira_alcance_sobra: 'una fila del alcance del IQ que no corresponde a un componente',
+  ira_riesgo_alcance_distinto: 'un riesgo del alcance del IQ distinto del de la matriz', ira_profundidad_distinta: 'una profundidad de verificación que no corresponde al riesgo',
+  ira_evidencia_distinta: 'una evidencia del IQ distinta de la que corresponde', ira_criterio_distinto: 'un criterio de evidencia distinto del previsto',
+  ira_resumen_distinto: 'una cantidad del resumen que no coincide con la matriz', ira_conclusion_distinta: 'una conclusión que no coincide con la matriz',
+  ira_seccion_faltante: 'una sección del documento que falta', ira_escala_distinta: 'una escala de riesgo distinta de la prevista',
   hallazgos_recortados: 'hay más inconsistencias que las que se listan: la lista está recortada y no se puede dar por completa'
 });
 const TEMAS_DE_INTEGRIDAD = Object.freeze({
@@ -446,6 +454,7 @@ export function documentoExistente(e) {
 // {tipo, etiqueta, clase: 'bien'|'atencion'|'neutro', aplica, ofrece, motivo}. `e` es un elemento de `documentos` de /redactor/estado.
 export function estadoDeDocumento(e) {
   const tipo = e && typeof e.tipo === 'string' ? e.tipo : '';
+  if (e && e.por_codigo === true) return estadoPorCodigo(e, tipo);
   const aplica = e && e.aplica && typeof e.aplica === 'object' ? e.aplica : { valor: 'desconocido', motivo: 'categoria_sin_decidir' };
   const base = { tipo, aplica: aplica.valor === 'si' || aplica.valor === 'opcional', motivo: mensajeDeAplica(aplica) };
   if (aplica.valor === 'no') return { ...base, etiqueta: 'No aplica', clase: 'neutro', ofrece: false };
@@ -463,6 +472,19 @@ export function estadoDeDocumento(e) {
   else if (t && PARCIALES.includes(t.estado)) r = ['Parcial', 'atencion'];
   else r = ['Sin empezar', 'neutro'];
   return { ...base, etiqueta: r[0] + opcional, clase: r[1], ofrece: true };
+}
+
+// Un documento que se arma por código: no hay categoría que decida si aplica ni trabajo en cola; manda lo que hay guardado y lo que falta.
+function estadoPorCodigo(e, tipo) {
+  const base = { tipo, aplica: true, motivo: '' };
+  if (e.bloqueo) {
+    const b = BLOQUEOS[typeof e.bloqueo === 'string' && Object.hasOwn(BLOQUEOS, e.bloqueo) ? e.bloqueo : 'estado_sin_dato'];
+    return { ...base, etiqueta: b[0], clase: b[1], ofrece: false, motivo: b[2] };
+  }
+  const d = e.documento && typeof e.documento === 'object' ? e.documento : null;
+  const r = d && d.estado === 'ambiguo' ? ['Revisar', 'atencion'] : d && d.estado === 'approved' ? ['Aprobado', 'bien']
+    : e.listo !== true ? ['Faltan datos', 'atencion'] : d ? ['Armado', 'bien'] : ['Listo para armar', 'neutro'];
+  return { ...base, etiqueta: r[0], clase: r[1], ofrece: true };
 }
 
 const AVISOS_DOC = {
@@ -1363,4 +1385,108 @@ export function resumenVerificacion(v) {
   return { sostenido: n('sostenido'), parcial: n('parcial'), noSostenido: n('no_sostenido'), sinVerificar: n('sin_verificar'), fuera: n('fuera'), cascada: n('cascada'),
     preguntas: n('preguntas'), sinConfirmar: n('sin_confirmar'), abiertos: n('abiertos'), porVerificar: n('por_verificar'), puedeVerificar: v.puede_verificar === true,
     habilitada: v.habilitada === true, causas: ultima && ultima.causas && typeof ultima.causas === 'object' ? Object.entries(ultima.causas).filter(([c, k]) => Object.hasOwn(CAUSAS_VERIF, c) && Number.isInteger(k) && k > 0).map(([c, k]) => ({ texto: textoCausa(c), n: k })) : [] };
+}
+
+// ── IRA armado por código desde la ficha ────────────────────────────────────────────────────────────────────────
+// El servidor manda solo códigos cerrados; las frases salen de estas tablas y un código desconocido cae en la genérica.
+export const MOTIVO_IRA_MAX = 300;
+const RE_COMPONENTE = /^COMP-(?:SW|INF|SEC)-\d{2,4}$/;
+const FALTA_IRA = Object.freeze({
+  componentes: 'no hay ningún componente cargado', codigo: 'hay un componente sin código', nombre_sistema: 'el nombre del sistema',
+  categoria_gamp: 'la categoría GAMP del sistema', restauracion_probada: 'si la restauración del respaldo está probada', categoria: 'la categoría del componente',
+  tipo: 'el tipo de componente', nombre: 'el nombre del componente', a_cargo: 'quién está a cargo', guarda_datos_gxp: 'si guarda datos GxP',
+  detiene_proceso: 'si sin él se detiene el proceso', redundancia: 'si tiene redundancia', deteccion_falla: 'cómo se detecta una falla'
+});
+const FRASE_ENTERA_IRA = Object.freeze(['componentes', 'codigo']);
+const FALTA_IRA_GENERICA = 'Falta un dato en la ficha del sistema. Revisala.';
+export function textoFaltanteIra(x) {
+  const campo = x && typeof x === 'object' && typeof x.campo === 'string' && Object.hasOwn(FALTA_IRA, x.campo) ? x.campo : null;
+  if (!campo) return FALTA_IRA_GENERICA;
+  const quien = typeof x.id === 'string' && RE_COMPONENTE.test(x.id) ? x.id : x.id === 'sistema' ? 'Sistema' : 'Inventario de componentes';
+  const que = FALTA_IRA[campo];
+  if (x.motivo === 'no_se') return quien + ': figura «No sé» en ' + que + '. Hay que confirmarlo.';
+  return quien + ': ' + (FRASE_ENTERA_IRA.includes(campo) ? que + '.' : 'falta indicar ' + que + '.');
+}
+export function faltantesIra(lista) {
+  return Array.isArray(lista) ? [...new Set(lista.slice(0, 500).map(textoFaltanteIra))] : [];
+}
+
+const CONTEOS_IRA = Object.freeze([['componentes', 'Componentes'], ['software', 'Software'], ['infraestructura', 'Infraestructura'], ['seguridad', 'Seguridad']]);
+export function conteosIra(c) {
+  return c && typeof c === 'object' ? CONTEOS_IRA.map(([k, rotulo]) => [rotulo, Number.isInteger(c[k]) && c[k] >= 0 ? c[k] : 0]) : [];
+}
+
+// Qué se muestra con la respuesta de GET .../armado. Primero lo que no tiene vuelta (bloqueo, aprobado) y después lo que se puede resolver.
+export function vistaArmado(r) {
+  if (!r || typeof r !== 'object') return 'faltan';
+  if (r.bloqueo) return 'bloqueado';
+  const d = r.documento && typeof r.documento === 'object' ? r.documento : null;
+  if (d && d.estado === 'ambiguo') return 'ambiguo';
+  if (d && d.estado !== 'draft') return 'aprobado';
+  if (r.listo !== true || typeof r.huella !== 'string' || !r.huella) return 'faltan';
+  return r.puede_armar === true ? 'listo' : 'sin_permiso';
+}
+
+// El pedido: la huella de las fuentes y la revisión que la persona vio, y sus decisiones. El documento lo arma el servidor.
+export function cuerpoDeArmar(armado, { confirmo, aceptados, motivo } = {}) {
+  const d = armado.documento && typeof armado.documento === 'object' ? armado.documento : null;
+  const c = { huella: armado.huella, rev_documento: d && Number.isInteger(d.rev) ? d.rev : 0 };
+  if (confirmo === true) c.confirmo_reemplazo = true;
+  if (Array.isArray(aceptados) && aceptados.length) {
+    c.autoverificacion_aceptada = listaDeHallazgos(aceptados);
+    c.motivo = String(motivo || '').trim().slice(0, MOTIVO_IRA_MAX);
+  }
+  return c;
+}
+
+// Los hallazgos de un 422 del armado. «Guardar igual» solo si el servidor dice expresamente que se puede.
+export function hallazgosIra(d) {
+  const crudos = d && Array.isArray(d.hallazgos) ? d.hallazgos : [];
+  const items = [];
+  for (const h of crudos.slice(0, MAX_HALLAZGOS_PEDIDO)) {
+    if (!h || typeof h !== 'object' || typeof h.codigo !== 'string' || !RE_CODIGO_HALLAZGO.test(h.codigo)) continue;
+    const donde = typeof h.donde === 'string' && RE_DONDE_HALLAZGO.test(h.donde) ? h.donde : '0';
+    const comps = (Array.isArray(h.componentes) ? h.componentes : []).filter((c) => typeof c === 'string' && RE_COMPONENTE.test(c)).slice(0, 40);
+    const base = textoHallazgoAutoverificacion({ codigo: h.codigo, donde: '0' });
+    const cola = comps.length ? '. Componentes: ' + comps.join(', ') : /^[1-9]\d?$/.test(donde) ? ' (sección ' + donde + ')' : '';
+    items.push({ codigo: h.codigo, donde, texto: base.charAt(0).toUpperCase() + base.slice(1) + cola });
+  }
+  return { items, salteable: !!d && d.salteable === true, nuevos: d && Number.isInteger(d.nuevos) && d.nuevos > 0 ? d.nuevos : 0 };
+}
+
+const ERRORES_IRA = Object.freeze({
+  proyecto_cerrado: 'El proyecto está cerrado: ya no se arman documentos.',
+  documento_firmado: 'El IRA ya está firmado o aprobado: no se puede reemplazar.',
+  documento_aprobado: 'El IRA está aprobado y no se puede modificar.',
+  documento_ambiguo: 'El proyecto tiene más de un IRA: no se puede elegir cuál reemplazar. Revisalo en «Documentos».',
+  documento_cambio: 'El IRA cambió desde que lo viste. Se volvió a cargar: revisalo antes de armar.',
+  fuentes_cambiaron: 'La ficha o los documentos del proyecto cambiaron desde que los viste. Se volvió a cargar: revisá antes de armar.',
+  falta_confirmar_reemplazo: 'El proyecto ya tiene un IRA en borrador: para reemplazarlo hay que confirmarlo.',
+  faltan_datos: 'Faltan datos de la ficha del sistema para armar el IRA.',
+  falta_motivo: 'Para guardar igual hay que escribir el motivo.',
+  motor_no_disponible: 'El motor de análisis no está disponible: no se guardó nada. Probá de nuevo en un momento.',
+  documento_invalido: 'No se pudo armar el documento con los datos de la ficha. Revisala.',
+  autoverificacion: 'El sistema encontró una inconsistencia en el IRA armado y no lo guardó. Nada se escribió.',
+  bloqueos_de_coherencia: 'El motor de análisis encontró problemas de coherencia con este IRA. No se guardó nada.',
+  firmas_sin_dato: 'No se pudo confirmar con Omega si el IRA está aprobado. No se guardó; probá de nuevo en unos minutos.',
+  estado_sin_dato: 'No se pudo confirmar el estado del proyecto. Probá de nuevo en unos minutos.',
+  redactor_no_habilitado: 'El armado del IRA no está habilitado en este servidor.',
+  error_escritura: 'No se pudo guardar el IRA.'
+});
+const SIN_REINTENTO_IRA = Object.freeze(['proyecto_cerrado', 'documento_firmado', 'documento_aprobado', 'documento_ambiguo']);
+const RECARGAR_IRA = Object.freeze([...SIN_REINTENTO_IRA, 'documento_cambio', 'fuentes_cambiaron', 'falta_confirmar_reemplazo', 'faltan_datos']);
+export function errorDeArmado(e) {
+  const d = (e && e.datos) || {};
+  const reason = typeof d.reason === 'string' && Object.hasOwn(ERRORES_IRA, d.reason) ? d.reason : null;
+  const estado = e && e.estado;
+  // sin respuesta propia del servidor no se sabe si llegó a escribir: se recarga el estado y se dice
+  if (!reason && guardadoIncierto(estado, e && e.datos)) {
+    return { texto: 'No se pudo confirmar si el IRA se guardó. Se volvió a cargar el estado: revisalo antes de reintentar.', recargar: true, terminal: false };
+  }
+  let texto = reason ? ERRORES_IRA[reason] : Object.hasOwn(POR_ESTADO, estado) ? POR_ESTADO[estado] : MENSAJE_GENERICO;
+  if (reason === 'bloqueos_de_coherencia') {
+    const ids = idsDeBloqueos(d.blockingIssues);
+    if (ids.length) texto += ' Hallazgos del motor: ' + ids.join(', ') + '.';
+  }
+  return { texto, recargar: RECARGAR_IRA.includes(reason), terminal: SIN_REINTENTO_IRA.includes(reason) };
 }
