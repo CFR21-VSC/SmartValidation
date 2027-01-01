@@ -102,7 +102,7 @@ const UI = path.join(path.resolve(__dirname, '..', '..'), 'ui');
   const CODIGOS = ['urs_sin_riesgo', 'riesgo_urs_invalido', 'severidad_bajo_piso', 'severidad_contradice_hlra', 'hlra_alto_sin_riesgo_alto', 'control_sin_fuente',
     'residual_sin_control', 'residual_no_corresponde_al_control', 'residual_mayor_que_inicial', 'mitigacion_ref_inexistente', 'mitigacion_deriva_al_proveedor', 'rr_calculo', 'aplanamiento', 'id_duplicado', 'id_secuencia',
     'id_preexistente', 'id_sin_item', 'id_asignado_ausente', 'id_formato', 'fuente_ausente', 'autoverificacion_fallo', 'total_riesgos', 'total_urs', 'total_fuera_de_alcance',
-    'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total', 'exclusion_con_piso', 'termino_sin_fuente', 'brecha_sin_riesgo'];
+    'total_exclusiones', 'ri_alto_total', 'rr_pendientes_total', 'exclusion_con_piso', 'termino_sin_fuente', 'brecha_sin_riesgo', 'esperado_calculo', 'criterio_de_aceptacion_incumplido'];
   caso('RA: cada código de la autoverificación tiene texto propio, sin repetir el código', () => {
     for (const c of CODIGOS) {
       const t = L.textoHallazgoAutoverificacion({ codigo: c, donde: 'RA-003' });

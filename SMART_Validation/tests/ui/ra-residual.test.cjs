@@ -68,6 +68,16 @@ t('la prioridad GAMP sale bajo RI y RR; sin ella las celdas son las de siempre',
   assert.ok(s.includes('Prio.\\nAlta') && s.includes('Prio.\\nMedia'), s);
 });
 
+t('el residual esperado sale bajo la mitigación; sin él o sin mitigación no sale', () => {
+  const esperado = { PresEsperado: 1, DresEsperado: 2, RREsperado: 6, nivelEsperado: 'BAJO' };
+  const f = Object.assign(base(), { Pres: 2, Dres: 2, mitigacion: 'Bloqueo del alta', mitigacionPendiente: true }, esperado);
+  const s = JSON.stringify(cuerpo(doc([f])));
+  assert.ok(s.includes('RR esperado con la mitigación: 6 (BAJO) — P 1 · D 2'), s);
+  for (const sin of [Object.assign({}, f, { RREsperado: undefined }), Object.assign({}, f, { nivelEsperado: 'otro' }), Object.assign({}, f, { mitigacion: '' })]) {
+    assert.ok(!JSON.stringify(cuerpo(doc([sin]))).includes('RR esperado'));
+  }
+});
+
 t('validador avisa RR distinto de S×Pres×Dres', () => {
   const v = VS.validators.RA(doc([Object.assign(base(), { Pres: 1, Dres: 2, RR: 12 })]));
   assert.strictEqual(v.valid, true);

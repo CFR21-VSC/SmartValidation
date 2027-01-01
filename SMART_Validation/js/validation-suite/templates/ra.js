@@ -451,12 +451,19 @@
                 ? { text: 'Prio.\n' + v.charAt(0).toUpperCase() + v.slice(1), fontSize: T.tamano.micro, alignment: 'center', color: C.text }
                 : null;
             const mitigacion = (typeof f.mitigacion === 'string') ? f.mitigacion.trim() : '';
+            // Residual esperado con la mitigacion que todavia no baja el RR (lo calcula el servidor): renglon bajo la mitigacion.
+            const conEsperado = mitigacion && entero(f.PresEsperado) && entero(f.DresEsperado) && entero(f.RREsperado)
+                && ['BAJO', 'MEDIO', 'ALTO'].indexOf(f.nivelEsperado) >= 0;
+            const lineaEsperado = conEsperado
+                ? { text: 'RR esperado con la mitigaci\u00f3n: ' + parseInt(f.RREsperado, 10) + ' (' + f.nivelEsperado + ') \u2014 P ' + parseInt(f.PresEsperado, 10) + ' \u00b7 D ' + parseInt(f.DresEsperado, 10), fontSize: T.tamano.micro, margin: [0, 3, 0, 0] }
+                : null;
             const celdaControl = tb.vsTd(f.control || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.3 });
             const celdaControlFinal = !mitigacion ? celdaControl : {
                 stack: [
                     { text: f.control || '', fontSize: T.tamano.chico, lineHeight: 1.3 },
-                    { text: (f.mitigacionPendiente === true ? 'Mitigaci\u00f3n propuesta, pendiente de implementar y verificar: ' : 'Mitigaci\u00f3n adicional: ') + mitigacion, fontSize: T.tamano.chico, lineHeight: 1.3, italics: true, margin: [0, 3, 0, 0] }
-                ],
+                    { text: (f.mitigacionPendiente === true ? 'Mitigaci\u00f3n propuesta, pendiente de implementar y verificar: ' : 'Mitigaci\u00f3n adicional: ') + mitigacion, fontSize: T.tamano.chico, lineHeight: 1.3, italics: true, margin: [0, 3, 0, 0] },
+                    lineaEsperado
+                ].filter(Boolean),
                 fillColor: bg,
                 margin: celdaControl.margin
             };

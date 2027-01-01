@@ -56,6 +56,16 @@ for (const [app, VS] of Object.entries(VSS)) {
   });
 }
 
+for (const [app, VS] of Object.entries(VSS)) {
+  t(`[${app}] el residual esperado se dibuja en cada fila que lo trae, y el criterio y los grupos en el documento`, () => {
+    const s = N.textos(VS.armarContenidoDocumento(JSON.parse(JSON.stringify(docs.ra_grupos)))).join('\n');
+    const filas = docs.ra_grupos.secciones.find((x) => x.tipo === 'tabla-fmea').filas.filter((f) => f.RREsperado);
+    assert.strictEqual(filas.length, 2);
+    for (const f of filas) assert.ok(s.includes(`RR esperado con la mitigación: ${f.RREsperado} (${f.nivelEsperado}) — P ${f.PresEsperado} · D ${f.DresEsperado}`), f.id);
+    assert.ok(s.includes('un riesgo ALTO no se acepta') && s.includes('Índice de riesgo esperado con la mitigación propuesta'));
+  });
+}
+
 let fallos = 0;
 for (const [n, f] of tests) { try { f(); console.log('ok   ' + n); } catch (e) { fallos++; console.log('FAIL ' + n + '\n     ' + String(e.message).slice(0, 600)); } }
 console.log(`${tests.length - fallos}/${tests.length} ok`);
