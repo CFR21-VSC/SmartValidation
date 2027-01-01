@@ -760,13 +760,13 @@ def _cadena(doc, prefijo):
 
 def test_conteos_de_riesgo_alto_y_pendientes():
     a, doc = _doc_y_arm()
-    ri = _cadena(doc, "1 de los 4 riesgos presentan RI ALTO")
+    ri = _cadena(doc, "1 de los 4 riesgos presenta RI ALTO")
     h, _fx = hall(doc=cambiar(doc, ri, ri.replace("1 de los 4", "3 de los 4")), arm=a)
     assert "ri_alto_total" in codigos(h)
     grupo = _cadena(doc, "2 de los 4 riesgos se aceptan con RR BAJO")
     h, _fx = hall(doc=cambiar(doc, grupo, grupo.replace("2 de los 4", "1 de los 4")), arm=a)
     assert "rr_pendientes_total" in codigos(h)
-    otro = _cadena(doc, "1 de los 4 riesgos quedan con RR MEDIO sin mitigación")
+    otro = _cadena(doc, "1 de los 4 riesgos queda con RR MEDIO sin mitigación")
     h, _fx = hall(doc=cambiar(doc, otro, otro.replace("RA-003", "RA-001")), arm=a)       # la cifra es la real pero el riesgo nombrado no
     assert "rr_pendientes_total" in codigos(h)
 
@@ -780,6 +780,21 @@ def test_no_hay_frases_con_numero_sin_declarar():
     item(pendientes, "f1")["origenes"] = []
     doc2 = armado(pendientes, pq(docs()))["documento"]
     assert av.numeros_sin_declarar(doc2, rav.DECLARACION, [i["texto"] for i in pendientes] + ["usuario1"]) == []
+
+
+@pytest.mark.parametrize("n", (1, 3))
+@pytest.mark.parametrize("grupo", ("aceptado", "al_verificar", "falta_mitigacion", "no_aceptado"))
+def test_la_cifra_y_los_ids_de_cada_grupo_se_verifican_en_singular_y_plural(grupo, n):
+    items = trd._de_grupo(grupo, n) + ([] if grupo != "aceptado" else trd._de_grupo("no_aceptado", 1))
+    if grupo == "aceptado":
+        items[-1]["id"], items[-1]["orden"] = "z1", 9
+    a = armado(items, pq(docs()))
+    frase = next(t for t in av.generico()._cadenas(a["documento"]) if re.match(rf"^{n} de los \d+ riesgos (se |queda|no se )", t))
+    propios = lambda doc: {x["codigo"] for x in ver(items, doc=doc, arm=a, todos=True)[0]}      # noqa: E731
+    assert "rr_pendientes_total" not in propios(a["documento"])
+    assert av.numeros_sin_declarar(a["documento"], rav.DECLARACION, [i["texto"] for i in items] + ["usuario1"]) == []
+    for malo in (frase.replace(f"{n} de los", f"{n + 4} de los"), frase.replace("RA-001", "RA-099")):
+        assert malo != frase and "rr_pendientes_total" in propios(cambiar(a["documento"], frase, malo)), malo
 
 
 # ── validador de los pasos por item ──────────────────────────────────────────

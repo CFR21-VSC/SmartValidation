@@ -37,11 +37,15 @@ CRITERIO = (f"Criterio de aceptación del riesgo residual, según la tabla de ni
             "requiere un control existente documentado o rediseñar. Un riesgo que hoy queda en MEDIO o ALTO y cuyo nivel esperado con la mitigación "
             "es BAJO o MEDIO se acepta solo al verificarla.")
 GRUPOS = ("aceptado", "al_verificar", "falta_mitigacion", "no_aceptado")
-_FRASE_GRUPO = {"aceptado": "se aceptan con RR BAJO",
-                "al_verificar": "se aceptan cuando su mitigación se verifique con un caso de prueba dedicado en la OQ",
-                "falta_mitigacion": "quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan",
-                "no_aceptado": "no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control existente "
-                               "documentado o rediseñar"}
+_FRASE_GRUPO = {          # (con 1 riesgo, con varios)
+    "aceptado": ("se acepta con RR BAJO", "se aceptan con RR BAJO"),
+    "al_verificar": ("se acepta cuando su mitigación se verifique con un caso de prueba dedicado en la OQ",
+                     "se aceptan cuando su mitigación se verifique con un caso de prueba dedicado en la OQ"),
+    "falta_mitigacion": ("queda con RR MEDIO sin mitigación registrada y todavía no se acepta",
+                         "quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan"),
+    "no_aceptado": ("no se acepta, porque sigue en ALTO con lo registrado en este documento, y requiere un control existente documentado o rediseñar",
+                    "no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control existente documentado o "
+                    "rediseñar")}
 _MESES = fdoc._MESES
 _CLAVES_PAQUETE = fdoc._CLAVES_PAQUETE
 _SEC = "\x00SEC"     # marca del numero de la seccion de la matriz; _numerar_subtitulos la reemplaza por la posicion real (misma regla que el renderer)
@@ -310,7 +314,7 @@ def _grupo(residual: str, con_mitigacion: bool, esperado: str) -> str:
 
 def _frases_de_grupos(n: int, grupos: dict) -> list:
     """Una frase por grupo con riesgos: cuantos son y cuales."""
-    return [f"{len(grupos[g])} de los {n} riesgos {_FRASE_GRUPO[g]}: {_listar(grupos[g])}." for g in GRUPOS if grupos[g]]
+    return [f"{len(grupos[g])} de los {n} riesgos {_FRASE_GRUPO[g][len(grupos[g]) > 1]}: {_listar(grupos[g])}." for g in GRUPOS if grupos[g]]
 
 
 def _todos_bajo(n: int, grupos: dict) -> bool:
@@ -319,7 +323,7 @@ def _todos_bajo(n: int, grupos: dict) -> bool:
 
 def _conclusion(n: int, ri_alto: int, grupos: dict) -> list:
     p1 = ("Ningún riesgo presenta RI ALTO antes de los controles." if not ri_alto
-          else f"{ri_alto} de los {n} riesgos presentan RI ALTO antes de los controles.")
+          else f"{ri_alto} de los {n} riesgos {'presenta' if ri_alto == 1 else 'presentan'} RI ALTO antes de los controles.")
     if _todos_bajo(n, grupos):
         return [p1, "Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas."]
     return [p1] + _frases_de_grupos(n, grupos)
@@ -385,7 +389,7 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
             {"texto": "La severidad es inherente al peligro y no se reduce con mitigación. La probabilidad y la detectabilidad residuales solo bajan con un "
                       "control existente citado en las fuentes o con una mitigación aceptada."},
             {"texto": "Para una mitigación propuesta que todavía no baja el residual se calcula además el riesgo esperado una vez implementada y verificada: "
-                      "una mitigación preventiva baja un paso la probabilidad y una detectiva o de aviso automático mejora la detectabilidad."}]},
+                      "una mitigación preventiva baja un paso la probabilidad y una detectiva o de aviso automático mejora la detectabilidad, como máximo hasta media detección."}]},
         {"tipo": "subseccion", "titulo": "3.1 Escalas de puntuación"},
         _escalas(),
         {"tipo": "tabla-fmea", "titulo": TITULO_FMEA,

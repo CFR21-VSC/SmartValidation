@@ -78,7 +78,7 @@ def calcular(item: dict, paquete: dict) -> dict:
 
 def esperado(item: dict, paquete: dict) -> dict:
     """{"PresEsperado","DresEsperado","RREsperado","nivelEsperado"} de una mitigacion escrita en la fila que todavia no baja el residual:
-    preventiva baja un paso la probabilidad, detectiva deja la deteccion en 2 y de aviso automatico en 1. Si no corresponde, {}."""
+    preventiva baja un paso la probabilidad; detectiva o de aviso automatico deja la deteccion en 2. Si no corresponde, {}."""
     if not mitigacion_aceptada(item):
         return {}
     v = valores(item)
@@ -87,7 +87,7 @@ def esperado(item: dict, paquete: dict) -> dict:
         return {}
     preventivo, detectivo, automatico = ctl.tipos_de_control(_vigente(item, "mitigacion"))
     P = max(1, Pres - 1) if preventivo else Pres
-    D = 1 if automatico else min(Dres, 2) if detectivo else Dres
+    D = min(Dres, 2) if detectivo or automatico else Dres        # una mitigacion nunca llega a D = 1: eso pide un control citado
     r = ab.riesgo().clasificar_riesgo(v["S"], P, D, "v2")
     return {"PresEsperado": P, "DresEsperado": D, "RREsperado": r["indice"], "nivelEsperado": r["nivel"]}
 

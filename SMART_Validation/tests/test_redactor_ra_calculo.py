@@ -336,7 +336,7 @@ def _quieta(texto, S=4, P=3, D=3, control="", **kw):
 @pytest.mark.parametrize("texto,tipos,pesp,desp", [
     ("Bloquear el alta sin motivo", (True, False, False), 2, 3),
     ("Revisar cada semana las altas", (False, True, False), 3, 2),
-    ("El sistema alerta al responsable ante cada alta sin motivo", (False, True, True), 3, 1),
+    ("El sistema alerta al responsable ante cada alta sin motivo", (False, True, True), 3, 2),
     ("Bloquear el alta sin motivo y revisar cada semana", (True, True, False), 2, 2),
     ("Capacitar al personal", (False, False, False), 3, 3)])
 def test_residual_esperado_segun_el_tipo_de_mitigacion(texto, tipos, pesp, desp):
@@ -352,8 +352,14 @@ def test_el_esperado_nunca_supera_al_residual_ni_baja_de_1():
     assert (e["PresEsperado"], e["DresEsperado"], e["RREsperado"]) == (1, 1, 4)
 
 
+def test_una_mitigacion_nunca_da_deteccion_esperada_1(monkeypatch):
+    for tipos, D, desp in (((False, False, True), 3, 2), ((False, True, True), 2, 2), ((False, False, True), 1, 1)):
+        monkeypatch.setattr(ctl, "tipos_de_control", lambda _t, tipos=tipos: tipos)
+        assert ca.esperado(_quieta("x", D=D), _p())["DresEsperado"] == desp, (tipos, D)
+
+
 def test_con_S_5_el_nivel_esperado_nunca_es_bajo():
-    e = ca.esperado(_quieta("El sistema alerta y bloquea el alta sin motivo", S=5, P=2, D=3), _p())
+    e = ca.esperado(_quieta("El sistema alerta y bloquea el alta sin motivo", S=5, P=2, D=1), _p())
     assert e["RREsperado"] == 5 and e["nivelEsperado"] == "MEDIO"
 
 

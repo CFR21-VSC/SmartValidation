@@ -67,8 +67,8 @@ _RE_SOP = re.compile(r"(?<![A-Za-z0-9-])SOP-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![A-Za-z0-
 # Las frases de cada grupo de aceptacion (la cantidad y el total; los ids van despues de los dos puntos, ver `_RE_LOS_IDS`).
 _RE_LOS_IDS = r"[^:]*: (.*)$"
 _RE_GRUPOS = {g: r"^(\d+) de los (\d+) riesgos " + frase for g, frase in (
-    ("aceptado", "se aceptan con RR BAJO"), ("al_verificar", "se aceptan cuando su mitigación se verifique"),
-    ("falta_mitigacion", "quedan con RR MEDIO sin mitigación registrada"), ("no_aceptado", "no se aceptan, porque siguen en ALTO"))}
+    ("aceptado", "se aceptan? con RR BAJO"), ("al_verificar", "se aceptan? cuando su mitigación se verifique"),
+    ("falta_mitigacion", "quedan? con RR MEDIO sin mitigación registrada"), ("no_aceptado", "no se aceptan?, porque siguen? en ALTO"))}
 TITULO_EXCLUSIONES = "REQUISITOS SIN RIESGO FUNCIONAL"
 
 
@@ -454,7 +454,7 @@ def _esperado(f: dict, v: dict):
         return {}
     preventivo, detectivo, automatico = ctl.tipos_de_control(mitigacion)
     P = max(1, v["Pres"] - 1) if preventivo else v["Pres"]
-    D = 1 if automatico else min(v["Dres"], 2) if detectivo else v["Dres"]
+    D = min(v["Dres"], 2) if detectivo or automatico else v["Dres"]
     indice, nivel = _nivel(v["S"], P, D)
     return {"PresEsperado": P, "DresEsperado": D, "RREsperado": indice, "nivelEsperado": nivel}
 
@@ -884,7 +884,7 @@ AFIRMACIONES = (
     Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) en alcance sin riesgo funcional, con su motivo en la sección",
                lambda ctx, s: (_n_excluidos(ctx),)),
     Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) sin riesgo funcional tienen su motivo escrito", lambda ctx, s: (_n_excluidos(ctx),)),
-    Afirmacion("ri_alto_total", r"^(\d+) de los (\d+) riesgos presentan RI ALTO antes de los controles", lambda ctx, s: (_n_ri_alto(ctx), _n_riesgos(ctx))),
+    Afirmacion("ri_alto_total", r"^(\d+) de los (\d+) riesgos presentan? RI ALTO antes de los controles", lambda ctx, s: (_n_ri_alto(ctx), _n_riesgos(ctx))),
     Afirmacion("total_riesgos", r"sobre los (\d+) peligros identificados se concluye que", lambda ctx, s: (_n_riesgos(ctx),)),
 ) + tuple(Afirmacion("rr_pendientes_total", rx, _n_grupo(g)) for g, rx in _RE_GRUPOS.items())
 

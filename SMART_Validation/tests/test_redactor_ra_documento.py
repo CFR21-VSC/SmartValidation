@@ -350,9 +350,9 @@ def test_los_cuatro_grupos_con_sus_ids_y_la_suma_da_el_total():
     a = armar(cuatro_grupos())
     i = a["ids"]
     doc = a["documento"]
-    frases = [f"1 de los 6 riesgos se aceptan con RR BAJO: {i['f1']}.",
+    frases = [f"1 de los 6 riesgos se acepta con RR BAJO: {i['f1']}.",
               f"2 de los 6 riesgos se aceptan cuando su mitigación se verifique con un caso de prueba dedicado en la OQ: {i['f2']}; {i['f3']}.",
-              f"1 de los 6 riesgos quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan: {i['f4']}.",
+              f"1 de los 6 riesgos queda con RR MEDIO sin mitigación registrada y todavía no se acepta: {i['f4']}.",
               "2 de los 6 riesgos no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control existente "
               f"documentado o rediseñar: {i['f5']}; {i['f6']}."]
     parrafos = seccion(doc, "caja-conclusion")["parrafos"]
@@ -368,7 +368,7 @@ def test_un_grupo_vacio_no_genera_frase_y_todos_bajo_conserva_el_sentido():
     doc = armar([riesgo("f1")])["documento"]
     assert seccion(doc, "caja-conclusion")["parrafos"] == ["Ningún riesgo presenta RI ALTO antes de los controles."
                                                           if ca.calcular(riesgo("f1"), PAQUETE)["nivel"] != "ALTO" else
-                                                          "1 de los 1 riesgos presentan RI ALTO antes de los controles.",
+                                                          "1 de los 1 riesgos presenta RI ALTO antes de los controles.",
                                                           "Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas."]
     solo = seccion(armar([quieta("f2", "Bloquear el alta sin motivo y revisar cada semana")])["documento"], "caja-conclusion")["parrafos"]
     assert len(solo) == 2 and "en la OQ: RA-001." in solo[1]
@@ -381,6 +381,43 @@ def test_resumen_por_escala_cuenta_el_esperado():
     assert filas["Índice de riesgo esperado con la mitigación propuesta"] == ["2", "3", "1", "6"]
     assert "esperado" in t["intro"] or "esperado" in seccion(armar()["documento"], "tabla", "RESUMEN DE RESULTADOS")["intro"]
     assert "RR esperado con la mitigación" in seccion(armar()["documento"], "tabla-fmea")["intro"]
+
+
+def _de_grupo(grupo, n):
+    """`n` riesgos del mismo grupo de aceptacion."""
+    def uno(k):
+        if grupo == "aceptado":
+            return riesgo(f"g{k}", orden=k, texto=f"Pérdida del registro de la muestra número {k} sin aviso")
+        if grupo == "al_verificar":
+            return quieta(f"g{k}", "Bloquear el alta sin motivo y revisar cada semana", orden=k)
+        S, P, D = (3, 2, 2) if grupo == "falta_mitigacion" else (4, 3, 3)
+        return riesgo(f"g{k}", ("URS-001",), "Registro de muestras", S, P, D, P, D, control="", origenes=(), orden=k,
+                      texto=f"Cuenta activa de una persona dada de baja número {k}")
+    return [uno(k) for k in range(n)]
+
+
+@pytest.mark.parametrize("grupo,singular,plural", [
+    ("aceptado", "se acepta con RR BAJO", "se aceptan con RR BAJO"),
+    ("al_verificar", "se acepta cuando su mitigación se verifique", "se aceptan cuando su mitigación se verifique"),
+    ("falta_mitigacion", "queda con RR MEDIO sin mitigación registrada y todavía no se acepta:",
+     "quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan:"),
+    ("no_aceptado", "no se acepta, porque sigue en ALTO con lo registrado en este documento, y requiere un control",
+     "no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control")])
+def test_cada_grupo_en_singular_y_en_plural(grupo, singular, plural):
+    for n, frase in ((1, singular), (3, plural)):
+        grupos = {g: [] for g in dra.GRUPOS}
+        grupos[grupo] = [f"RA-{k:03d}" for k in range(1, n + 1)]
+        assert dra._frases_de_grupos(6, grupos)[0].startswith(f"{n} de los 6 riesgos {frase}")
+        if grupo != "aceptado":                      # todos BAJO usa las frases de siempre
+            parrafos = seccion(armar(_de_grupo(grupo, n))["documento"], "caja-conclusion")["parrafos"]
+            assert parrafos[-1].startswith(f"{n} de los {n} riesgos {frase}"), parrafos
+
+
+def test_ri_alto_en_singular_y_en_plural():
+    assert dra._conclusion(6, 1, {g: ["x"] * 6 if g == "aceptado" else [] for g in dra.GRUPOS})[0] == \
+        "1 de los 6 riesgos presenta RI ALTO antes de los controles."
+    assert dra._conclusion(6, 2, {g: ["x"] * 6 if g == "aceptado" else [] for g in dra.GRUPOS})[0] == \
+        "2 de los 6 riesgos presentan RI ALTO antes de los controles."
 
 
 # ── el motor lee el documento armado ────────────────────────────────────────
