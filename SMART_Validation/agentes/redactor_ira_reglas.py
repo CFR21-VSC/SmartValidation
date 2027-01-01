@@ -7,7 +7,7 @@ import functools
 import json
 import os
 
-from . import redactor_base_autoverificar as ab
+from . import redactor_base_autoverificar as ab, versiones
 
 RUTA_CATALOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "redactor_ira_catalogo.json")
 D_INICIAL = 3
@@ -20,6 +20,11 @@ def catalogo() -> dict:
     """El catalogo de textos, probabilidades y evidencias (no se modifica: es compartido)."""
     with open(RUTA_CATALOGO, encoding="utf-8") as f:
         return json.load(f)
+
+
+def huella_catalogo() -> str:
+    with open(RUTA_CATALOGO, encoding="utf-8") as f:
+        return versiones.huella_texto(f.read())
 
 
 def severidad(comp: dict, restauracion: str) -> tuple:
