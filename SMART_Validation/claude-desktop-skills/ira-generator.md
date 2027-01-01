@@ -114,6 +114,22 @@ Igual que en el RA, **la Severidad (S) en el IRA es propiedad inherente del comp
 exhaustiva en el IQ no "baja S": solo confirma que el componente está bien instalado y configurado. No hay análisis de
 mitigación en el IRA.
 
+## IRA con riesgo residual (el que arma la aplicación desde la ficha)
+
+La aplicación arma el IRA por código desde la ficha del sistema. El renderer usa esta disposición **solo si alguna fila de la matriz
+trae `Pres`**; sin `Pres`, la disposición descripta más abajo no cambia (incluidos los IRA ya guardados).
+
+- **Fila de `tabla-componentes-ira`**: `id` (`COMP-SW-NN`, `COMP-INF-NN`, `COMP-SEC-NN`), `tipo`, `componente`, `descripcion`
+  (líneas con `\n`: versión, ubicación y a cargo; modo de falla; efecto), `S`, `P`, `D` (inicial, sin controles), `Pres`, `Dres`
+  (residual), `motivoS` (por qué la severidad es 2, 3, 4 o 5; se imprime junto a S) y `tcIq: "—"`.
+- **Columnas impresas**: ID (tipo debajo) · Componente · S · P · D · Riesgo · P res · D res · RR · Verif. IQ. El índice, los niveles y
+  la profundidad los calcula el renderer; la profundidad sale del riesgo inicial y S no baja con ningún control.
+- **`tabla-alcance-piq`**: todos los componentes, con `compId`, `componente`, `ira` (índice inicial), `verificacion` (profundidad y
+  una línea por evidencia, separadas por `\n`), `criterio` (frase fija) y `tcIq: "—"`. La columna TC-IQ no se imprime: los casos de
+  prueba los numera el protocolo.
+- **`caja-conclusion`**: `parrafos` con el criterio de aceptación y los grupos (BAJO se acepta; MEDIO se acepta cuando su
+  verificación se cumple en el IQ; ALTO no se acepta), con cantidad e ids.
+
 ## Estructura del JSON IRA
 
 ### Header / Metadata
@@ -374,7 +390,7 @@ Los índices se calculan con la escala única; los ejemplos sirven para calibrar
 7. **Anchos de tabla `tabla-componentes-ira` son fijos** en el renderer (no configurar). Lo mismo `tabla-alcance-piq`.
 8. **Sub-headers en tabla-componentes-ira**: usar `{ "subheader": "..." }` para agrupar por categoría. El renderer detecta y desactiva `headerRows` automáticamente.
 9. **Para sistemas on-premise**: incluir SIEMPRE componentes de facility (UPS, climatización, detección de incendios). No omitir.
-10. **No hay análisis de mitigación / RR**: el IRA evalúa estado actual del componente. La "mitigación" es la verificación exhaustiva en el IQ.
+10. **Sin `Pres` no hay análisis de mitigación / RR**: el IRA evalúa estado actual del componente. El residual es solo el de la sección "IRA con riesgo residual".
 11. **`tabla-alcance-piq` solo lista componentes que requieren verificación en IQ** — no es necesario duplicar todo lo de la matriz principal. Típicamente todos los ALTO + algunos MEDIO representativos.
 12. **`recibeDe`: ["HLRA", "VP", "URS", "RA"]`** y **`alimentaA`: ["PIQ", "MTR"]`**.
 13. **`document.escalaRiesgo: "v2"`** en todo IRA nuevo. Las secciones de escalas y la matriz usan S, P, D (no P, G, I).
