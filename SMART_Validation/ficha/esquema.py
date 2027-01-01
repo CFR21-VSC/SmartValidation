@@ -24,7 +24,7 @@ ORIGEN_TIPOS = ("prueba", "documento", "declarado", "editado", "pendiente")
 FUENTE_TIPOS = ("prueba", "documento", "declarado")
 ESTADOS = ("sin_validar", "en_validacion", "vigente", "vigente_con_observaciones", "vencido", "suspendido")
 ESTADOS_ALCANZABLES_ETAPA1 = ("en_validacion", "vigente")
-MAX_BYTES_FICHA = 64 * 1024
+MAX_BYTES_FICHA = 128 * 1024
 MOTIVO_MIN, MOTIVO_MAX = 10, 500
 MAX_FILAS = 60
 FUENTE_REF_MAX = 200
@@ -53,7 +53,6 @@ def _n(maximo):
 
 # Componentes del sistema: el prefijo del codigo sale de la categoria. Los otros documentos citan el codigo.
 PREFIJOS_COMPONENTE = {"software": "SW", "infraestructura": "INF", "seguridad": "SEC"}
-MAX_NUMERO_COMPONENTE = 99      # dos digitos
 _TIPOS_COMPONENTE = ("aplicacion", "base_de_datos", "servidor", "sistema_operativo", "almacenamiento", "respaldo", "red",
                      "estacion_de_trabajo", "equipo_conectado", "energia", "climatizacion", "certificado", "cortafuegos",
                      "directorio_de_usuarios", "antivirus", "otro")
@@ -136,7 +135,7 @@ _LISTAS = {
         "ubicacion": _t(200),
     },
     "componentes": {
-        "codigo": _t(12, editable=False),      # lo asigna el servidor (ver edicion.py)
+        "codigo": _t(20, editable=False),      # lo asigna el servidor, con dos digitos como minimo (ver edicion.py)
         "categoria": _l(PREFIJOS_COMPONENTE),
         "tipo": _l(_TIPOS_COMPONENTE),
         "nombre": _t(120),

@@ -18,7 +18,7 @@ _CLAVES_DATO = {"valor", "fuente"}
 _CLAVES_FILA = {"id", "datos", "fuente"}
 _RESOLUCIONES = ("mantener", "usar_propuesta")
 _RE_ID_FILA = re.compile(r"^r[0-9a-f]{8}$", re.ASCII)
-_RE_CODIGO_COMPONENTE = re.compile(r"^COMP-([A-Z]{2,3})-([0-9]{2})$", re.ASCII)
+_RE_CODIGO_COMPONENTE = re.compile(r"^COMP-([A-Z]{2,3})-([0-9]{2,})$", re.ASCII)
 _HASH_MAX = 128
 
 
@@ -191,9 +191,7 @@ def _contador_componentes(nueva):
 
 
 def _codigo_nuevo(contador, categoria):
-    numero = contador.get(categoria, 0) + 1
-    if numero > esquema.MAX_NUMERO_COMPONENTE:
-        raise ErrorFicha(f"lista:{_LISTA_COMPONENTES}", "Se agotaron los códigos de esa categoría de componentes.")
+    numero = contador.get(categoria, 0) + 1          # sin tope: despues del 99 el numero pasa a tres digitos
     contador[categoria] = numero
     return f"COMP-{esquema.PREFIJOS_COMPONENTE[categoria]}-{numero:02d}"
 

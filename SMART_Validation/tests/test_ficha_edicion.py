@@ -612,12 +612,18 @@ def test_el_cuerpo_no_puede_mandar_el_contador():
         aplicar(efectiva_vacia(), c)
 
 
-def test_los_codigos_de_una_categoria_se_agotan_en_99():
+def test_despues_del_99_el_numero_crece_y_no_se_reutiliza():
     ef = efectiva_vacia()
-    ef["codigos_componentes"]["software"] = 99
-    with pytest.raises(ErrorFicha) as x:
-        _guardar_componentes(ef, [_comp("software", "A")])
-    assert x.value.campo == "lista:componentes"
+    ef["codigos_componentes"]["software"] = 98
+    g, _ = _guardar_componentes(ef, [_comp("software", "A"), _comp("software", "B"), _comp("software", "C")])
+    assert _codigos(g) == ["COMP-SW-99", "COMP-SW-100", "COMP-SW-101"]
+    sin, _ = _guardar_componentes(g, _eco(g, quitar=("COMP-SW-101",)))
+    del sin["codigos_componentes"]           # aun sin contador, el codigo de tres digitos se reconoce
+    otra, _ = _guardar_componentes(sin, _eco(sin) + [_comp("software", "D")])
+    assert _codigos(otra) == ["COMP-SW-99", "COMP-SW-100", "COMP-SW-101"]
+    con, _ = _guardar_componentes(g, _eco(g, quitar=("COMP-SW-101",)))
+    otra, _ = _guardar_componentes(con, _eco(con) + [_comp("software", "E")])
+    assert _codigos(otra) == ["COMP-SW-99", "COMP-SW-100", "COMP-SW-102"]
 
 
 def test_los_enteros_de_acceso_se_guardan_como_numero():
@@ -653,6 +659,28 @@ def _ficha_llena(relleno):
 def test_una_ficha_con_40_componentes_completos_entra_en_el_tope(tmp_path):
     tam = len(json.dumps(_ficha_llena("x"), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     assert tam <= esquema.MAX_BYTES_FICHA, tam
+
+
+def _otras_listas(cantidades, relleno, fraccion):
+    """Filas de las demas listas, con cada texto (y la referencia de la fuente) a `fraccion` de su largo maximo."""
+    listas = {}
+    for nombre, n in cantidades.items():
+        cols = esquema.catalogo()["listas"][nombre]
+        datos = {c: (relleno * int(s["max"] * fraccion) if s["tipo"] == "texto" else max(s["valores"], key=len) if s["tipo"] == "lista"
+                     else s["max"] if s["tipo"] == "entero" else "2026-12-10") for c, s in cols.items()}
+        listas[nombre] = [{"id": None, "datos": dict(datos), "fuente": {"tipo": "declarado", "ref": relleno * int(200 * fraccion)}}
+                          for _ in range(n)]
+    return listas
+
+
+def test_el_caso_pesado_realista_entra_en_el_tope():
+    """40 componentes y los campos nuevos al largo maximo en caracteres de 2 bytes, mas las otras listas pobladas a
+    medio largo. Con las otras listas tambien al maximo no entra."""
+    listas = _otras_listas({"roles_usuarios": 10, "procesos": 10, "interfaces": 10, "documentos_cliente": 15}, "ñ", 0.5)
+    ficha, _ = aplicar(_ficha_llena("ñ"), cuerpo(listas=listas, propuesta_hash="h"))
+    assert len(ficha["listas"]["componentes"]) == 40 and len(ficha["listas"]["documentos_cliente"]) == 15
+    tam = len(json.dumps(ficha, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    assert 64 * 1024 < tam <= esquema.MAX_BYTES_FICHA == 128 * 1024, tam
 
 
 def test_lo_nuevo_no_entra_en_lo_que_ven_los_redactores():

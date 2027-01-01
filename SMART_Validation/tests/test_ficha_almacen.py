@@ -159,7 +159,7 @@ def test_un_proyecto_no_ve_las_revisiones_de_otro(db):
 
 def test_ficha_demasiado_grande_se_rechaza_sin_escribir(db):
     grande = ficha_vacia()
-    grande["areas"]["ia"]["detalle"]["valor"] = "x" * (70 * 1024)
+    grande["areas"]["ia"]["detalle"]["valor"] = "x" * (130 * 1024)
     with pytest.raises(ValueError):
         almacen.guardar(db, "P1", 0, grande, motivo=None, autor="a", campos_cambiados=[])
     assert almacen.rev_actual(db, "P1") == 0

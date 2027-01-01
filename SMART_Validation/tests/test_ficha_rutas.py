@@ -452,18 +452,23 @@ def test_cuerpo_demasiado_grande_413(srv):
     assert revisiones_en_base(srv, pid) == []
 
 
-def test_una_ficha_que_pasa_los_64_kb_es_400_con_campo_ficha_y_no_500(srv):
+def test_una_ficha_que_pasa_los_128_kb_es_400_con_campo_ficha_y_no_500(srv):
     pid = nuevo(srv)
-    procesos = [{"id": None, "datos": {"nombre": "n" * 200, "decision": "d" * 300, "justificacion": "j" * 300}}
+    procesos = [{"id": None, "datos": {"nombre": "ñ" * 200, "decision": "ñ" * 300, "justificacion": "ñ" * 300}}
                 for _ in range(60)]
-    docs = [{"id": None, "datos": {"codigo": "c" * 80, "titulo": "t" * 200, "version": "v" * 40, "elaboro": "e" * 120,
-                                   "aprobo": "a" * 120, "ubicacion": "u" * 200}} for _ in range(60)]
-    cuerpo = {"base_rev": 0, "cambios": {"listas": {"procesos": procesos, "documentos_cliente": docs}}}
-    assert 64 * 1024 < len(json.dumps(cuerpo)) < 128 * 1024
-    r = guardar(srv, pid, cuerpo)
+    docs = [{"id": None, "datos": {"codigo": "ñ" * 80, "titulo": "ñ" * 200, "version": "ñ" * 40, "elaboro": "ñ" * 120,
+                                   "aprobo": "ñ" * 120, "ubicacion": "ñ" * 200}} for _ in range(60)]
+    # cada pedido entra en el tope del cuerpo; lo que pasa el tope de la ficha es la suma de los dos. Se mandan como
+    # los manda el navegador (UTF-8 sin escapar)
+    primero = {"base_rev": 0, "cambios": {"listas": {"procesos": procesos}}}
+    segundo = {"base_rev": 1, "motivo": MOTIVO, "cambios": {"listas": {"documentos_cliente": docs}}}
+    crudos = [json.dumps(c, ensure_ascii=False).encode("utf-8") for c in (primero, segundo)]
+    assert all(len(c) < 128 * 1024 for c in crudos)
+    assert guardar_crudo(srv, pid, crudos[0]).status_code == 200
+    r = guardar_crudo(srv, pid, crudos[1])
     assert r.status_code == 400, r.text
     assert r.json()["campo"] == "ficha" and r.json()["ok"] is False
-    assert revisiones_en_base(srv, pid) == []
+    assert len(revisiones_en_base(srv, pid)) == 1
 
 
 # ------------------------------------------------------------------ concurrencia
