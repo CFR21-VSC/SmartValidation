@@ -11,12 +11,15 @@ control preventivo, la deteccion uno detectivo, y deteccion 1 un aviso automatic
 apoyado en la misma funcion cuya falla describe el peligro (`control_circular`), mitigacion que cita un caso, un procedimiento o un requisito que no existe (`mitigacion_ref_inexistente`), mitigacion que deriva una
 averiguacion al proveedor del sistema, que no la entrega (`mitigacion_deriva_al_proveedor`, id RA-NNN; si ademas cita algo inexistente manda lo
 anterior; relaciones como un acuerdo de servicio, la calificacion, la auditoria, el soporte o pedir una correccion no cuentan),
-residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), matriz plana (`aplanamiento`) y los ids
+residual mayor que el inicial o RR mal calculado (`residual_mayor_que_inicial`, `rr_calculo`), residual esperado con la mitigacion
+propuesta que no coincide con el recalculado, que falta o que sobra (`esperado_calculo`, sin correccion; corresponde solo a una mitigacion escrita
+que no baja el residual), matriz plana (`aplanamiento`) y los ids
 RA-NNN (duplicados, secuencia desde el inventario, ids asignados sin fila o filas sin id asignado). `donde` es siempre un id (RA-NNN, URS) o
 «0»: nunca texto del documento. Toda brecha del HLRA y todo punto
 abierto del URS queda vinculado a un riesgo (`brecha_sin_riesgo`, id). Un URS sin ningun requisito de registro de auditoria se informa
-(`sin_registro_de_auditoria`); riesgos cuyo residual no cumple el criterio de aceptacion que el documento declara (RR BAJO) y sin mitigacion
-escrita (`criterio_de_aceptacion_incumplido`) y riesgos de RI ALTO sin control ni mitigacion (`riesgo_alto_sin_control_ni_mitigacion`), los dos
+(`sin_registro_de_auditoria`); riesgos que no cumplen el criterio de aceptacion que el documento declara (BAJO se acepta, MEDIO al verificar su
+mitigacion en OQ, ALTO no): residual MEDIO sin mitigacion, o en ALTO aun con ella (`criterio_de_aceptacion_incumplido`); la cantidad y los ids
+que el texto da por grupo de aceptacion se recalculan (`rr_pendientes_total`) y riesgos de RI ALTO sin control ni mitigacion (`riesgo_alto_sin_control_ni_mitigacion`), los dos
 informativos, con los ids (a lo sumo MAX_IDS y el resto en «_resto»); un requisito CRITICO que manda impedir algo sin el riesgo de que no actue, `bloqueo_sin_riesgo` (id URS). Una exclusion no se sostiene sobre un requisito con riesgos, de roles o permisos, o «al
 IRA» sin ser de copia de seguridad ni de infraestructura (`exclusion_indebida`, id URS). Una excepcion al calcular un control es `autoverificacion_fallo` en su «donde», nunca un salto silencioso.
 
@@ -61,8 +64,11 @@ _RE_ID_RA = re.compile(r"RA-\d{3,4}")
 _RE_TC = re.compile(r"(?<![A-Za-z0-9])TC-(?:IQ|OQ|PQ)-\d{2,4}(?![A-Za-z0-9])")
 _RE_FRS = re.compile(r"(?<![A-Za-z0-9])FRS(?:-IF)?-\d{2,4}(?![A-Za-z0-9])")
 _RE_SOP = re.compile(r"(?<![A-Za-z0-9-])SOP-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![A-Za-z0-9-])")
-_RE_PENDIENTES = (re.compile(r"^\d+ de los \d+ riesgos quedan con RR MEDIO o ALTO tras los controles citados y las mitigaciones aceptadas: (.*)$"),
-                  re.compile(r"^Los riesgos (.*) quedan con riesgo residual MEDIO o ALTO y se aceptan"))
+# Las frases de cada grupo de aceptacion (la cantidad y el total; los ids van despues de los dos puntos, ver `_RE_LOS_IDS`).
+_RE_LOS_IDS = r"[^:]*: (.*)$"
+_RE_GRUPOS = {g: r"^(\d+) de los (\d+) riesgos " + frase for g, frase in (
+    ("aceptado", "se aceptan con RR BAJO"), ("al_verificar", "se aceptan cuando su mitigación se verifique"),
+    ("falta_mitigacion", "quedan con RR MEDIO sin mitigación registrada"), ("no_aceptado", "no se aceptan, porque siguen en ALTO"))}
 TITULO_EXCLUSIONES = "REQUISITOS SIN RIESGO FUNCIONAL"
 
 
@@ -441,6 +447,49 @@ def _c_rr(ctx, r) -> list:
     return []
 
 
+def _esperado(f: dict, v: dict):
+    """Lo que la fila tiene que llevar como residual esperado, recalculado desde ella: {} si no corresponde."""
+    mitigacion = _txt(f.get("mitigacion"))
+    if not mitigacion or None in (v["S"], v["P"], v["D"]) or (v["Pres"], v["Dres"]) != (v["P"], v["D"]):
+        return {}
+    preventivo, detectivo, automatico = ctl.tipos_de_control(mitigacion)
+    P = max(1, v["Pres"] - 1) if preventivo else v["Pres"]
+    D = 1 if automatico else min(v["Dres"], 2) if detectivo else v["Dres"]
+    indice, nivel = _nivel(v["S"], P, D)
+    return {"PresEsperado": P, "DresEsperado": D, "RREsperado": indice, "nivelEsperado": nivel}
+
+
+_CAMPOS_ESPERADOS = ("PresEsperado", "DresEsperado", "RREsperado", "nivelEsperado")
+
+
+def _c_esperado(ctx, r) -> list:
+    escrito = {k: r["f"][k] for k in _CAMPOS_ESPERADOS if k in r["f"]}
+    esperado = _esperado(r["f"], _vals(r["f"]))
+    if escrito.keys() == esperado.keys() and all(type(escrito[k]) is type(x) and escrito[k] == x for k, x in esperado.items()):
+        return []
+    return [("esperado_calculo", r["id"])]
+
+
+def _grupos(ctx) -> dict:
+    """{grupo de aceptacion: [RA-NNN]} recalculado desde las filas."""
+    out = {g: [] for g in _RE_GRUPOS}
+    for r in sorted(_filas(ctx), key=lambda x: x["id"]):
+        v = _vals(r["f"])
+        if None in (v["S"], v["Pres"], v["Dres"]):
+            continue
+        residual = _nivel(v["S"], v["Pres"], v["Dres"])[1]
+        if residual is None:
+            continue
+        if residual == "BAJO":
+            grupo = "aceptado"
+        elif _txt(r["f"].get("mitigacion")):
+            grupo = "no_aceptado" if _esperado(r["f"], v).get("nivelEsperado", residual) == "ALTO" else "al_verificar"
+        else:
+            grupo = "falta_mitigacion" if residual == "MEDIO" else "no_aceptado"
+        out[grupo].append(r["id"])
+    return out
+
+
 # ── controles globales ───────────────────────────────────────────────────────────────────────────
 
 def _g_hlra_alto(ctx) -> list:
@@ -498,15 +547,10 @@ def _listados(codigo: str, ids: list) -> list:
 
 
 def _g_criterio_de_aceptacion(ctx) -> list:
-    """El documento declara que el residual aceptable es BAJO (`_aceptacion`, el nivel de `clasificar_riesgo`). Un riesgo que no lo cumple y
-    que no lleva una mitigacion escrita queda listado. Sin correccion automatica: la persona lo guarda igual con su decision."""
-    ids = []
-    for r in _filas(ctx):
-        v = _vals(r["f"])
-        if (None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO")
-                and not _txt(r["f"].get("mitigacion"))):
-            ids.append(r["id"])
-    return _listados("criterio_de_aceptacion_incumplido", ids)
+    """El documento declara que BAJO se acepta, MEDIO al verificar su mitigacion en OQ y ALTO no. Quedan listados los MEDIO sin mitigacion y
+    los que no se aceptan. Sin correccion automatica: la persona lo guarda igual con su decision."""
+    grupos = _grupos(ctx)
+    return _listados("criterio_de_aceptacion_incumplido", sorted(grupos["falta_mitigacion"] + grupos["no_aceptado"]))
 
 
 def _g_alto_sin_control(ctx) -> list:
@@ -521,20 +565,15 @@ def _g_alto_sin_control(ctx) -> list:
 
 
 def _g_pendientes_citados(ctx) -> list:
-    """Los riesgos que el texto nombra como pendientes (RR MEDIO o ALTO) son los que de verdad quedan asi."""
+    """Los riesgos que el texto nombra en cada grupo de aceptacion son los que de verdad estan en el."""
     g = generico()
-    pendientes = []
-    for r in sorted(_filas(ctx), key=lambda x: x["id"]):
-        v = _vals(r["f"])
-        if None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO"):
-            pendientes.append(r["id"])
-    esperados = set(pendientes[:20])
+    grupos = _grupos(ctx)
     out = []
     for sec, cont, _n in g._con_portada(ctx["doc"]):
         for t in g._cadenas(sec):
-            for rx in _RE_PENDIENTES:
-                m = rx.match(t)
-                if m and set(_RE_ID_RA.findall(m.group(1))) != esperados:
+            for grupo, rx in _RE_GRUPOS.items():
+                m = re.match(rx + _RE_LOS_IDS, t)
+                if m and set(_RE_ID_RA.findall(m.group(3))) != set(grupos[grupo][:20]):
                     out.append(("rr_pendientes_total", str(cont)))
     return out
 
@@ -601,7 +640,7 @@ def _g_bloqueo_sin_riesgo(ctx) -> list:
 
 def calculos(ctx) -> list:
     out = []
-    for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_residual, _c_mitigacion, _c_rr):
+    for fn in (_c_urs, _c_severidad, _c_hlra_fc, _c_control, _c_residual, _c_mitigacion, _c_rr, _c_esperado):
         out += _por_fila(ctx, fn)
     for fn in (_g_hlra_alto, _g_aplanamiento, _g_ids, _g_pendientes_citados, _g_exclusion_con_piso,
                _g_exclusion_indebida, _g_sin_auditoria, _g_bloqueo_sin_riesgo, _g_criterio_de_aceptacion, _g_alto_sin_control):
@@ -830,12 +869,8 @@ def _n_ri_alto(ctx) -> int:
     return n
 
 
-def _n_pendientes(ctx) -> int:
-    n = 0
-    for r in _filas(ctx):
-        v = _vals(r["f"])
-        n += 1 if None not in (v["S"], v["Pres"], v["Dres"]) and _nivel(v["S"], v["Pres"], v["Dres"])[1] not in (None, "BAJO") else 0
-    return n
+def _n_grupo(grupo):
+    return lambda ctx, s: (len(_grupos(ctx)[grupo]), _n_riesgos(ctx))
 
 
 AFIRMACIONES = (
@@ -850,10 +885,8 @@ AFIRMACIONES = (
                lambda ctx, s: (_n_excluidos(ctx),)),
     Afirmacion("total_exclusiones", r"^(\d+) requisito\(s\) sin riesgo funcional tienen su motivo escrito", lambda ctx, s: (_n_excluidos(ctx),)),
     Afirmacion("ri_alto_total", r"^(\d+) de los (\d+) riesgos presentan RI ALTO antes de los controles", lambda ctx, s: (_n_ri_alto(ctx), _n_riesgos(ctx))),
-    Afirmacion("rr_pendientes_total", r"^(\d+) de los (\d+) riesgos quedan con RR MEDIO o ALTO", lambda ctx, s: (_n_pendientes(ctx), _n_riesgos(ctx))),
-    Afirmacion("rr_pendientes_total", r"(\d+) de los (\d+) peligros identificados quedan con riesgo residual MEDIO o ALTO",
-               lambda ctx, s: (_n_pendientes(ctx), _n_riesgos(ctx))),
-)
+    Afirmacion("total_riesgos", r"sobre los (\d+) peligros identificados se concluye que", lambda ctx, s: (_n_riesgos(ctx),)),
+) + tuple(Afirmacion("rr_pendientes_total", rx, _n_grupo(g)) for g, rx in _RE_GRUPOS.items())
 
 DECLARACION = Declaracion(
     prefijos=(),            # los ids RA-NNN (filas-objeto) los verifica `_g_ids`: el motor no los ve en las tablas

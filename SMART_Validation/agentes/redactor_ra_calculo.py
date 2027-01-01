@@ -1,6 +1,6 @@
 """Redactor del RA, T7: lo calculable lo calcula el codigo. Nivel inicial y residual con la unica funcion de escala del motor
 (`riesgo.clasificar_riesgo`, escala v2); el residual solo baja con un control existente citado o con una mitigacion que la persona acepto
-(una mitigacion propuesta y no aceptada no baja nada). Funciones puras; ninguna lanza ni copia texto."""
+(una mitigacion propuesta y no aceptada no baja nada). La mitigacion que todavia no baja el residual tiene ademas un residual esperado. Funciones puras; ninguna lanza ni copia texto."""
 from . import redactor_base_autoverificar as ab, redactor_frs_urs as fu_urs, redactor_ra_control as ctl, redactor_ra_pisos as pisos, redactor_ra_prioridad as prio
 
 _CLAVES = ("S", "P", "D", "Pres", "Dres")
@@ -74,6 +74,22 @@ def calcular(item: dict, paquete: dict) -> dict:
     return {"indebido": indebido, "RI": inicial["indice"], "nivel": inicial["nivel"], "RR": residual["indice"], "nivel_residual": residual["nivel"],
             "Pres": Pres, "Dres": Dres, "respaldo": respaldo,
             "prioridad": prio.prioridad(v["S"], v["P"], v["D"]), "prioridad_residual": prio.prioridad(v["S"], Pres, Dres)}
+
+
+def esperado(item: dict, paquete: dict) -> dict:
+    """{"PresEsperado","DresEsperado","RREsperado","nivelEsperado"} de una mitigacion escrita en la fila que todavia no baja el residual:
+    preventiva baja un paso la probabilidad, detectiva deja la deteccion en 2 y de aviso automatico en 1. Si no corresponde, {}."""
+    if not mitigacion_aceptada(item):
+        return {}
+    v = valores(item)
+    Pres, Dres = residual_efectivo(item, paquete)
+    if (Pres, Dres) != (v["P"], v["D"]) or None in (_entero(v["S"]), _entero(Pres), _entero(Dres)):
+        return {}
+    preventivo, detectivo, automatico = ctl.tipos_de_control(_vigente(item, "mitigacion"))
+    P = max(1, Pres - 1) if preventivo else Pres
+    D = 1 if automatico else min(Dres, 2) if detectivo else Dres
+    r = ab.riesgo().clasificar_riesgo(v["S"], P, D, "v2")
+    return {"PresEsperado": P, "DresEsperado": D, "RREsperado": r["indice"], "nivelEsperado": r["nivel"]}
 
 
 def S_sugerida(item: dict, paquete: dict):

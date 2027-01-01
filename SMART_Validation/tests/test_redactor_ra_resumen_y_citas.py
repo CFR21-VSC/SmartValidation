@@ -91,7 +91,7 @@ def test_cada_cifra_del_resumen_sale_de_las_tablas_del_documento(items):
     def nivel(r):
         return "ALTO" if r >= 20 else "MEDIO" if r >= 9 else "BAJO"
     escalas = {f[0]: [int(x) for x in f[1:]] for f in _tabla(doc, "RESUMEN POR ESCALA")}
-    assert len(escalas) == 4
+    assert len(escalas) == 5
     for rotulo, cuentas in escalas.items():
         assert sum(cuentas[:3]) == cuentas[3] == n, rotulo
     ri = [nivel(f["S"] * f["P"] * f["D"]) for f in filas]
@@ -99,6 +99,8 @@ def test_cada_cifra_del_resumen_sale_de_las_tablas_del_documento(items):
     assert int(resumen[-1][2]) == ri.count("ALTO") and int(resumen[-1][3]) == ri.count("MEDIO")
     rr = [nivel(f["RR"]) for f in filas]
     assert escalas["Índice de riesgo residual (RR)"][:3] == [rr.count(x) for x in ("ALTO", "MEDIO", "BAJO")]
+    esperado = [f.get("nivelEsperado") or nivel(f["RR"]) for f in filas]
+    assert escalas["Índice de riesgo esperado con la mitigación propuesta"][:3] == [esperado.count(x) for x in ("ALTO", "MEDIO", "BAJO")]
     for rotulo, clave in (("Prioridad GAMP inicial", "prioridad"), ("Prioridad GAMP residual", "prioridadResidual")):
         assert escalas[rotulo][:3] == [[f[clave] for f in filas].count(x) for x in ("alta", "media", "baja")]
     con_riesgo = {u for f in filas for u in f["urs"].split(" | ")}

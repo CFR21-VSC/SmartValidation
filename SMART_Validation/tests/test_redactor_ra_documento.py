@@ -318,6 +318,71 @@ def test_no_muta_entradas():
     assert (items, p, i, META) == antes
 
 
+# ── residual esperado y criterio de aceptacion por nivel ─────────────────────
+
+def quieta(fid, mitigacion, S=4, P=3, D=3, orden=0):
+    """Un riesgo sin control cuya mitigacion aceptada no baja el residual."""
+    return riesgo(fid, ("URS-001",), "Registro de muestras", S, P, D, P, D, control="", origenes=(), mitigacion=mitigacion,
+                  confirmado={"mitigacion": "aceptada"}, orden=orden, texto=f"Alta sin motivo de la muestra {fid} en el registro")
+
+
+def cuatro_grupos():
+    """RA-001 aceptado; RA-002 (esperado MEDIO) y RA-003 (ya bajo a MEDIO) al verificar en OQ; RA-004 MEDIO sin mitigacion;
+    RA-005 ALTO aun con la mitigacion y RA-006 ALTO sin ella."""
+    ya_bajo = riesgo("f3", ("URS-002",), "Registro de muestras", 4, 2, 3, 2, 3, control="", origenes=(), mitigacion="Doble carga de cada baja",
+                     confirmado={"mitigacion": "aceptada", "Pres": 1}, orden=2, texto="Baja duplicada de una muestra en el registro")
+    sin = lambda fid, S, P, D, orden: riesgo(fid, ("URS-003",), "Accesos", S, P, D, P, D, control="", origenes=(), tanda="T03",     # noqa: E731
+                                             orden=orden, texto=f"Cuenta activa de una persona dada de baja {fid}")
+    return [riesgo("f1"), quieta("f2", "Bloquear el alta sin motivo y revisar cada semana", orden=1), ya_bajo, sin("f4", 3, 2, 2, 0),
+            quieta("f5", "Capacitar al personal", orden=3), sin("f6", 4, 3, 3, 1)]
+
+
+def test_la_fila_lleva_el_residual_esperado_solo_si_hay_cuenta():
+    f = {x["id"]: x for x in filas_fmea(armar(cuatro_grupos())["documento"])}
+    por_peligro = {x["peligro"].split()[-4]: x for x in f.values()}
+    assert por_peligro["f2"]["mitigacionPendiente"] is True
+    assert [por_peligro["f2"][k] for k in ("PresEsperado", "DresEsperado", "RREsperado", "nivelEsperado")] == [2, 2, 16, "MEDIO"]
+    con = [x for x in f.values() if "RREsperado" in x]
+    assert len(con) == 2 and all(x["mitigacionPendiente"] is True and {"PresEsperado", "DresEsperado", "nivelEsperado"} <= set(x) for x in con)
+
+
+def test_los_cuatro_grupos_con_sus_ids_y_la_suma_da_el_total():
+    a = armar(cuatro_grupos())
+    i = a["ids"]
+    doc = a["documento"]
+    frases = [f"1 de los 6 riesgos se aceptan con RR BAJO: {i['f1']}.",
+              f"2 de los 6 riesgos se aceptan cuando su mitigación se verifique con un caso de prueba dedicado en la OQ: {i['f2']}; {i['f3']}.",
+              f"1 de los 6 riesgos quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan: {i['f4']}.",
+              "2 de los 6 riesgos no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control existente "
+              f"documentado o rediseñar: {i['f5']}; {i['f6']}."]
+    parrafos = seccion(doc, "caja-conclusion")["parrafos"]
+    assert parrafos[0] == "5 de los 6 riesgos presentan RI ALTO antes de los controles." and parrafos[1:] == frases
+    a_ = seccion(doc, "aceptacion-riesgo-residual")
+    assert a_["items"][:4] == frases
+    assert a_["conclusion"] == dra.CRITERIO + " Con ese criterio, sobre los 6 peligros identificados se concluye que:"
+    assert "un riesgo ALTO no se acepta" in dra.CRITERIO and "RR ≤ 8" in dra.CRITERIO
+    assert "se tratan con" not in todo_el_texto(doc)
+
+
+def test_un_grupo_vacio_no_genera_frase_y_todos_bajo_conserva_el_sentido():
+    doc = armar([riesgo("f1")])["documento"]
+    assert seccion(doc, "caja-conclusion")["parrafos"] == ["Ningún riesgo presenta RI ALTO antes de los controles."
+                                                          if ca.calcular(riesgo("f1"), PAQUETE)["nivel"] != "ALTO" else
+                                                          "1 de los 1 riesgos presentan RI ALTO antes de los controles.",
+                                                          "Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas."]
+    solo = seccion(armar([quieta("f2", "Bloquear el alta sin motivo y revisar cada semana")])["documento"], "caja-conclusion")["parrafos"]
+    assert len(solo) == 2 and "en la OQ: RA-001." in solo[1]
+
+
+def test_resumen_por_escala_cuenta_el_esperado():
+    t = seccion(armar(cuatro_grupos())["documento"], "tabla", "RESUMEN POR ESCALA")
+    filas = {f[0]: [c["text"] for c in f[1:]] for f in t["filas"]}
+    assert filas["Índice de riesgo residual (RR)"] == ["3", "2", "1", "6"]
+    assert filas["Índice de riesgo esperado con la mitigación propuesta"] == ["2", "3", "1", "6"]
+    assert "esperado" in t["intro"] or "esperado" in seccion(armar()["documento"], "tabla", "RESUMEN DE RESULTADOS")["intro"]
+    assert "RR esperado con la mitigación" in seccion(armar()["documento"], "tabla-fmea")["intro"]
+
+
 # ── el motor lee el documento armado ────────────────────────────────────────
 
 def _motor(nombre):
@@ -374,7 +439,7 @@ def test_meta_de_toma_codigo_del_urs():
 def escribir_generado(ruta):
     """El RA armado (con residuales, prioridad y exclusiones) y su sello, para las pruebas de Node (tambien tests/test_omega_copia.py)."""
     with open(ruta, "w", encoding="utf-8") as f:
-        json.dump({"ra": armar()["documento"]}, f, ensure_ascii=False)
+        json.dump({"ra": armar()["documento"], "ra_grupos": armar(cuatro_grupos())["documento"]}, f, ensure_ascii=False)
     import _sello_generado
     _sello_generado.escribir(ruta)
 

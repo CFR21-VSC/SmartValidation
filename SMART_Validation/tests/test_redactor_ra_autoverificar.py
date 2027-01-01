@@ -763,10 +763,11 @@ def test_conteos_de_riesgo_alto_y_pendientes():
     ri = _cadena(doc, "1 de los 4 riesgos presentan RI ALTO")
     h, _fx = hall(doc=cambiar(doc, ri, ri.replace("1 de los 4", "3 de los 4")), arm=a)
     assert "ri_alto_total" in codigos(h)
-    pend = _cadena(doc, "2 de los 4 riesgos quedan con RR MEDIO o ALTO")
-    h, _fx = hall(doc=cambiar(doc, pend, pend.replace("2 de los 4", "1 de los 4")), arm=a)
+    grupo = _cadena(doc, "2 de los 4 riesgos se aceptan con RR BAJO")
+    h, _fx = hall(doc=cambiar(doc, grupo, grupo.replace("2 de los 4", "1 de los 4")), arm=a)
     assert "rr_pendientes_total" in codigos(h)
-    h, _fx = hall(doc=cambiar(doc, pend, pend.replace("RA-003", "RA-001")), arm=a)       # la cifra es la real pero el riesgo nombrado no
+    otro = _cadena(doc, "1 de los 4 riesgos quedan con RR MEDIO sin mitigación")
+    h, _fx = hall(doc=cambiar(doc, otro, otro.replace("RA-003", "RA-001")), arm=a)       # la cifra es la real pero el riesgo nombrado no
     assert "rr_pendientes_total" in codigos(h)
 
 
@@ -1084,3 +1085,66 @@ def test_exclusion_de_un_requisito_con_riesgo_se_avisa_y_se_quita_del_listado():
     k = ("exclusion_indebida", "URS-001")
     assert claves(h) == {k} and fx[k]["aplicar"] == [("item", "f6", "urs", ["URS-005"])]
     assert hall(av.aplicar_items(items, pasos_de(fx, k), pq(d), PERFIL), d=d) == ([], {})
+
+
+# ── residual esperado y grupos de aceptacion ─────────────────────────────────
+
+ESPERADO = "esperado_calculo"
+
+
+def _grupos():
+    """El escenario base mas un riesgo de cada grupo de aceptacion (los dos primeros agregados llevan cuenta esperada)."""
+    def nuevo(fid, S, P, D, mitigacion="", orden=0):
+        conf = {"mitigacion": "aceptada"} if mitigacion else {}
+        return trd.riesgo(fid, ("URS-001",), "Registro de muestras", S, P, D, P, D, control="", origenes=(), mitigacion=mitigacion, confirmado=conf,
+                          orden=orden, texto=f"Acceso de una persona dada de baja que sigue activo en la cuenta {fid}")
+    return items_base() + [nuevo("g1", 4, 3, 3, "Bloquear la cuenta y revisar cada semana", 1), nuevo("g2", 4, 3, 3, "Capacitar al personal", 2),
+                           nuevo("g3", 3, 2, 2, orden=3)]
+
+
+def test_un_ra_armado_con_todos_los_grupos_no_marca_nada_nuevo():
+    items = _grupos()
+    assert hall(items)[0] == []
+    doc = armado(items, pq(docs()))["documento"]
+    assert av.numeros_sin_declarar(doc, rav.DECLARACION, [i["texto"] for i in items] + ["usuario1"]) == []
+
+
+def test_el_criterio_lista_lo_que_falta_mitigar_y_lo_no_aceptado():
+    items = _grupos()
+    ids = ids_de(items, pq(docs()))
+    h, _fx = ver(items, todos=True)
+    listados = {x["donde"] for x in h if x["codigo"] == "criterio_de_aceptacion_incumplido"}
+    assert {ids["g2"], ids["g3"]} <= listados and ids["g1"] not in listados
+    propios = {f["id"] for f in filas(armado(items, pq(docs()))["documento"]) if f["RR"] > 8 and "mitigacion" not in f}
+    assert propios <= listados
+
+
+@pytest.mark.parametrize("cambio", [
+    lambda f: f.update(RREsperado=f["RREsperado"] - 1), lambda f: f.update(PresEsperado=3), lambda f: f.update(DresEsperado=1),
+    lambda f: f.update(nivelEsperado="BAJO"), lambda f: f.update(RREsperado=str(f["RREsperado"])), lambda f: f.pop("nivelEsperado"),
+    lambda f: [f.pop(k) for k in ("PresEsperado", "DresEsperado", "RREsperado", "nivelEsperado")]])
+def test_esperado_alterado_o_faltante_dispara_sin_correccion(cambio):
+    items = _grupos()
+    a = armado(items, pq(docs()))
+    doc = copy.deepcopy(a["documento"])
+    ident = a["ids"]["g1"]
+    cambio(fila(doc, ident))
+    h, fx = hall(items, doc=doc, arm=a)
+    assert (ESPERADO, ident) in claves(h) and (ESPERADO, ident) not in fx
+
+
+def test_esperado_sobrante_dispara():
+    items = _grupos()
+    a = armado(items, pq(docs()))
+    for item_id in ("g3", "f1"):                       # sin mitigacion; con el residual ya bajado
+        doc = copy.deepcopy(a["documento"])
+        fila(doc, a["ids"][item_id])["RREsperado"] = 4
+        assert (ESPERADO, a["ids"][item_id]) in claves(hall(items, doc=doc, arm=a)[0]), item_id
+
+
+def test_el_esperado_se_recalcula_sin_las_cuentas_del_armador(monkeypatch):
+    monkeypatch.setattr(ca, "esperado", lambda it, p: {})
+    items = _grupos()
+    ids = ids_de(items, pq(docs()))
+    h, _fx = hall(items)
+    assert {(ESPERADO, ids["g1"]), (ESPERADO, ids["g2"])} <= claves(h)

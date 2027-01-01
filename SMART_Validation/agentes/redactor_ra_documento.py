@@ -24,7 +24,7 @@ TITULO_ACEPTACION = "ACEPTACIÓN FORMAL DEL RIESGO RESIDUAL"
 TITULO_SIN_RIESGO = "REQUERIMIENTOS SIN RIESGO ASOCIADO"
 TITULO_ESCALAS = "RESUMEN POR ESCALA"
 NOTA_ESCALAS = ("Este resumen usa dos escalas distintas y sus recuentos no tienen por qué coincidir. El índice de riesgo (inicial RI = S × P × D, "
-                "residual RR) se clasifica en ALTO, MEDIO y BAJO: lo usan las columnas RI y RR de esta tabla, la conclusión y la aceptación. La "
+                "residual RR y esperado con la mitigación propuesta) se clasifica en ALTO, MEDIO y BAJO: lo usan las columnas RI y RR de esta tabla, la conclusión y la aceptación. La "
                 "prioridad GAMP (severidad y probabilidad dan la clase de riesgo; la clase y la detectabilidad dan la prioridad) se expresa en "
                 "alta, media y baja: es la que figura en cada fila de la matriz.")
 _EXCLUSION = {"sin_exclusion": "Sin exclusión registrada", "exclusion_sin_motivo": "Exclusión sin motivo escrito"}
@@ -32,6 +32,16 @@ TEXTO_INFRAESTRUCTURA = "Riesgos de infraestructura: se evalúan en el IRA."
 NOTA_SEVERIDAD = "LA SEVERIDAD NO PUEDE DISMINUIRSE CON MITIGACIÓN, YA QUE ES INHERENTE AL PELIGRO ASOCIADO Y NO ES POSIBLE DE MITIGAR."
 MARCO_NORMATIVO = "ANMAT 4159/2023 Anexo 6 | 21 CFR Part 11 | EU GMP Annex 11 | GAMP 5"
 RR_ACEPTABLE = 8
+CRITERIO = (f"Criterio de aceptación del riesgo residual, según la tabla de niveles: un riesgo BAJO (RR ≤ {RR_ACEPTABLE}) se acepta; un riesgo MEDIO se "
+            "acepta cuando su mitigación se verifica con un caso de prueba dedicado en la calificación operacional (OQ); un riesgo ALTO no se acepta: "
+            "requiere un control existente documentado o rediseñar. Un riesgo que hoy queda en MEDIO o ALTO y cuyo nivel esperado con la mitigación "
+            "es BAJO o MEDIO se acepta solo al verificarla.")
+GRUPOS = ("aceptado", "al_verificar", "falta_mitigacion", "no_aceptado")
+_FRASE_GRUPO = {"aceptado": "se aceptan con RR BAJO",
+                "al_verificar": "se aceptan cuando su mitigación se verifique con un caso de prueba dedicado en la OQ",
+                "falta_mitigacion": "quedan con RR MEDIO sin mitigación registrada y todavía no se aceptan",
+                "no_aceptado": "no se aceptan, porque siguen en ALTO con lo registrado en este documento, y requieren un control existente "
+                               "documentado o rediseñar"}
 _MESES = fdoc._MESES
 _CLAVES_PAQUETE = fdoc._CLAVES_PAQUETE
 _SEC = "\x00SEC"     # marca del numero de la seccion de la matriz; _numerar_subtitulos la reemplaza por la posicion real (misma regla que el renderer)
@@ -160,6 +170,7 @@ def _fila(item: dict, ident: str, paquete: dict, urs: dict) -> dict:
         fila["mitigacion"] = ca._vigente(item, "mitigacion")
         if (c["Pres"], c["Dres"]) == (v["P"], v["D"]):       # no baja el residual: el documento la rotula como pendiente de implementar
             fila["mitigacionPendiente"] = True
+            fila.update(ca.esperado(item, paquete))
     origen = columna_origen(item["campos"].get("origen_peligro"), paquete)
     if origen:
         fila["origen"] = origen
@@ -269,10 +280,13 @@ def _tabla_sin_riesgo(sin_riesgo: list) -> dict:
             "filas": filas or [["—", "Ninguno", "—", "—"]]}
 
 
-def _resumen_escalas(calculos: dict) -> list:
+def _resumen_escalas(calculos: dict, esperados: dict) -> list:
+    """`esperados`: {item_id: nivel}; sin cuenta esperada vale el residual."""
     filas = []
+    calculos = {k: {**c, "nivel_esperado": esperados.get(k) or c["nivel_residual"]} for k, c in calculos.items()}
     for rotulo, clave, niveles in (("Índice de riesgo inicial (RI)", "nivel", ("ALTO", "MEDIO", "BAJO")),
                                    ("Índice de riesgo residual (RR)", "nivel_residual", ("ALTO", "MEDIO", "BAJO")),
+                                   ("Índice de riesgo esperado con la mitigación propuesta", "nivel_esperado", ("ALTO", "MEDIO", "BAJO")),
                                    ("Prioridad GAMP inicial", "prioridad", ("alta", "media", "baja")),
                                    ("Prioridad GAMP residual", "prioridad_residual", ("alta", "media", "baja"))):
         valores = [c[clave] for c in calculos.values()]
@@ -285,25 +299,41 @@ def _listar(ids: list) -> str:
     return _lista_texto(ids[:20]) + (f" y {len(ids) - 20} más" if len(ids) > 20 else "")
 
 
-def _conclusion(n: int, ri_alto: int, pendientes: list) -> list:
+def _grupo(residual: str, con_mitigacion: bool, esperado: str) -> str:
+    """El grupo de aceptacion de un riesgo (`GRUPOS`). `esperado`: el nivel con la mitigacion, o el residual si no hay cuenta."""
+    if residual == "BAJO":
+        return "aceptado"
+    if con_mitigacion:
+        return "no_aceptado" if esperado == "ALTO" else "al_verificar"
+    return "falta_mitigacion" if residual == "MEDIO" else "no_aceptado"
+
+
+def _frases_de_grupos(n: int, grupos: dict) -> list:
+    """Una frase por grupo con riesgos: cuantos son y cuales."""
+    return [f"{len(grupos[g])} de los {n} riesgos {_FRASE_GRUPO[g]}: {_listar(grupos[g])}." for g in GRUPOS if grupos[g]]
+
+
+def _todos_bajo(n: int, grupos: dict) -> bool:
+    return len(grupos["aceptado"]) == n
+
+
+def _conclusion(n: int, ri_alto: int, grupos: dict) -> list:
     p1 = ("Ningún riesgo presenta RI ALTO antes de los controles." if not ri_alto
-          else f"{ri_alto} de los {n} riesgos presentan RI ALTO antes de los controles y se tratan con los controles y las mitigaciones de este documento.")
-    p2 = ("Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas." if not pendientes
-          else f"{len(pendientes)} de los {n} riesgos quedan con RR MEDIO o ALTO tras los controles citados y las mitigaciones aceptadas: "
-               f"{_listar(pendientes)}.")
-    return [p1, p2]
+          else f"{ri_alto} de los {n} riesgos presentan RI ALTO antes de los controles.")
+    if _todos_bajo(n, grupos):
+        return [p1, "Todos los riesgos tienen RR BAJO tras los controles citados y las mitigaciones aceptadas."]
+    return [p1] + _frases_de_grupos(n, grupos)
 
 
-def _aceptacion(n: int, pendientes: list, exclusiones: int) -> dict:
-    if pendientes:
-        conclusion = (f"El criterio de aceptación del riesgo residual es BAJO (RR ≤ {RR_ACEPTABLE}). Tras los controles citados y las mitigaciones "
-                      f"aceptadas, {len(pendientes)} de los {n} peligros identificados quedan con riesgo residual MEDIO o ALTO. Se concluye que:")
-        primero = f"Los riesgos {_listar(pendientes)} quedan con riesgo residual MEDIO o ALTO y se aceptan, o no, de forma individual y fundada."
-    else:
+def _aceptacion(n: int, grupos: dict, exclusiones: int) -> dict:
+    if _todos_bajo(n, grupos):
         conclusion = (f"En base al análisis realizado, el riesgo residual de los {n} peligros identificados es BAJO (RR ≤ {RR_ACEPTABLE}) tras los controles "
                       "citados y las mitigaciones aceptadas. Se concluye que:")
-        primero = f"Ningún riesgo identificado supera RR = {RR_ACEPTABLE} (BAJO) tras mitigación."
-    items = [primero, f"Los {n} riesgos identificados se trazan a casos de prueba de la calificación según su nivel."]
+        items = [f"Ningún riesgo identificado supera RR = {RR_ACEPTABLE} (BAJO) tras mitigación."]
+    else:
+        conclusion = f"{CRITERIO} Con ese criterio, sobre los {n} peligros identificados se concluye que:"
+        items = _frases_de_grupos(n, grupos)
+    items.append(f"Los {n} riesgos identificados se trazan a casos de prueba de la calificación según su nivel.")
     if exclusiones:
         items.append(f"{exclusiones} requisito(s) sin riesgo funcional tienen su motivo escrito en este documento.")
     return {"tipo": "aceptacion-riesgo-residual", "titulo": TITULO_ACEPTACION, "conclusion": conclusion, "items": items, "firmas": [],
@@ -325,7 +355,11 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
     codigo_urs = f"{urs['codigo']} v{urs['version']}".strip()
     grupos = [g for g, _ in modulos]
     fuera = urs.get("fuera_de_alcance") or []
-    pendientes = [ids[i["id"]] for i in sorted(riesgos, key=lambda x: ids[x["id"]]) if calculos[i["id"]]["nivel_residual"] != "BAJO"]
+    esperados = {i["id"]: ca.esperado(i, paquete).get("nivelEsperado") for i in riesgos}
+    grupos_de_aceptacion = {g: [] for g in GRUPOS}
+    for i in sorted(riesgos, key=lambda x: ids[x["id"]]):
+        residual = calculos[i["id"]]["nivel_residual"]
+        grupos_de_aceptacion[_grupo(residual, ca.mitigacion_aceptada(i), esperados[i["id"]] or residual)].append(ids[i["id"]])
     ri_alto = sum(1 for i in riesgos if calculos[i["id"]]["nivel"] == "ALTO")
     excluidos = sum(1 for x in sin_riesgo if x["exclusion"] == "exclusion_con_motivo")       # URS distintos, no filas de la tabla
     incluido = [f"Módulos del sistema: {_lista_texto(grupos)}." if grupos else "Funcionalidad descrita en el URS del sistema.",
@@ -349,13 +383,16 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
                       "considerar controles; se citan los controles existentes y las mitigaciones, y se calcula con ellos el riesgo residual (RR). El riesgo "
                       "inicial es RI = S × P × D y el residual RR = S × P residual × D residual."},
             {"texto": "La severidad es inherente al peligro y no se reduce con mitigación. La probabilidad y la detectabilidad residuales solo bajan con un "
-                      "control existente citado en las fuentes o con una mitigación aceptada."}]},
+                      "control existente citado en las fuentes o con una mitigación aceptada."},
+            {"texto": "Para una mitigación propuesta que todavía no baja el residual se calcula además el riesgo esperado una vez implementada y verificada: "
+                      "una mitigación preventiva baja un paso la probabilidad y una detectiva o de aviso automático mejora la detectabilidad."}]},
         {"tipo": "subseccion", "titulo": "3.1 Escalas de puntuación"},
         _escalas(),
         {"tipo": "tabla-fmea", "titulo": TITULO_FMEA,
          "intro": "Cada riesgo está mapeado a su URS de origen. Las columnas S, P y D representan severidad, probabilidad y detectabilidad en estado inicial (sin controles). "
                   "RR es el riesgo residual tras los controles citados y las mitigaciones aceptadas; la línea «P res. · D res.» bajo el RR muestra la "
-                  "probabilidad y la detectabilidad residuales.",
+                  "probabilidad y la detectabilidad residuales. Bajo una mitigación propuesta que todavía no baja el residual, la línea «RR esperado con la "
+                  "mitigación» muestra el índice, el nivel, la probabilidad y la detectabilidad esperados al implementarla y verificarla.",
          "filas": _filas_fmea(modulos, ids, paquete, urs), "notaInferior": NOTA_SEVERIDAD}]
     if exclusiones:
         secs.append({"tipo": "tabla", "titulo": TITULO_EXCLUSIONES, "exclusionesRiesgo": True, "columnas": ["N.º", "URS", "Motivo"], "widths": [35, 90, 330],
@@ -368,9 +405,9 @@ def _secciones(riesgos: list, ids: dict, paquete: dict, nombre: str, exclusiones
          "columnas": ["Módulo", "Riesgos evaluados", "RI ALTO (≥20)", "RI MEDIO (9-18)", "RR ALTO"], "widths": [165, 80, 70, 80, 60],
          "filas": _resumen(modulos, calculos)},
         {"tipo": "tabla", "titulo": TITULO_ESCALAS, "columnas": ["Escala", "ALTO / alta", "MEDIO / media", "BAJO / baja", "Total"],
-         "widths": [215, 60, 60, 60, 60], "intro": "Los mismos riesgos, contados en cada una de las dos escalas.", "filas": _resumen_escalas(calculos)},
-        {"tipo": "caja-conclusion", "parrafos": _conclusion(len(riesgos), ri_alto, pendientes)},
-        _aceptacion(len(riesgos), pendientes, excluidos)]
+         "widths": [215, 60, 60, 60, 60], "intro": "Los mismos riesgos, contados en cada una de las dos escalas.", "filas": _resumen_escalas(calculos, esperados)},
+        {"tipo": "caja-conclusion", "parrafos": _conclusion(len(riesgos), ri_alto, grupos_de_aceptacion)},
+        _aceptacion(len(riesgos), grupos_de_aceptacion, excluidos)]
     referencias = [[codigo_urs, "Especificación de Requerimientos de Usuario (URS)"]]
     if (paquete.get("frs") or {}).get("existe"):
         referencias.append(["FRS del paquete de validación", "Especificación de Requerimientos Funcionales"])

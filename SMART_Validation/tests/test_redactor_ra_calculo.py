@@ -324,3 +324,43 @@ def test_un_control_independiente_no_es_circular(peligro, control, urs):
 def test_un_requisito_ajeno_al_peligro_no_vuelve_circular_al_control():
     assert ctl.es_circular("Se pierde el precinto del bulto en el camino", "El sistema completa el remito con los datos del pedido",
                            ["completar el remito con los datos del pedido"]) is False
+
+
+# ── residual esperado con la mitigacion propuesta ────────────────────────────
+
+def _quieta(texto, S=4, P=3, D=3, control="", **kw):
+    """Una mitigacion aceptada que no baja el residual (Pres = P y Dres = D)."""
+    return _item(S, P, D, P, D, control=control, origenes=(), mitigacion=texto, confirmado={"mitigacion": "aceptada"}, **kw)
+
+
+@pytest.mark.parametrize("texto,tipos,pesp,desp", [
+    ("Bloquear el alta sin motivo", (True, False, False), 2, 3),
+    ("Revisar cada semana las altas", (False, True, False), 3, 2),
+    ("El sistema alerta al responsable ante cada alta sin motivo", (False, True, True), 3, 1),
+    ("Bloquear el alta sin motivo y revisar cada semana", (True, True, False), 2, 2),
+    ("Capacitar al personal", (False, False, False), 3, 3)])
+def test_residual_esperado_segun_el_tipo_de_mitigacion(texto, tipos, pesp, desp):
+    assert ctl.tipos_de_control(texto) == tipos
+    e = ca.esperado(_quieta(texto), _p())
+    assert (e["PresEsperado"], e["DresEsperado"], e["RREsperado"]) == (pesp, desp, 4 * pesp * desp)
+    assert e["nivelEsperado"] == ab.riesgo().clasificar_riesgo(4, pesp, desp, "v2")["nivel"]
+    assert all(type(e[k]) is int for k in ("PresEsperado", "DresEsperado", "RREsperado"))
+
+
+def test_el_esperado_nunca_supera_al_residual_ni_baja_de_1():
+    e = ca.esperado(_quieta("Bloquear el alta sin motivo y revisar cada semana", P=1, D=1), _p())
+    assert (e["PresEsperado"], e["DresEsperado"], e["RREsperado"]) == (1, 1, 4)
+
+
+def test_con_S_5_el_nivel_esperado_nunca_es_bajo():
+    e = ca.esperado(_quieta("El sistema alerta y bloquea el alta sin motivo", S=5, P=2, D=3), _p())
+    assert e["RREsperado"] == 5 and e["nivelEsperado"] == "MEDIO"
+
+
+def test_sin_cuenta_esperada():
+    bajo = _item(control="", origenes=(), mitigacion="Bloquear el alta", confirmado={"mitigacion": "aceptada"})      # ya bajo el residual
+    assert ca.residual_efectivo(bajo, _p()) != (3, 3) and ca.esperado(bajo, _p()) == {}
+    sin = _item(P=3, D=3, Pres=3, Dres=3, control="", origenes=())
+    assert ca.esperado(sin, _p()) == {}
+    propuesta = _item(control="", origenes=(), mitigacion="Bloquear el alta")          # nadie la acepto: no va en la fila
+    assert ca.esperado(propuesta, _p()) == {}
