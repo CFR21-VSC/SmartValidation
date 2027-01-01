@@ -2,10 +2,11 @@
 // 1) Todo archivo que esta en las dos copias tiene que ser byte a byte igual, salvo los de EXCEPCIONES (cada una con su razon).
 // 2) Todo archivo que solo esta en Omega tiene que figurar en SOLO_OMEGA.
 // 3) El renderer de Omega arma el mismo contenido pdfMake que el de Alfa para cada fixture de tests/fixtures/ y para los URS, HLRA, FRS,
-//    VP y RA armados por los redactores (si estan en la carpeta temporal; URS/HLRA/FRS los genera
-//    tests/test_redactor_numeracion_documentos.py, VP tests/test_redactor_vp.py y RA tests/test_redactor_ra_documento.py).
+//    VP, RA e IRA armados por los redactores (si estan en la carpeta temporal; URS/HLRA/FRS los genera
+//    tests/test_redactor_numeracion_documentos.py, VP tests/test_redactor_vp.py, RA tests/test_redactor_ra_documento.py e IRA
+//    tests/test_redactor_ira_documento.py).
 // 4) Las piezas base estan en las dos copias y el tema se carga antes que template-base.js.
-// Node puro (vm): sin navegador ni servidor. Uso: node tests/ui/omega-copia.test.cjs [urs.json] [hlra.json] [frs.json] [vp.json] [ra.json]
+// Node puro (vm): sin navegador ni servidor. Uso: node tests/ui/omega-copia.test.cjs [urs.json] [hlra.json] [frs.json] [vp.json] [ra.json] [ira.json]
 // Corre en la bateria desde tests/test_omega_copia.py.
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto');
 const A = path.join(__dirname, '..', '..', 'js', 'validation-suite');
@@ -116,8 +117,8 @@ for (const [arg, def] of [[2, 'sv_urs_numeracion.json'], [3, 'sv_hlra_numeracion
   if (!fs.existsSync(ruta)) { console.log('AVISO: no esta ' + ruta + ' (lo genera tests/test_redactor_numeracion_documentos.py): se omiten esos documentos'); continue; }
   for (const [n, d] of Object.entries(JSON.parse(fs.readFileSync(ruta, 'utf8')))) casos.push([def.replace('sv_', '').replace('_numeracion.json', '') + ':' + n, d]);
 }
-// VP y RA: con sello, asi un JSON viejo o de otro arbol falla en vez de dibujar un documento que no es el actual.
-for (const [arg, def] of [[5, 'sv_vp_generado.json'], [6, 'sv_ra_generado.json']]) {
+// VP, RA e IRA: con sello, asi un JSON viejo o de otro arbol falla en vez de dibujar un documento que no es el actual.
+for (const [arg, def] of [[5, 'sv_vp_generado.json'], [6, 'sv_ra_generado.json'], [7, 'sv_ira_generado.json']]) {
   const ruta = process.argv[arg] || path.join(os.tmpdir(), def);
   if (!fs.existsSync(ruta)) { console.log('AVISO: no esta ' + ruta + ': se omiten esos documentos'); continue; }
   try {

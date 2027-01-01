@@ -11,9 +11,14 @@
    document.escalaRiesgo = "v2" y se evalua con S x P x D (S 1-5, P y D 1-3). Un IRA sin el
    campo es anterior: se lee con su escala anterior (P x G x I), que vive solo en VS.riskScale.
 
+   Dos disposiciones. Si alguna fila de la matriz trae `Pres`, la matriz muestra el
+   riesgo inicial (S, P, D) y el residual (P res, D res, RR), con el motivo de la
+   severidad junto a S, y el alcance del IQ lista la evidencia de cada componente.
+   Sin `Pres` (documentos anteriores) la disposicion es la de siempre.
+
    Diferencias clave con RA:
-   - No hay analisis de mitigacion (no hay RR). Evalua el componente
-     "as-is" para determinar la profundidad del IQ.
+   - El IRA sin residual evalua el componente "as-is" (no hay RR). En los dos casos
+     la profundidad del IQ sale del riesgo inicial.
    - Granularidad por componente (servidor, BD, firewall, modulo),
      no por modo de fallo.
    - Sub-headers por categoria (Software / Infraestructura / Seguridad).
@@ -414,6 +419,130 @@
         return out;
     }
 
+    // ====================================================================
+    // DISPOSICION CON RESIDUAL (alguna fila trae Pres)
+    //
+    // Fila: { id, tipo, componente, descripcion, S, P, D, Pres, Dres, motivoS }.
+    // RR = S x Pres x Dres. La severidad no baja con ningun control. La
+    // profundidad del IQ sale del riesgo inicial.
+    // ====================================================================
+    function tieneResidual(secciones) {
+        return secciones.some((s) => s.tipo === 'tabla-componentes-ira' && (s.filas || []).some((f) => f && f.Pres != null));
+    }
+
+    function celdaRiesgo(s, p, d, bg) {
+        const cls = VS.riskScale ? VS.riskScale.clasificarRiesgo(s, p, d, 'v2') : null;
+        const n = cls && cls.indice != null ? infoNivel(cls.nivel) : null;
+        return {
+            stack: [
+                { text: n ? String(cls.indice) : '—', bold: true, fontSize: T.tamano.cuerpo, alignment: 'center' },
+                n ? { text: n.nivel, fontSize: T.tamano.micro, bold: true, color: n.color, alignment: 'center' } : null
+            ].filter(Boolean),
+            fillColor: bg
+        };
+    }
+
+    function intro(sec, tb) {
+        return sec.intro ? [{
+            text: sec.intro,
+            fontSize: T.tamano.cuerpo, color: tb.VS_COLORS.text, alignment: 'justify',
+            lineHeight: 1.4, margin: [0, 0, 0, 8]
+        }] : [];
+    }
+
+    function renderMatrizResidual(sec, tb) {
+        const C = tb.VS_COLORS;
+        const th = (text) => tb.vsTh(text, { fontSize: T.tamano.micro, margin: [1, 6, 1, 6], alignment: text === 'Componente' ? 'left' : 'center' });
+        const body = [['ID', 'Componente', 'S', 'P', 'D', 'Riesgo', 'P res', 'D res', 'RR', 'Verif. IQ'].map(th)];
+
+        (sec.filas || []).forEach((f, i) => {
+            if (!f) return;
+            if (f.subheader != null) {
+                body.push([{
+                    text: f.subheader, bold: true, color: T.color.blanco, fillColor: C.primary,
+                    fontSize: T.tamano.tabla, colSpan: 10, margin: [4, 4, 4, 4]
+                }].concat(Array.from({ length: 9 }, () => ({}))));
+                return;
+            }
+            const bg = T.cebra(i);
+            const factor = (v) => tb.vsTd(v != null && v !== '' ? String(v) : '—', { bold: true, fillColor: bg, alignment: 'center', fontSize: T.tamano.tabla });
+            const cls = VS.riskScale ? VS.riskScale.clasificarRiesgo(f.S, f.P, f.D, 'v2') : null;
+            const inicial = infoNivel(cls && cls.indice != null ? cls.nivel : null);
+            body.push([
+                {
+                    stack: [
+                        { text: f.id || '', bold: true, color: C.primary, fontSize: T.tamano.micro, alignment: 'center' },
+                        { text: f.tipo || '', fontSize: T.tamano.micro, color: C.textSoft, alignment: 'center', margin: [0, 2, 0, 0] }
+                    ],
+                    fillColor: bg
+                },
+                {
+                    stack: [
+                        { text: f.componente || '', bold: true, fontSize: T.tamano.chico },
+                        { text: f.descripcion || '', fontSize: T.tamano.micro, lineHeight: 1.2, margin: [0, 2, 0, 0] },
+                        f.motivoS ? {
+                            text: [{ text: 'S = ' + (f.S != null ? f.S : '—') + ': ', bold: true }, { text: f.motivoS }],
+                            fontSize: T.tamano.micro, lineHeight: 1.2, margin: [0, 2, 0, 0]
+                        } : null
+                    ].filter(Boolean),
+                    fillColor: bg
+                },
+                factor(f.S), factor(f.P), factor(f.D),
+                celdaRiesgo(f.S, f.P, f.D, bg),
+                factor(f.Pres), factor(f.Dres),
+                celdaRiesgo(f.S, f.Pres, f.Dres, bg),
+                tb.vsTd(inicial.verificacion, { fillColor: bg, alignment: 'center', fontSize: T.tamano.mini, bold: true, color: inicial.color })
+            ]);
+        });
+
+        const widths = tb.vsScaleWidths([54, 172, 20, 20, 20, 30, 22, 22, 30, 55], 6);
+        const layout = tb.vsTableLayoutDense();
+        const pegadas = VS.shared.pegarFranjas(body, widths, layout, 1, true);
+        const nodo = {
+            table: { widths: widths, body: body, headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1 },
+            layout: layout,
+            margin: [0, 0, 0, 10]
+        };
+        if (pegadas) nodo.pegarSubencabezados = true;
+        return intro(sec, tb).concat([nodo]);
+    }
+
+    // Alcance del IQ: la evidencia de cada componente, una linea por entregable. El IRA no numera casos de prueba (sin columna TC-IQ).
+    function renderAlcanceResidual(sec, tb, nivelesPorComp) {
+        const C = tb.VS_COLORS;
+        const th = (text) => tb.vsTh(text, { fontSize: T.tamano.chico, margin: [2, 6, 2, 6] });
+        const body = [['ID', 'Componente', 'Riesgo inicial', 'Evidencia a entregar', 'Criterio de aceptación'].map(th)];
+        (sec.filas || []).forEach((f, i) => {
+            const bg = T.cebra(i);
+            const indice = parseInt(f.ira, 10) || 0;
+            const n = nivelesPorComp[f.compId] ? infoNivel(nivelesPorComp[f.compId]) : null;
+            body.push([
+                tb.vsTd(f.compId || '', { bold: true, color: C.primary, fillColor: bg, alignment: 'center', fontSize: T.tamano.micro }),
+                tb.vsTd(f.componente || '', { fillColor: bg, fontSize: T.tamano.chico, bold: true }),
+                {
+                    stack: [
+                        { text: indice > 0 ? String(indice) : '—', bold: true, fontSize: T.tamano.cuerpo, alignment: 'center' },
+                        n ? { text: n.nivel, fontSize: T.tamano.micro, bold: true, color: n.color, alignment: 'center' } : null
+                    ].filter(Boolean),
+                    fillColor: bg
+                },
+                tb.vsTd(f.verificacion || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.25 }),
+                tb.vsTd(f.criterio || '', { fillColor: bg, fontSize: T.tamano.chico, lineHeight: 1.25 })
+            ]);
+        });
+        return intro(sec, tb).concat([{
+            table: {
+                widths: tb.vsScaleWidths([54, 84, 36, 214, 90], 6),
+                body: body,
+                headerRows: 1,
+                dontBreakRows: true,
+                keepWithHeaderRows: 1
+            },
+            layout: tb.vsTableLayoutDense(),
+            margin: [0, 0, 0, 10]
+        }]);
+    }
+
     // Wrap unbreakable solo para tablas chicas (<=4 filas)
     function maybeWrapUnbreakable(sec, titleBlock, contentBlock) {
         const TABLE_TYPES = ['tabla-info'];
@@ -437,6 +566,7 @@
         const out = [];
         const secciones = data.secciones || [];
         const escala = escalaDe(data);
+        const residual = tieneResidual(secciones);
         // Nivel de cada componente segun la matriz (para la tabla de alcance).
         const nivelesPorComp = {};
         secciones.forEach((sec) => {
@@ -473,8 +603,8 @@
                 case 'caja-criterio': contentBlock = shared.renderCajaCriterio(sec, tb); titleBlock = []; break;
                 case 'caja-conclusion': contentBlock = shared.renderCajaConclusion(sec, tb); break;   // el titulo de la seccion se imprime (lo documentan los generadores)
                 case 'escalas-ira': contentBlock = renderEscalasIra(sec, tb, escala); break;
-                case 'tabla-componentes-ira': contentBlock = renderTablaComponentesIra(sec, tb, escala); break;
-                case 'tabla-alcance-piq': contentBlock = renderTablaAlcancePiq(sec, tb, escala, nivelesPorComp); break;
+                case 'tabla-componentes-ira': contentBlock = residual ? renderMatrizResidual(sec, tb) : renderTablaComponentesIra(sec, tb, escala); break;
+                case 'tabla-alcance-piq': contentBlock = residual ? renderAlcanceResidual(sec, tb, nivelesPorComp) : renderTablaAlcancePiq(sec, tb, escala, nivelesPorComp); break;
                 case 'firmas-horizontales': contentBlock = (VS.shared && VS.shared.renderFirmasHorizontal) ? VS.shared.renderFirmasHorizontal(sec, tb) : []; titleBlock = []; break;
                 default:
                     contentBlock = [{

@@ -32,7 +32,7 @@
     const ID_PATTERNS = {
         URS:    /^URS-(\d{3,4}|NF-\d{3,4})$/,
         RA:     /^RA-\d{3,4}$/,
-        IRA:    /^COMP-(SW|INF|SEC)-\d{2,3}$/,
+        IRA:    /^COMP-(SW|INF|SEC)-\d{2,4}$/,
         TC_IQ:  /^TC-IQ-\d{3}$/,
         TC_OQ:  /^TC-OQ-\d{3}$/,
         TC_PQ:  /^TC-PQ-\d{3}$/,
