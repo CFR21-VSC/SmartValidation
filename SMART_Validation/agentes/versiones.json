@@ -250,5 +250,8 @@
   },
   "redactor_ira.catalogo": {
     "R-IRA-CAT-0.1": "34d9dd660a0f"
+  },
+  "redactor_ira.verificacion": {
+    "R-IRA-VER-0.1": "ba6e4c596c91"
   }
 }
